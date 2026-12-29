@@ -2561,7 +2561,7 @@ GET    /api/addons/{id}/status    allocation + health
 GET    /api/addons/{id}/metrics   as for apps
 GET    /api/addons/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
 GET    /api/addons/{id}/markers?from=&to=  as for apps; kind change (PUT/PATCH), restore,
-                                 update (minor version), failover, refresh, failed
+                                 update (minor version), failover, refresh, move, failed
 GET    /api/addons/{id}/logs      as for apps
 GET    /api/logs                central logs, newest first: ?project, environment, app
                                  (app or database), service, level (error | warn | info:
@@ -3167,6 +3167,18 @@ POST   /api/backups/repositories/{repo}/rotate-key  {"password"} optional (admin
 POST   /api/addons/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already
+POST   /api/addons/{id}/move      {"pool":"db"} | {"node":"db-2"} (one server) | {"member":1,
+                                 "node":"db-2"} (admin): copy the servers to other nodes while
+                                 the database works → 202 {"addon","move":{"id","to","by",
+                                 "status","reason","nodes","temp","held","moved","placement",
+                                 "started","step_started"}}; status waiting, backing_up, moving,
+                                 finishing or stopped (halfway: {} continues it, another target
+                                 takes it elsewhere). GET /api/addons/{id} has it as addon.move,
+                                 the last ones as addon.moves (succeeded, failed, stopped).
+                                 422 for other kinds, a node without room, or one that holds
+                                 another member; 409 while it moves, is busy or is there. Other
+                                 changes of a moving database answer 409; see
+                                 [Move a database](/guide/placement#move-a-database)
 POST   /api/addons/{id}/resync    {"member":1} (admin): the replica copies the data from the
                                  primary again; 409 for the primary
 POST   /api/addons/{id}/switch    {"from":"<db id>"} (deployer): the environment's apps that

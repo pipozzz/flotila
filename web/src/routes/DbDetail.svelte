@@ -21,6 +21,7 @@
   import Dumps from '../components/Dumps.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import DbUpgrade from '../components/DbUpgrade.svelte'
+  import DbMove from '../components/DbMove.svelte'
   import DbUpdates from '../components/DbUpdates.svelte'
   import Replicas from '../components/Replicas.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
@@ -182,6 +183,8 @@
   let codeOpen = $state(false)
   // Connect (#797): connection strings for clients and frameworks.
   let connectOpen = $state(false)
+  let moveOpen = $state(false)
+  const canMove = $derived(can.admin(id) && ['postgres', 'mysql', 'mariadb', 'mongodb'].includes(detail?.addon?.kind) && (!detail.addon.move || detail.addon.move.status === 'stopped') && !upgrading && (!origin || origin.status === 'ready'))
   let tempKey = $state(0)
   const canConnect = $derived(can.deploy(id) && connectKinds.includes(sum?.kind ?? detail?.addon?.kind))
   const canBackup = $derived(can.deploy(id) && !k.noBackup && !!detail?.addon?.backup)
@@ -190,6 +193,7 @@
     !k.noBackup && { label: detail?.addon?.backup ? 'Snapshots and restore' : 'Backups', icon: 'shield', href: href.db(id, 'backups') },
     tabs.some((t) => t.key === 'console') && { label: 'Query console', icon: 'code', href: href.db(id, 'console') },
     canConnect && { label: 'Connect…', icon: 'link', dialog: true, title: 'Connection strings for clients and frameworks', onclick: () => (connectOpen = true) },
+    canMove && { label: 'Move…', icon: 'pin', dialog: true, title: 'Move the data to another node or node pool', onclick: () => (moveOpen = true) },
     { label: 'Copy the proxy command', icon: 'terminal', title: proxyCmd, onclick: () => navigator.clipboard?.writeText(proxyCmd).then(() => toast('Copied: ' + proxyCmd), () => toast('Could not copy', 'bad')) },
     can.deploy(id) && { label: 'Show as code…', icon: 'code', dialog: true, title: `flotila.yaml, CLI, curl and Terraform for this ${noun}`, onclick: () => (codeOpen = true) },
     { label: 'Copy the ID', icon: 'copy', title: id, onclick: () => navigator.clipboard?.writeText(id).then(() => toast('Copied ' + id), () => toast('Could not copy', 'bad')) },
@@ -398,6 +402,7 @@
         </section>
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<DbHealth {id} class="lg:col-span-2" />{/if}
         <VolumeSizes kind="addons" {id} class="lg:col-span-2" />
+        {#if detail?.addon && (canMove || detail.addon.move || detail.addon.moves)}<DbMove {id} db={detail.addon} node={sum?.node} {noun} bind:open={moveOpen} onchange={load} />{/if}
         {#if detail?.addon?.replicas}<Replicas {id} kind={detail.addon.kind} failover={detail.addon.failover} failovers={detail.addon.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">

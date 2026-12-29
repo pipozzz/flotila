@@ -2385,6 +2385,9 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "refresh" {
 		return cmdDBRefresh(args[1:])
 	}
+	if len(args) > 0 && args[0] == "move" {
+		return cmdDBMove(args[1:])
+	}
 	if len(args) > 0 && args[0] == "import" {
 		return cmdDBImport(args[1:])
 	}

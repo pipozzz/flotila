@@ -35,7 +35,7 @@ type Marker struct {
 
 // markerKinds are the kinds a marker can have.
 var markerKinds = []string{"deploy", "rollback", "restart", "scale", "pause", "resume", "sleep", "wake", "failed",
-	"change", "update", "failover", "restore", "refresh"}
+	"change", "update", "failover", "restore", "refresh", "move"}
 
 const (
 	markersMaxSpan = 31 * 24 * time.Hour
@@ -55,7 +55,7 @@ type markerCache struct {
 func markerEvent(e *store.Event) bool {
 	switch e.Type {
 	case "deploy_succeeded", "deploy_failed", "deploy_rolled_back", "app_paused", "app_resumed", "app_sleep", "app_wake",
-		"db_updated", "db_failover", "db_refreshed":
+		"db_updated", "db_failover", "db_refreshed", "db_moved":
 		return true
 	case "audit":
 		if e.Status >= 300 || e.Name == "" {
@@ -263,6 +263,8 @@ func eventMarkers(evs []store.Event, id string, from, to, covered time.Time) []M
 			m.Detail = e.Detail
 		case "db_updated":
 			m.Kind, m.Detail = "update", e.Detail
+		case "db_moved":
+			m.Kind, m.Detail = "move", e.Detail
 		case "db_failover":
 			m.Kind, m.Detail = "failover", e.Detail
 		case "db_refreshed":

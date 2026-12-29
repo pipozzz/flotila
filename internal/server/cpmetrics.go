@@ -139,6 +139,7 @@ var cpLoops = map[string]*cpLoop{
 	"log-drains":           {prefixes: []string{"log drains"}},
 	"canary":               {prefixes: []string{"canary weights", "canary auto promote", "canary auto abort", "canary abort"}, lease: "canary"},
 	"db-failover":          {prefixes: []string{"failover", "db failover"}, lease: "dbfailover"},
+	"db-moves":             {prefixes: []string{"db move"}, lease: "db-moves"},
 	"mongo-sets":           {prefixes: []string{"mongodb"}, lease: "mongosets"},
 	"rotations":            {prefixes: []string{"rotation"}, lease: "db-rotations"},
 	"db-maintenance":       {prefixes: []string{"maintenance"}, lease: "db-maintenance"},

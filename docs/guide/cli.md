@@ -1150,6 +1150,20 @@ Starts a refresh of a database that has `refresh` set (the project's
 admins) and prints its stages until it succeeds or fails. See [Refresh
 from another database](/guide/database-backups#refresh-from-another-database).
 
+## Moving a database
+
+```sh
+flotila addon move shop/production/main -pool db              # to another node pool, and follow it
+flotila addon move shop/production/main -node db-2            # to a node (one server)
+flotila addon move shop/production/main -node db-2 -member 1  # one server of several
+flotila addon move shop/production/main -status               # the move in progress and the last ones
+flotila addon move shop/production/main -continue             # go on with one that stopped halfway
+```
+
+Copies the data while the database keeps working (the project's admins;
+`-nowait` returns at once). See [Move a
+database](/guide/placement#move-a-database).
+
 ## Importing a database
 
 ```sh

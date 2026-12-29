@@ -153,6 +153,7 @@ func main() {
 	go srv.DBRefresh(ctx, 15*time.Second)
 	go srv.DBImports(ctx, 10*time.Second)
 	go srv.DBUpdates(ctx, 30*time.Second)
+	go srv.DBMoves(ctx, 5*time.Second)
 	go srv.GitOps(ctx, 30*time.Second)
 	go srv.Ephemeral(ctx, 30*time.Second)
 	go srv.Trash(ctx, time.Minute)

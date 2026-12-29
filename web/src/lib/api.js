@@ -447,6 +447,7 @@ export const api = {
   // {ids, action: redeploy|restart|pause|resume|scale|env_set|env_unset, counts, env, keys, suspend_cron}.
   bulkApps: (body) => req('POST', '/api/apps/bulk', body),
   promoteDB: (id, member) => req('POST', `/api/addons/${enc(id)}/promote`, { member }),
+  moveDB: (id, to) => req('POST', `/api/addons/${enc(id)}/move`, to), // {pool} | {node, member?} | {} (continue)
   resyncDB: (id, member) => req('POST', `/api/addons/${enc(id)}/resync`, { member }),
   // purge: also the volumes; final: skip the project's trash (admin).
   deleteApp: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final)}`),

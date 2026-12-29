@@ -65,8 +65,9 @@ place and name each project's pool after it.
 A database's `placement` (`pool` and `prefer`; no spread, replicas each
 have their own node anyway) decides where its data volume is created:
 the roomiest node of the pool. The data stays on that node, so the pool
-cannot change once the database exists; clone the database into a new
-one instead. Services with volumes keep their pool for the same reason.
+does not change with a save: [move the database](#move-a-database)
+(postgres, mysql, mariadb, mongodb), or restore a backup of another kind
+into a new one. Services with volumes keep their pool for the same reason.
 Cluster autoscaling never removes a node that holds a volume
 ([why](/guide/autoscaling#how-it-decides)).
 
@@ -87,9 +88,56 @@ Then choose the pool under **Cluster → Capacity → New databases go to**
 (`PUT /api/cluster/database-pool {"pool": "db"}`, admin). New databases
 that name no pool go there, also from templates, `flotila apply` and
 environment copies; `"placement": {"pool": "default"}` still puts one in
-the default pool. Existing databases stay where their data is: clone one
-to move it. A [`node_pools` policy](/guide/policies#node-pools) must allow
+the default pool. Existing databases stay where their data is until you
+[move them](#move-a-database). A [`node_pools` policy](/guide/policies#node-pools) must allow
 the pool to the projects that create databases.
+
+### Move a database
+
+**⋯ → Move…** on the database's page (the project's admins) takes a
+postgres, mysql, mariadb or mongodb database to another node pool or node
+while it keeps working:
+
+```sh
+flotila addon move shop/production/main -pool db       # all its servers
+flotila addon move shop/production/main -node db-2     # a database with one server
+flotila addon move shop/production/main -node db-2 -member 1   # one of several
+```
+
+(`POST /api/addons/{id}/move` with `{"pool"}`, `{"node"}` or
+`{"member", "node"}`.) What happens:
+
+1. A **backup**, when the database has backups.
+2. A database with one server gets a **temporary replica** (MongoDB two),
+   which copies the data and takes over.
+3. Each server is made anew at its new place: it stops, its volume is
+   removed there and created on the new node, and it **copies the data**
+   from the others. The primary comes last, after another server has taken
+   over from it.
+4. The temporary replica goes, and the database has its new placement.
+
+Apps follow the primary as after a [promote](/guide/database-replicas#promote):
+they lose their connections, for up to half a minute, when another server
+takes over. With replicas that is once at most; with one server it is three
+or four times (it restarts with its replica, two switches, and a restart
+when the replica goes). A committed write is not lost. Expect minutes for a small database
+and as long as two copies take for a large one.
+
+Before anything changes, flotila checks that the new nodes are ready, hold
+no other server of the database, and have the memory, CPU and (once the
+volumes were measured) disk for it; the temporary replica needs room on
+some node of the old or new pool too.
+
+While it moves, other changes of the database (settings, restore, updates,
+promote) answer 409. A move that fails before the first volume went is
+undone. Later it **stops halfway** (also when a new node goes down and its
+server cannot start for 15 minutes): the database runs on the servers it
+has, and its page offers **Continue** and **Move elsewhere…**, also back
+(`flotila addon move DB -continue`). `db_moved` and `db_move_failed` tell
+how it ended.
+
+The other kinds have no replicas to copy with: create a new one in the
+pool and restore a backup into it.
 
 ### Databases come first
 

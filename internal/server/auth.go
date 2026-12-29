@@ -385,6 +385,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		if !s.archiveGate(w, r, id, tp, known) {
 			return
 		}
+		// A database on its way to another node (dbmove.go).
+		if !s.moveGate(w, r) {
+			return
+		}
 		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {
