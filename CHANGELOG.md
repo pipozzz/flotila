@@ -36,6 +36,8 @@ Databases stay up during node maintenance, and sleeping apps wake faster.
   health is checked every 2 s (unless `health.interval` is set) from its next
   deploy on.
 - The edge applies changes of instances after 2 s instead of 5 s.
+- WebSockets (also terminals and `flotila proxy`) stay open when the edge's
+  routes change: any app's deploy, sleep or wake closed those of all apps.
 - A backup repository's S3 address without a bucket is refused when it is
   saved, with what to add, instead of failing in the test afterwards.
 
