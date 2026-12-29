@@ -13,6 +13,15 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backups after a killed run.** A backup stopped together with its machine
+  left a lock in the repository, and from then on the backups of *every*
+  database were reported as failed (the data was stored, old backups were
+  not removed), and a restore could be refused. Jobs now remove stale locks
+  themselves. Backups that run at the same time wait for each other instead
+  of failing.
+
 ## [0.77.0] - 2026-12-29
 
 Databases stay up during node maintenance, and sleeping apps wake faster.

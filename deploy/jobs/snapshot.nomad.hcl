@@ -148,9 +148,12 @@ job "flotila-snapshot" {
             mv /alloc/data/nomad.snap.age /alloc/data/nomad.snap
             rm -f /alloc/data/flotila
           fi
+          # The databases back up into the same repository: wait for them, and
+          # remove the lock of a run that was killed.
+          restic unlock >/dev/null 2>&1 || true
           restic cat config >/dev/null 2>&1 || restic init
-          restic backup --host flotila --tag nomad-snapshot /alloc/data/nomad.snap
-          restic forget --host flotila --tag nomad-snapshot --keep-hourly 48 --keep-daily 30 --prune
+          restic backup --retry-lock 10m --host flotila --tag nomad-snapshot /alloc/data/nomad.snap
+          restic forget --retry-lock 10m --host flotila --tag nomad-snapshot --keep-hourly 48 --keep-daily 30 --prune
         EOT
         ]
       }

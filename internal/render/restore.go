@@ -61,11 +61,18 @@ func oneShot(id string, meta map[string]string) (*api.Job, *api.TaskGroup) {
 	return job, tg
 }
 
+// ResticLocks goes before a script's restic commands. Each first removes
+// stale locks (a run killed with its machine leaves one; restic calls a
+// lock stale when it was not refreshed for 30 minutes), then waits for the
+// others: a forget with --prune needs the repository for itself, while all
+// databases back up into it, often at the same time.
+const ResticLocks = `restic() { command restic unlock >/dev/null 2>&1 || true; command restic --retry-lock 10m "$@"; }; `
+
 func resticTask(name, script string, tmpl string) *api.Task {
 	t := api.NewTask(name, "docker").
 		SetConfig("image", resticImage).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", batchScript("set -e; "+script))
+		SetConfig("args", batchScript("set -e; "+ResticLocks+script))
 	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(tmpl), DestPath: ptr("secrets/restic.env"), Envvars: ptr(true)}}
 	t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
 	return t
