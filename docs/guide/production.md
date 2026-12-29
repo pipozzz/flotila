@@ -135,6 +135,9 @@ What the HA tests measured (the
   answered.
 - **Postgres automatic failover**: the primary's node killed, the replica
   promoted at about 75 s without a committed row lost.
+- **MySQL and MariaDB automatic failover** (`after_seconds: 30`): the
+  primary's machine crashed three times under writes from every node; a new
+  primary took writes after about 95 s and no acknowledged write was lost.
 
 Databases are the exception: each lives on one node's volume. For the
 ones that matter, add [replicas](/guide/database-replicas#postgres-replicas) with

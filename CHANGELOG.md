@@ -38,6 +38,10 @@ Automatic failover for MySQL and MariaDB.
   users. After a promote the apps could not sign in, and any change of such a
   user, a password rotation included, stopped the replication. The copy now
   brings the users, their passwords and rights.
+- Promoting a MariaDB replica whose old primary's machine is dead took up to
+  a minute longer than needed: the replica kept trying to connect to it.
+- A former primary that is copying the data no longer shows as a second
+  primary on the database page.
 - A command written as a YAML block (`- |`) ends with a newline, which Docker
   refused: the service never started. It runs now.
 - A container setting Docker refuses is explained as such, no longer as an
