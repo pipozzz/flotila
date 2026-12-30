@@ -155,7 +155,7 @@ func (s *Server) getIndexAdvice(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, fmt.Errorf("read-only role: %w", err))
 		return
 	}
-	cmd := []string{"env", "PGOPTIONS=-c statement_timeout=20000 -c lock_timeout=1000 -c default_transaction_read_only=on",
+	cmd := []string{"env", "PGAPPNAME=" + pgAppName, "PGOPTIONS=-c statement_timeout=20000 -c lock_timeout=1000 -c default_transaction_read_only=on",
 		"psql", "-X", "-qAt", "-h", "/var/run/postgresql", "-U", consoleRole, "-d", app.EngineDB(d.Kind, d.Name), "-v", "ON_ERROR_STOP=1"}
 	for _, q := range adviceSQL() {
 		cmd = append(cmd, "-c", q)

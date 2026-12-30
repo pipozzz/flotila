@@ -614,7 +614,7 @@ try {
   await step('Back up the database now', async () => {
     await click('production')
     await click(names.db)
-    await see('Restore drill')
+    await see('Linked apps')
     await click('Link an app')
     await see('Every app of this environment is linked already.')
     await click('Cancel')
