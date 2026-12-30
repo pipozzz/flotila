@@ -137,7 +137,7 @@ func (s *Server) checkSurvive(ctx context.Context, m *managedRegistry, domain st
 	if items["REGISTRY_STORAGE_S3_BUCKET"] == c.Bucket && m.Survive {
 		return nil
 	}
-	if err := s3check.Check(ctx, c, "zot/", nil); err != nil {
+	if err := s.checkBucket(ctx, c); err != nil {
 		return fmt.Errorf("storage check failed: %w", err)
 	}
 	return nil

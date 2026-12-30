@@ -561,7 +561,8 @@ embedded `deploy/jobs` files with a plan preview; `server/components.go`,
 `server/components_install.go`, `deploy/embed.go`; updates when this
 release's file runs other images, `server/components_update.go`; the build registry is
 zot, its domain, S3/R2 storage and generated logins set there,
-`server/registry_managed.go`, `internal/s3check`); image scanning (Trivy batch jobs in flotila-system
+`server/registry_managed.go`, `internal/s3check`; `backup_bucket`: images under `zot/` in the
+backup repository's bucket with its keys, kept in step, `server/registry_bucket.go`); image scanning (Trivy batch jobs in flotila-system
 over the apps' images, results per image, `vulnerabilities_found` event,
 deploy policy `block_severity`; SBOMs from the same run (packages per image,
 CycloneDX download, package search across apps, `server/sbom.go`); `render/scan.go`, `server/scans.go`,

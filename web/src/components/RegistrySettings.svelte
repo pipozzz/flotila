@@ -1,8 +1,8 @@
 <script>
   // The managed build registry's settings: its private address (set by
   // bootstrap.sh, read-only here), its domain, where it keeps
-  // images (S3 such as Cloudflare R2, or the node's disk) and a test of the
-  // bucket. Keys are write-only: empty fields keep the stored ones.
+  // images (the backups' bucket, another S3 bucket such as Cloudflare R2, or
+  // the node's disk) and a test of the bucket. Keys are write-only: empty fields keep the stored ones.
   import ErrorState from './ErrorState.svelte'
   import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
@@ -13,7 +13,7 @@
 
   let { open = $bindable(false), ondone } = $props()
   let st = $state(null)
-  let f = $state({ domain: '', s3: false, survive: false, endpoint: '', region: '', bucket: '', access_key: '', secret_key: '' })
+  let f = $state({ domain: '', store: 'disk', survive: false, endpoint: '', region: '', bucket: '', access_key: '', secret_key: '' })
   let error = $state('')
   let busy = $state(false)
   let testing = $state(false)
@@ -27,23 +27,25 @@
   })
   const load = () => api.registrySettings().then((r) => {
     st = r; loadError = null
-    f = { domain: r.domain, s3: !!r.bucket, survive: r.survive, endpoint: r.endpoint, region: r.region, bucket: r.bucket, access_key: '', secret_key: '' }
+    f = { domain: r.domain, store: !r.bucket ? 'disk' : r.backup_bucket ? 'backups' : 's3', survive: r.survive, endpoint: r.endpoint, region: r.region, bucket: r.bucket, access_key: '', secret_key: '' }
+    if (r.backup_bucket) Object.assign(f, { endpoint: '', region: '', bucket: '' })
   }).catch((e) => (loadError = e))
 
   // Where the images live and what they are named by decide whether the
   // registry can start on another machine.
   const norm = $derived(f.domain.trim().toLowerCase())
-  const surviveNeeds = $derived([!f.s3 && 'an S3 bucket', !norm && 'a domain'].filter(Boolean).join(' and '))
+  const surviveNeeds = $derived([f.store === 'disk' && 'an S3 bucket', !norm && 'a domain'].filter(Boolean).join(' and '))
   function setSurvive(on) {
     f.survive = on
     if (on) {
-      f.s3 = true
+      if (f.store === 'disk') f.store = st?.backup_bucket_name ? 'backups' : 's3'
       if (!f.domain && sys.info?.apps_domain) f.domain = `registry.${sys.info.apps_domain}`
     }
   }
 
   function body() {
-    if (!f.s3) return { survive: false, domain: f.domain, endpoint: '', region: '', bucket: '', access_key: '', secret_key: '' }
+    if (f.store === 'backups') return { survive: f.survive, domain: f.domain, backup_bucket: true }
+    if (f.store === 'disk') return { survive: false, domain: f.domain, endpoint: '', region: '', bucket: '', access_key: '', secret_key: '' }
     const b = { survive: f.survive, domain: f.domain, endpoint: f.endpoint, region: f.region, bucket: f.bucket }
     if (f.access_key) b.access_key = f.access_key
     if (f.secret_key) b.secret_key = f.secret_key
@@ -51,7 +53,7 @@
   }
   async function test() {
     testing = true; error = ''; tested = ''
-    try { await api.testRegistryStorage(body()); tested = 'The bucket takes writes with these keys.' } catch (e) { error = e.message } finally { testing = false }
+    try { await api.testRegistryStorage(body()); tested = 'The bucket takes writes with the keys.' } catch (e) { error = e.message } finally { testing = false }
   }
   async function save() {
     busy = true; error = ''
@@ -100,10 +102,14 @@
       {/if}
       <fieldset>
         <legend class="mb-1 text-[13px] font-medium text-ink">Images are kept</legend>
-        <label class="flex items-center gap-2 text-[13px]"><input type="radio" name="rg-store" checked={!f.s3} disabled={f.survive} onchange={() => (f.s3 = false)} />On the registry's node (its disk; for one node or a trial)</label>
-        <label class="mt-1 flex items-center gap-2 text-[13px]"><input type="radio" name="rg-store" checked={f.s3} onchange={() => (f.s3 = true)} />In an S3 bucket (Cloudflare R2, AWS S3, Backblaze B2, MinIO)</label>
+        <label class="flex items-center gap-2 text-[13px]"><input type="radio" name="rg-store" checked={f.store === 'disk'} disabled={f.survive} onchange={() => (f.store = 'disk')} />On the registry's node (its disk; for one node or a trial)</label>
+        {#if st.backup_bucket_name}
+          <label class="mt-1 flex items-center gap-2 text-[13px]"><input type="radio" name="rg-store" checked={f.store === 'backups'} onchange={() => (f.store = 'backups')} /><span>In the backups' bucket <span class="mono break-all">{st.backup_bucket_name}</span></span></label>
+        {/if}
+        <label class="mt-1 flex items-center gap-2 text-[13px]"><input type="radio" name="rg-store" checked={f.store === 's3'} onchange={() => (f.store = 's3')} />In {st.backup_bucket_name ? 'another' : 'an'} S3 bucket (Cloudflare R2, AWS S3, Backblaze B2, MinIO)</label>
+        {#if f.store === 'backups'}<p class="mt-1.5 text-[12px] text-faint">Under <span class="mono">zot/</span>, with the keys of the backup repository; when those change, the registry gets the new ones. One key then opens both, so keep a second copy of the backups in another bucket.</p>{/if}
       </fieldset>
-      {#if f.s3}
+      {#if f.store === 's3'}
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="sm:col-span-2">
             <label for="rg-endpoint" class="mb-1 block text-[13px] font-medium text-ink">Endpoint</label>
@@ -135,7 +141,7 @@
   {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
-    {#if f.s3}<button type="button" class="btn-outline" disabled={!st || testing} onclick={test}>{testing ? 'Testing…' : 'Test bucket'}</button>{/if}
+    {#if f.store !== 'disk'}<button type="button" class="btn-outline" disabled={!st || testing} onclick={test}>{testing ? 'Testing…' : 'Test bucket'}</button>{/if}
     <button type="button" class="btn-primary" disabled={!st || busy || (f.survive ? !!surviveNeeds : !f.domain && !st.address)} onclick={save}>{busy ? 'Saving…' : 'Save'}</button>
   {/snippet}
 </Modal>
