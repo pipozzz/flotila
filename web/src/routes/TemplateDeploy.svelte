@@ -6,6 +6,7 @@
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
+  import TemplateSearch from '../components/TemplateSearch.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
@@ -17,13 +18,15 @@
   import { sys } from '../lib/system.svelte.js'
   import { untrack } from 'svelte'
   import { actionLook } from '../lib/plan.js'
-  import { tpl, loadTemplates, setNote, linkify, tint, refOf, usable, sourceLabel } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, setNote, linkify, tint, refOf, usable, sourceLabel, searchTemplates } from '../lib/templates.svelte.js'
 
   let { project, env, template: tname } = $props()
 
   loadTemplates(true)
   // By ref ("registry:name" or a name); a bare name prefers what the server
   // would deploy: custom, a registry, then built in.
+  let q = $state('')
+  const found = $derived(searchTemplates(usable(tpl.list), q))
   const t = $derived(tname ? tpl.list?.find((x) => refOf(x) === tname && !x.shadowed_by) ?? usable(tpl.list).find((x) => x.name === tname) : null)
   const proj = $derived(fleet.projects.find((p) => p.name === project))
 
@@ -175,9 +178,10 @@
     {#if !tpl.list}
       {#if tpl.error}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" class="mt-6" />{:else}<Skeleton kind="cards" rows={6} h="h-44" class="mt-6" />{/if}
     {:else}
-      <ul class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {#each usable(tpl.list) as x, i (refOf(x))}
-          <li class="animate-rise" style="animation-delay:{i * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, refOf(x))} /></li>
+      <TemplateSearch bind:value={q} found={found.length} class="mt-6" />
+      <ul class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {#each found as x, i (refOf(x))}
+          <li class="animate-rise" style="animation-delay:{Math.min(i, 8) * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, refOf(x))} /></li>
         {/each}
       </ul>
     {/if}

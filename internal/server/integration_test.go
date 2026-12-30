@@ -27988,6 +27988,9 @@ var itMove = map[string]int{
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
 	"apps domain": 2, "extra ports": 2, "browser security headers": 3,
+	"backup anomalies": 1, "auto size": 1,
+	"verify alerts": 2, "db health alerts": 2, "mask secrets in logs": 2,
+	"pinned backups": 3, "volume seed": 3,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.
