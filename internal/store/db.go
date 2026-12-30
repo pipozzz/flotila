@@ -105,7 +105,14 @@ func (s *Store) DeleteDB(name string, withPassword bool) error {
 }
 
 func (s *Store) ListDBs() ([]string, error) {
-	metas, _, err := s.c.Variables().PrefixList(dbPrefix, &api.QueryOptions{AllowStale: true})
+	return s.listDBs(&api.QueryOptions{AllowStale: true})
+}
+
+// ListDBsFresh is ListDBs from the leader.
+func (s *Store) ListDBsFresh() ([]string, error) { return s.listDBs(nil) }
+
+func (s *Store) listDBs(q *api.QueryOptions) ([]string, error) {
+	metas, _, err := s.c.Variables().PrefixList(dbPrefix, q)
 	if err != nil {
 		return nil, err
 	}

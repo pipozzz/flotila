@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"sort"
@@ -17,16 +18,16 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Stable addresses of databases with replicas (app/stableaddr.go): who gets
+// Stable addresses of databases (app/stableaddr.go): who gets
 // one, and the links that use it.
 
-// setStableAddress gives a saved database with replicas its fixed port,
-// and takes it away without replicas or when two members share a node (they
-// cannot listen on one port there). A database that runs already gets it only with a change that
-// restarts its members anyway. Its volumes exist by now. It reports
-// whether the port changed.
+// setStableAddress gives a saved database its fixed port, and takes it
+// away when two members share a node (they cannot listen on one port
+// there). A database that runs already gets it only with a change that
+// restarts it anyway. Its volumes exist by now. It reports whether the
+// port changed.
 func (s *Server) setStableAddress(d, old *app.Database) (bool, error) {
-	if !slices.Contains(app.FailoverKinds, d.Kind) || d.Move != nil {
+	if !slices.Contains(app.StableKinds, d.Kind) || d.Move != nil {
 		return false, nil
 	}
 	apart, err := s.membersApart(d)
@@ -35,7 +36,7 @@ func (s *Server) setStableAddress(d, old *app.Database) (bool, error) {
 	}
 	port := d.MemberPort
 	switch {
-	case !d.HA() || !apart:
+	case !apart:
 		port = 0
 	case port == 0 && (old == nil || membersRestart(old, d)):
 		if no, err := s.nodesWithoutDNS(); err != nil {
@@ -44,23 +45,62 @@ func (s *Server) setStableAddress(d, old *app.Database) (bool, error) {
 		} else if len(no) > 0 {
 			return false, nil
 		}
-		if port, err = s.freeMemberPort(); err != nil {
+		if err = s.takeMemberPort(d); err != nil {
 			slog.Warn("stable address", "db", d.ID, "err", err)
-			return false, nil
 		}
+		return d.MemberPort > 0, nil
 	}
 	if port == d.MemberPort {
 		return false, nil
 	}
+	return true, s.storeMemberPort(d, port)
+}
+
+func (s *Server) storeMemberPort(d *app.Database, port int) error {
 	if _, err := s.store.UpdateDB(d.ID, func(cur *app.Database) error {
 		cur.MemberPort = port
 		return nil
 	}); err != nil {
-		return false, err
+		return err
 	}
 	d.MemberPort = port
-	return true, nil
+	return nil
 }
+
+// takeMemberPort stores a free port in d. Two databases saved at the same
+// moment may pick the same one, so it looks again after storing it and
+// takes another when somebody else has it too.
+func (s *Server) takeMemberPort(d *app.Database) error {
+	for try := range 5 {
+		used, err := s.memberPorts(d.ID, try > 0)
+		if err != nil {
+			return errors.Join(err, s.storeMemberPort(d, 0))
+		}
+		if d.MemberPort > 0 && !used[d.MemberPort] {
+			return nil
+		}
+		free := freeMemberPorts(used)
+		if !d.HA() && len(free) <= replicatedPorts {
+			free = nil
+		}
+		if len(free) == 0 {
+			break
+		}
+		p := free[0]
+		if try > 0 {
+			p = free[rand.IntN(len(free))]
+		}
+		if err := s.storeMemberPort(d, p); err != nil {
+			return err
+		}
+	}
+	if d.MemberPort == 0 {
+		return errNoFixedPort
+	}
+	return errors.Join(errNoFixedPort, s.storeMemberPort(d, 0))
+}
+
+var errNoFixedPort = errors.New("no free fixed port; apps restart when its address changes")
 
 // membersApart: every member's volume is on a node of its own.
 func (s *Server) membersApart(d *app.Database) (bool, error) {
@@ -123,7 +163,7 @@ func (s *Server) nodesWithoutDNS() ([]string, error) {
 func (s *Server) setLinkPorts(a *app.App) error {
 	ports := map[string]int{}
 	set := func(l *app.DBLink) error {
-		if l.DB == "" || !slices.Contains(app.FailoverKinds, l.Kind) {
+		if l.DB == "" || !slices.Contains(app.StableKinds, l.Kind) {
 			return nil
 		}
 		p, ok := ports[l.DB]
@@ -218,8 +258,7 @@ func (s *Server) cutOldPrimary(d *app.Database, oldAddr string) {
 	}
 }
 
-// checkStableAddresses: databases with replicas whose address still
-// changes with the primary, and nodes that cannot resolve stable ones.
+// checkStableAddresses: databases whose address still changes, and nodes that cannot resolve stable ones.
 func (s *Server) checkStableAddresses() healthCheck {
 	const id, cat, title = "database_addresses", "cluster", "Database addresses"
 	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/database-replicas#stable-address"}
@@ -227,7 +266,7 @@ func (s *Server) checkStableAddresses() healthCheck {
 	if err != nil {
 		return unknownCheck(id, cat, title, err)
 	}
-	stable, replicated := 0, 0
+	stable, other := 0, 0
 	for _, n := range names {
 		d, err := s.store.GetDB(n)
 		if err != nil {
@@ -235,25 +274,25 @@ func (s *Server) checkStableAddresses() healthCheck {
 		}
 		if d.Stable() {
 			stable++
-		} else if d.HA() && slices.Contains(app.FailoverKinds, d.Kind) {
-			replicated++
+		} else if slices.Contains(app.StableKinds, d.Kind) {
+			other++
 		}
 	}
-	if stable+replicated == 0 {
-		c.Finding = "no PostgreSQL, MySQL or MariaDB database has replicas"
+	if stable+other == 0 {
+		c.Finding = "no PostgreSQL, MySQL, MariaDB, Redis or Valkey database"
 		return c
 	}
 	no, err := s.nodesWithoutDNS()
 	if err != nil {
 		return unknownCheck(id, cat, title, err)
 	}
-	c.Finding = fmt.Sprintf("%d of %d databases with replicas keep one address when the primary changes", stable, stable+replicated)
+	c.Finding = fmt.Sprintf("%d of %d databases keep one address when they restart or move", stable, stable+other)
 	if len(no) > 0 {
 		c.Status, c.Items = "warn", no
 		c.Finding += "; these nodes cannot resolve it: " + strings.Join(no, ", ")
 		c.Hint = "Upgrade the nodes on the Cluster page (or run bootstrap.sh again there). A node needs systemd-resolved. Apps that use such an address do not run on these nodes."
-	} else if replicated > 0 {
-		c.Hint = "The others get theirs with the next change that restarts them, when each member is on a node of its own."
+	} else if other > 0 {
+		c.Hint = "The others get theirs with the next change that restarts them, when each member is on a node of its own; their apps restart when the address changes."
 	}
 	return c
 }

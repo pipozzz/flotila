@@ -31,7 +31,9 @@ func TestStable(t *testing.T) {
 	}{
 		{Database{Kind: "postgres", Replicas: 1, MemberPort: 11010}, true},
 		{Database{Kind: "postgres", Replicas: 1}, false},
-		{Database{Kind: "postgres", MemberPort: 11010}, false},
+		{Database{Kind: "postgres", MemberPort: 11010}, true}, // one server
+		{Database{Kind: "redis", MemberPort: 11010}, true},
+		{Database{Kind: "nats", MemberPort: 11010}, false},
 		{Database{Kind: "mongodb", Replicas: 2, MemberPort: 11010}, false}, // names its members
 	} {
 		if c.d.Stable() != c.want {
