@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **The country database with one click**: *Turn on* on the Edge page takes
+  DB-IP's free one, and flotila moves to each new month's file by itself
+  (the edge restarts at night, one node at a time). Another file by URL and
+  checksum still works.
+
+### Fixed
+
+- **Country rules stop working some time after they were set up**: DB-IP
+  removes files after two months, and an edge node that started after that
+  could not download its database. DB-IP databases set by hand are now kept
+  current too.
+- **An upgrade no longer resets settings made in the UI**: the country
+  database (without it an *allow* list refused everyone), and what the
+  Components page saved for the edge, logs, tracing, profiling and the
+  autoscaler.
+
 ## [0.84.0] - 2026-12-30
 
 One bucket for backups and build images.

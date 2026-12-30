@@ -52,6 +52,7 @@ const pages = [
   { name: 'database-form', route: `#/addons/${db}/edit` },
   { name: 'templates', route: '#/templates' },
   { name: 'logs', route: '#/logs' },
+  { name: 'edge', route: '#/edge' },
   { name: 'events', route: '#/events' },
   { name: 'uptime', route: '#/uptime' },
   { name: 'incidents', route: '#/incidents' },

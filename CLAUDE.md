@@ -2279,7 +2279,11 @@ allowlist answering 403; the edge job's variables `geo_db_url` +
 `flotila_geo`, without which the template refuses allow lists and ignores
 deny lists; `PUT /api/edge/settings` `geo_db_url`/`geo_db_sha256` downloads
 and checks the file (sha256, MaxMind marker, no archives) then re-registers
-the edge through `componentJob`, removal 409 while services use it; putApp
+the edge through `componentJob`, removal 409 while services use it;
+`{"geo_db":"dbip"}` = DB-IP's newest monthly file, kept current by the loop
+`GeoDB` (night, one lease; DB-IP deletes files after two months), health
+check `geo_db`, `server/edgegeo_dbip.go`; install.sh's `run_kept` keeps
+component settings saved in the UI over an upgrade; putApp
 refuses new or changed rules without it (`edgeKnowsGeo`); Country database
 card on the Edge page, form section, chips; `app/geo.go`,
 `server/edgegeo.go`, `render/geo_test.go`, `EdgeGeo.svelte`,
