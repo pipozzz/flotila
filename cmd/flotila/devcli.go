@@ -1669,14 +1669,26 @@ func (c *client) waitBuild(id, build string) error {
 	return err
 }
 
+// buildOutage is how long pollBuild goes on without an answer of the server.
+const buildOutage = 3 * time.Minute
+
 // pollBuild waits for a build to finish, calling tick after each look at
 // it: nil when it succeeded, the failure with its explanation otherwise. note
 // gets why a queued one has not started, once per reason.
 func (c *client) pollBuild(id, build string, tick func(), note func(string)) error {
-	told := ""
+	told, answered := "", time.Now()
 	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); {
 		var bs []struct{ ID, Status, Reason string }
-		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
+		b, code, err := c.do("GET", appPath(id, "/builds"), nil)
+		if err == nil {
+			answered = time.Now()
+			err = json.Unmarshal(b, &bs)
+		} else if (code == 0 || code >= 500) && c.context().Err() == nil && time.Since(answered) < buildOutage {
+			// No answer, or a 5xx while a node or replica is replaced: the
+			// build goes on without us.
+			err = nil
+		}
+		if err != nil {
 			return err
 		}
 		for _, b := range bs {
