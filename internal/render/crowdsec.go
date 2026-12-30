@@ -95,6 +95,7 @@ func crowdsecAgentGroup(o CrowdSecOpts, viaVolume bool) *api.TaskGroup {
 	binds := []string{
 		"../alloc/data/crowdsec:/var/lib/crowdsec/data",
 		"local/acquis.yaml:/etc/crowdsec/acquis.d/flotila.yaml:ro",
+		"local/registry.yaml:/etc/crowdsec/parsers/s02-enrich/flotila-registry.yaml:ro",
 	}
 	if viaVolume {
 		hostMount(tg, t, "docker", DockerVolume, DockerSocketDir, true)
@@ -120,10 +121,28 @@ container_name_regexp:
 labels:
   type: caddy
 `), DestPath: ptr("local/acquis.yaml")},
+		{EmbeddedTmpl: ptr(crowdsecRegistry), DestPath: ptr("local/registry.yaml"), ChangeMode: ptr("restart")},
 	}
 	tg.Tasks = []*api.Task{t, crowdsecWaitTask()}
 	return tg
 }
+
+// crowdsecRegistry leaves the build registry's domain out of the scenarios.
+// Docker asks without a password first (401) and a push asks for every
+// layer it might skip (404), which reads as password guessing and probing:
+// the cluster's own nodes got banned and could not pull. Its logins are
+// random (newRegistryPassword), so there is nothing to guess.
+const crowdsecRegistry = `name: flotila/registry-whitelist
+description: "Docker clients of flotila's build registry"
+filter: "evt.Meta.service == 'http'"
+whitelist:
+  reason: "flotila build registry"
+  expression:
+    - "false"
+{{- range service "flotila-registry|any" }}{{ range .Tags }}{{ if . | contains "flotila.domain=" }}
+    - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}'"
+{{- end }}{{ end }}{{ end }}
+`
 
 // CrowdSecWaitTask is the agent's prestart task waiting for the Local API.
 const CrowdSecWaitTask = "wait-lapi"

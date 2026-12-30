@@ -374,6 +374,11 @@ func (s *Server) putBackupRepo(w http.ResponseWriter, r *http.Request) {
 			_ = s.store.PutRepoTest(nil) // a test of the old settings says nothing about these
 		}
 	}
+	if warn, err := s.syncRegistryBucket(r.Context()); err != nil { // the loop tries again
+		slog.Warn("backup repository: the registry in its bucket", "err", err)
+	} else if warn != "" {
+		warnings = append(warnings, warn)
+	}
 	if err := s.syncRepoCheck(render.RepoPrimary); err != nil { // the loop tries again
 		slog.Warn("backup repository: check job", "err", err)
 	}

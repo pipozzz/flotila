@@ -87,8 +87,8 @@ nothing to set up.
 
 - **What an app must do**: open a new connection when one breaks. Connection
   pools and most database drivers do. Queries fail while there is no
-  primary, except through the [connection pooler](#connection-pooler), which
-  holds them until the new primary answers (up to 2 minutes).
+  primary, so retry the ones that matter; the [connection
+  pooler](#connection-pooler) hides part of it.
 - **A machine that dies without a word** is noticed after about 30 seconds
   instead of the 15 minutes Linux waits: flotila sets shorter TCP timeouts
   in the containers of these apps. A client that only waits for an answer
@@ -330,9 +330,11 @@ PUT /api/addons/shop--production--main
   counted against the project's quota.
 - **Replicas.** The pooler follows the primary: after a promote it opens new
   server connections to the new primary. With a [stable
-  address](#stable-address) it holds queries that arrive while there is no
-  primary, for up to 2 minutes, instead of failing them; a query that was
-  running when the primary went away still fails.
+  address](#stable-address) a query that already waits for a server connection
+  when the primary goes away is held until the new primary answers, for up
+  to 2 minutes. A query that was running fails, and so do new ones once
+  PgBouncer has failed to reach the old primary (`server login has been
+  failing`): apps still need to retry.
 - **Removing the pooler** is refused (409) while apps link through it.
 
 The app user can read the pooler's statistics: connect to the database

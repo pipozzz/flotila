@@ -25,6 +25,7 @@ import (
 	"github.com/pipozzz/flotila/internal/ciauth"
 	"github.com/pipozzz/flotila/internal/rdap"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/s3check"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -136,9 +137,10 @@ type Server struct {
 	feats      featureCache         // what is set up, for /api/system (features.go)
 
 	// The registry's project users reconcile (registry_projects.go).
-	regUsers registryUsersClock
-	regHosts registryHosts           // where the build registry's images are (registry_float.go)
-	regProbe func(host string) error // tests: instead of asking the registry
+	regUsers    registryUsersClock
+	regHosts    registryHosts              // where the build registry's images are (registry_float.go)
+	regProbe    func(host string) error    // tests: instead of asking the registry
+	bucketProbe func(s3check.Config) error // tests: instead of writing to the bucket
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
