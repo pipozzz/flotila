@@ -191,8 +191,9 @@ Every restore takes a backup of the current data first. See
 
 ## Clean up
 
-Open the project's **Settings** → *Danger zone* → *Delete project*. Its
-apps and databases go with it.
+Delete the app at the bottom of its **Settings** tab, its databases at the
+bottom of their **Overview**, then the project: **⋯** → *Delete project…* on the environment page. Only
+an empty project can be deleted; its trash goes with it.
 
 ## What next
 

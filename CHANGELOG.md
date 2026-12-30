@@ -29,6 +29,16 @@ Large template registries refresh again.
   proxy's timeout no longer stops the refresh (`context canceled`).
 - **Templates › Use… without a project** asks for the first project and
   environment instead of showing an empty list.
+- **The "⋯" menu of an environment** is no longer drawn under the map,
+  and hovering the edge there no longer draws domains behind the cards.
+- **An app that lost its instances shows as Down**, not Deploying, and its
+  page says why also after a good deploy: the node its volume lives on is
+  down, a crash, a failing health check, and when the next instance starts.
+- **Deleting a project** is in the environment's "⋯" menu, and the Danger
+  zone lists what is still in the project instead of asking to tear down
+  the last environment, which cannot be done.
+- **−/+ for the instances of a service** only picks the number; a *Scale
+  to N* button applies it. One stray click used to deploy.
 
 ## [0.82.0] - 2026-12-29
 

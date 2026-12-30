@@ -63,7 +63,7 @@
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
   import { api } from '../lib/api.js'
-  import { can, fleet, refresh } from '../lib/data.svelte.js'
+  import { can, fleet, inEnv, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { nameError, domainRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -767,9 +767,29 @@
           <section class="mt-6 rounded-xl border border-bad/30 p-5" aria-labelledby="h-pdel">
             <h2 id="h-pdel" class="text-[14px] font-semibold text-bad">Delete project</h2>
             <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p class="text-[13px] text-muted">{empty ? 'Deletes the project and its environments.' : 'Only an empty project can be deleted: tear down its environments first.'}</p>
+              <p class="text-[13px] text-muted">{empty ? 'Deletes the project, its environments and what its trash holds.' : 'Only an empty project can be deleted. Still in it:'}</p>
               <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPRefused = false; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
             </div>
+            {#if !empty}
+              <!-- The last environment cannot be torn down, so its apps and
+                   add-ons are linked: each is deleted on its own page. -->
+              <ul class="mt-3 divide-y divide-line rounded-lg border border-line" aria-label="What is still in the project">
+                {#each p.environments.filter((e) => count(e) > 0) as e (e)}
+                  {@const c = inEnv(project, e)}
+                  <li class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3 text-[13px]">
+                    <div class="min-w-0">
+                      <p class="font-medium">{e}</p>
+                      <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                        {#each c.apps as a (a.id)}<li><a class="inline-flex items-center gap-1.5 text-accent hover:underline" href={href.app(a.id, 'config')}><Icon name="box" class="size-3.5" />{a.name}</a></li>{/each}
+                        {#each c.dbs as d (d.id)}<li><a class="inline-flex items-center gap-1.5 text-accent hover:underline" href={href.db(d.id)}><Icon name="db" class="size-3.5" />{d.name}</a></li>{/each}
+                      </ul>
+                    </div>
+                    {#if !cantDelete(e)}<button type="button" class="btn-outline h-8 text-[12.5px] text-bad" onclick={() => askDelEnv(e)}>Tear down {e}</button>{/if}
+                  </li>
+                {/each}
+              </ul>
+              <p class="mt-2 text-[12.5px] text-muted">Delete an app at the bottom of its Settings tab, then an add-on at the bottom of its Overview.</p>
+            {/if}
           </section>
         </div>
       {/if}
