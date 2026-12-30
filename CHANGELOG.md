@@ -17,6 +17,8 @@ the full text with links to the docs.
 
 - **Edge DNS** in the UI takes wildcard names like `*.apps.example.com`, as
   the API does, and offers the apps domain's one.
+- **The health checks say when Edge DNS is missing**: without it a machine
+  that dies stays in DNS and some visitors are still sent to it.
 
 ## [0.86.0] - 2026-12-30
 
