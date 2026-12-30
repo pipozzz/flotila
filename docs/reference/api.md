@@ -355,14 +355,18 @@ POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, chan
 PUT    /api/components/{key}     {"variables"}: install, change or update from the embedded job file
 GET    /api/registry             the managed build registry (zot): domain, private "address" (set by
                                  bootstrap.sh/install.sh), push login user, S3 endpoint, region,
-                                 bucket, whether keys are set, where builds push, "project_users"
-                                 {enabled, reason, projects}, "survive" (it may start on another
+                                 bucket, whether keys are set, where builds push, "backup_bucket"
+                                 (the images are in the backups' bucket), "backup_bucket_name" (the
+                                 one it could use) or "backup_bucket_unavailable" (why none),
+                                 "project_users" {enabled, reason, projects}, "survive" (it may start on another
                                  machine) and, while that is being switched, "move" {step registry
                                  or apps, left, error: what it waits for} (admin)
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key",
-                                 "survive"}: storage and domain (optional with an address); generates
+                                 "backup_bucket","survive"}: storage and domain (optional with an address); generates
                                  the push and read-only pull logins once (keys and passwords
                                  write-only). An installed registry is registered again with them.
+                                 "backup_bucket": true takes the bucket and keys of the backup
+                                 repository (422 when it has none; the storage fields are ignored).
                                  "survive" needs a bucket and a domain (422); omitted keeps it. 409
                                  while a build runs and the bucket changes
 POST   /api/registry/test        same body → write and delete a test object in the bucket

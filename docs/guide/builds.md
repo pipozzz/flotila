@@ -49,7 +49,8 @@ too, set it up on **Components → Build registry → Storage and login**:
    edge like an app's domain; the edge serves it with TLS, nodes pull over
    HTTPS. With a private address the domain is optional and builds keep
    pushing to the address.
-2. Pick where images are kept: an **S3 bucket** (Cloudflare R2, AWS S3,
+2. Pick where images are kept: **the backups' bucket**
+   ([below](#one-bucket-for-backups-and-images)), another **S3 bucket** (Cloudflare R2, AWS S3,
    Backblaze B2, MinIO: endpoint, bucket, region, access and secret key;
    **Test bucket** writes and deletes one object) or the **node's disk**
    (the allocation's sticky disk: one node, a trial).
@@ -78,7 +79,8 @@ With more than one machine, turn on **Components → Build registry → Storage
 and login → Survive a machine failure**. It needs:
 
 - **an S3 bucket**, outside these machines. The registry's files must not
-  depend on a machine of the cluster;
+  depend on a machine of the cluster. With backups set up it is already
+  there: flotila offers [their bucket](#one-bucket-for-backups-and-images);
 - **a domain**, which replaces the address in the images' names. Point it at
   every edge node ([Edge DNS](/guide/edge#edge-dns) keeps such a record): a
   record of one machine fails with it.
@@ -104,6 +106,22 @@ builds keep the address. If the registry's machine is already lost, the
 switch does not wait for it, but only images that were in the bucket are
 there. Turning it off binds the registry to its address again, with the
 images still in the bucket.
+
+### One bucket for backups and images
+
+The registry can keep its images in the bucket of the [backup
+repository](/guide/database-backups#the-backup-repository), so an S3 bucket
+and its keys are entered once. The images go under `zot/`; the backups stay
+where they are. When you change the backups' keys, the registry gets the new
+ones (it restarts, a few seconds without pulls and builds). When you move the
+backups to another bucket, the registry stays with its images in the old one,
+with the keys it has.
+
+One key then opens both. Backups are encrypted, so it does not read them, but
+it can delete them, and images can be built again while backups cannot.
+Therefore keep [a second copy](/guide/database-backups#backup-retention-and-a-second-repository)
+of the backups in another bucket, best at another provider; the to-do list
+reminds you until there is one.
 
 ### Logins per project
 

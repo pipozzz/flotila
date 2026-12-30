@@ -291,7 +291,7 @@ func (s *Server) todoHealth(ctx context.Context) ([]todoItem, error) {
 	if err := callJSON(ctx, s.getHealthChecks, "/api/health/checks", &rep); err != nil {
 		return nil, err
 	}
-	return healthTodo(&rep), nil
+	return append(healthTodo(&rep), s.sharedBucketTodo()...), nil
 }
 
 // healthLinks: checks whose cause is changed elsewhere than on the

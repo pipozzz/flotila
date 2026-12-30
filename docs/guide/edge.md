@@ -862,9 +862,10 @@ What runs (namespace `flotila-system`, image `crowdsecurity/crowdsec`):
 - `flotila-crowdsec-agent`: an agent on every edge node. It reads the
   edge's access log from Docker (the Caddy containers' output) with the
   collections `crowdsecurity/caddy`, `crowdsecurity/http-cve` and
-  `crowdsecurity/base-http-scenarios`, and reports to the Local API. The
-  nodes need Docker volumes enabled in the Nomad client (`bootstrap.sh` does
-  that), as for central logs.
+  `crowdsecurity/base-http-scenarios`, and reports to the Local API.
+  Requests to the build registry's domain are left out: Docker's normal
+  ones look like password guessing. The nodes need Docker volumes enabled
+  in the Nomad client (`bootstrap.sh` does that), as for central logs.
 - The edge (image 2.11-3 or newer) gets the bouncer's key
   (`CROWDSEC_API_KEY` in `nomad/jobs/flotila-edge`) and, once the Local API
   is healthy in Consul, checks every request against the decisions (pulled

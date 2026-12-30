@@ -69,6 +69,9 @@ type managedRegistry struct {
 	// Upgraded: the control-plane version that last re-registered the
 	// registry job for per-project users (once per version).
 	Upgraded string `json:"upgraded,omitempty"`
+	// BackupBucket: the images live in the backups' bucket, with its keys
+	// (registry_bucket.go).
+	BackupBucket bool `json:"backup_bucket,omitempty"`
 	registryFloat
 }
 
@@ -182,6 +185,11 @@ type managedRegistryView struct {
 	Move    *registryMoveView `json:"move,omitempty"`
 	// ProjectUsers: per-project logins (registry_projects.go).
 	ProjectUsers registryProjectsSummary `json:"project_users"`
+	// BackupBucket: the images are in the backups' bucket; BackupBucketName:
+	// the bucket that could be used so ("" none, the reason beside it).
+	BackupBucket     bool   `json:"backup_bucket"`
+	BackupBucketName string `json:"backup_bucket_name,omitempty"`
+	BackupBucketWhy  string `json:"backup_bucket_unavailable,omitempty"`
 }
 
 func (s *Server) registryItems() (map[string]string, error) {
@@ -202,7 +210,12 @@ func (s *Server) managedRegistryState() (managedRegistryView, error) {
 		SecretKey: items["REGISTRY_STORAGE_S3_SECRETKEY"] != "", EnvRegistry: s.build.Registry, Active: s.buildOpts().Registry}
 	if m, err := s.managedRegistry(); err == nil && m != nil {
 		v.Domain, v.Address, v.Username = m.Domain, m.Address, m.Username
-		v.Survive, v.Move = m.Survive, m.moveView()
+		v.Survive, v.Move, v.BackupBucket = m.Survive, m.moveView(), m.BackupBucket
+	}
+	if c, err := s.backupBucket(); err == nil {
+		v.BackupBucketName = c.Bucket
+	} else {
+		v.BackupBucketWhy = strings.TrimPrefix(err.Error(), "backup_bucket: ")
 	}
 	c, _ := componentByKey("registry")
 	v.Component = s.componentState(c)
@@ -230,6 +243,9 @@ type registryBody struct {
 	// Survive: images in the bucket, reached by the domain, so the
 	// registry can run on any machine; omitted = keep.
 	Survive *bool `json:"survive"`
+	// BackupBucket: keep the images in the backups' bucket; the storage
+	// fields are ignored.
+	BackupBucket bool `json:"backup_bucket"`
 }
 
 // storage is the S3 settings the body asks for, stored keys filling in
@@ -289,6 +305,12 @@ func (s *Server) testRegistryStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := b.storage(items)
+	if b.BackupBucket {
+		if c, err = s.backupBucket(); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	if c.Bucket == "" {
 		httpErr(w, 422, errors.New("no bucket: the registry keeps images on its node's disk"))
 		return
@@ -297,7 +319,7 @@ func (s *Server) testRegistryStorage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if err := s3check.Check(r.Context(), c, "zot/", nil); err != nil {
+	if err := s.checkBucket(r.Context(), c); err != nil {
 		httpErr(w, 422, fmt.Errorf("storage check failed: %w", err))
 		return
 	}
@@ -331,6 +353,12 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := b.storage(items)
+	if b.BackupBucket {
+		if c, err = s.backupBucket(); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	if err := validStorage(c); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -358,12 +386,7 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	set := map[string]string{
-		"REGISTRY_STORAGE_S3_BUCKET": c.Bucket, "REGISTRY_STORAGE_S3_REGION": c.Region,
-		"REGISTRY_STORAGE_S3_REGIONENDPOINT": c.Endpoint, "REGISTRY_STORAGE_S3_ACCESSKEY": c.AccessKey,
-		"REGISTRY_STORAGE_S3_SECRETKEY": c.SecretKey,
-	}
-	for k, v := range set {
+	for k, v := range registryStorageItems(c) {
 		if v == "" {
 			delete(items, k)
 		} else {
@@ -372,7 +395,7 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 	oldHost := m.Host()
 	domainMoved := m.Domain != b.Domain
-	m.Domain = b.Domain
+	m.Domain, m.BackupBucket = b.Domain, b.BackupBucket
 	if m.Survive != survive {
 		m.Survive, m.MoveError = survive, ""
 	}
@@ -388,7 +411,7 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	slog.Info("managed registry settings", "domain", m.Domain, "address", m.Address, "s3", c.Bucket != "", "survive", m.Survive, "user", who(r).Name)
+	slog.Info("managed registry settings", "domain", m.Domain, "address", m.Address, "s3", c.Bucket != "", "backup_bucket", m.BackupBucket, "survive", m.Survive, "user", who(r).Name)
 	v, err := s.managedRegistryState()
 	if err != nil {
 		httpErr(w, 502, err)
@@ -530,6 +553,9 @@ func (s *Server) managedRegistryOnce() {
 	}
 	if err := s.reconcileRegistryProjects(); err != nil {
 		slog.Warn("managed registry: project users", "err", err)
+	}
+	if warn, err := s.syncRegistryBucket(context.Background()); err != nil || warn != "" {
+		slog.Warn("managed registry: the backups' bucket", "warning", warn, "err", err)
 	}
 	if moving {
 		s.moveRegistry()
