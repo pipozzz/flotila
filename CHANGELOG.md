@@ -13,6 +13,15 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-30
+
+Country rules in one click.
+
+### Breaking / action needed
+
+- Nothing to do. If an earlier upgrade removed your country database, turn it
+  on again on the Edge page.
+
 ### Added
 
 - **The country database with one click**: *Turn on* on the Edge page takes
