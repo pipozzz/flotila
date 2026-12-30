@@ -332,6 +332,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	if links := a.ServiceLinks(sv.Name); len(links) > 0 {
 		task.Templates = append(task.Templates, linksTemplate(a, links, LinkPath(a.ID, sv.Name)))
 		consulReader(task)
+		stableLinks(task, links)
 	}
 	addAddrs(task, a.ServiceAddrs(sv.Name), LinkPath(a.ID, sv.Name))
 	pullAuth(task, a.ID, sv.Name)
@@ -503,6 +504,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
 		consulReader(task)
+		stableLinks(task, a.Links())
 	}
 	addAddrs(task, a.AppAddrs(), LinkPath(id, CronGroup))
 	pullAuth(task, id, CronGroup)

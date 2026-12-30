@@ -392,9 +392,18 @@ func (s *Server) assignMemberPort(d *app.Database) error {
 	if d.Kind != "mongodb" || !d.HA() || d.MemberPort > 0 {
 		return nil
 	}
+	p, err := s.freeMemberPort()
+	if err == nil {
+		d.MemberPort = p
+	}
+	return err
+}
+
+// freeMemberPort is the first of a block of fixed ports no database has.
+func (s *Server) freeMemberPort() (int, error) {
 	names, err := s.store.ListDBs()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	used := map[int]bool{}
 	for _, n := range names {
@@ -402,7 +411,7 @@ func (s *Server) assignMemberPort(d *app.Database) error {
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		} else if err != nil {
-			return err
+			return 0, err
 		}
 		if o.MemberPort > 0 {
 			used[o.MemberPort] = true
@@ -410,7 +419,7 @@ func (s *Server) assignMemberPort(d *app.Database) error {
 	}
 	trash, err := s.store.ListTrash("") // comes back with its ports
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, e := range trash {
 		if o, err := e.DB(); err == nil && o != nil {
@@ -419,11 +428,10 @@ func (s *Server) assignMemberPort(d *app.Database) error {
 	}
 	for p := app.MemberPortMin; p+app.MaxReplicas <= app.MemberPortMax; p += app.MaxReplicas + 1 {
 		if !used[p] {
-			d.MemberPort = p
-			return nil
+			return p, nil
 		}
 	}
-	return fmt.Errorf("no free ports for the members (%d-%d)", app.MemberPortMin, app.MemberPortMax)
+	return 0, fmt.Errorf("no free ports for the members (%d-%d)", app.MemberPortMin, app.MemberPortMax)
 }
 
 // mongoNotReady is why the next member must not be stopped yet, "" when it

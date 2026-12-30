@@ -429,6 +429,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := d.ServiceNamesFit(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.checkPools(d.Placement); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -511,12 +515,17 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.setETag(w, "db", d.ID, nil)
 	warning, err := s.ensureDBVolumes(&d)
 	if err != nil {
 		httpErr(w, 502, fmt.Errorf("volume: %w", err))
 		return
 	}
+	readdressed, err := s.setStableAddress(&d, oldDB)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	s.setETag(w, "db", d.ID, nil)
 	if err := s.syncDBRole(&d); err != nil {
 		httpErr(w, 502, err)
 		return
@@ -532,6 +541,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	}
 	s.noteJob(defaultNS, d.ID, "db", d.ID)
 	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
+	if readdressed && oldDB != nil {
+		s.moveLinks(who(r), &d)
+	}
 	out := map[string]any{"addon": d.ID, "eval_id": resp.EvalID}
 	if warning != "" {
 		out["warning"] = warning

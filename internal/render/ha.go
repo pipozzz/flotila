@@ -87,6 +87,13 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 	if d.Kind == "mongodb" {
 		primaryCheck, replica = mongoIs("primary")+" || exit 2", mongoIs("secondary")
 	}
+	ro := replica + " || exit 2"
+	if d.Stable() {
+		// While no replica follows the primary, it serves the readers too:
+		// their address must lead somewhere.
+		fixedPort(tg, "db", d.MemberPort, app.Kinds[d.Kind].Port)
+		ro = "( " + replica + " ) || { " + strings.TrimSuffix(primaryCheck, " || exit 2") + " && " + noReplica(d.Kind) + "; } || exit 2"
+	}
 	tags := []string{DBTag, "flotila.kind=" + d.Kind, "flotila.member=" + group}
 	tg.Services = []*api.Service{{
 		Name: d.ID, PortLabel: "db", Provider: "consul", Tags: tags,
@@ -96,7 +103,7 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 		},
 	}, {
 		Name: app.ReplicaService(d.ID), PortLabel: "db", Provider: "consul", Tags: tags,
-		Checks: []api.ServiceCheck{roleCheck("replicating", replica+" || exit 2")},
+		Checks: []api.ServiceCheck{roleCheck("replicating", ro)},
 	}}
 
 	if d.Kind == "mongodb" {
@@ -135,6 +142,14 @@ func pgRoleChecks() (string, string, string) {
 	return `[ "$(` + psql + ` 'SELECT pg_is_in_recovery()')" = f ]`,
 		`[ "$(` + psql + ` "SELECT pg_is_in_recovery() AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming')")" = t ]`,
 		pgHARole
+}
+
+// noReplica is the check of a primary that no replica follows.
+func noReplica(kind string) string {
+	if kind == "postgres" {
+		return `[ "$(psql -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres -qAtc "SELECT count(*) FROM pg_replication_slots WHERE active AND slot_name LIKE 'flotila\_db%'")" = 0 ]`
+	}
+	return `[ "$(` + myClient(kind) + ` -NBe "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE COMMAND LIKE 'Binlog Dump%'")" = 0 ]`
 }
 
 // pgMember makes the group a postgres member: the start script, the

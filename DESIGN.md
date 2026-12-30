@@ -4910,6 +4910,29 @@ save or deploy.
   is not fenced; its Consul check (a TTL kept by Nomad) fails and links
   move, which covers new connections only. Members on a single node are allowed (with a warning), so
   the integration test and small clusters work.
+- **One address for a database with replicas** (`app/stableaddr.go`,
+  `server/stableaddr.go`, #972). A link's URL used to be the primary's node
+  and dynamic port, so a new primary restarted every app, twice: once when
+  the old one was gone and the template rendered nothing, once with the new
+  address. Now it is the Consul DNS name of the same service and a port all
+  members share (`Database.MemberPort`; each on its own node), a constant in
+  the template. Considered and left out: a TCP proxy per node (it could hold
+  connections during a failover, but is a process in every query's path and
+  bypasses the isolation rules), DNAT by the node agent (cannot hold
+  connections either, root code), several hosts in the URL (few drivers),
+  a virtual IP (needs the cloud's API). Two objections to DNS were
+  measured: connections to a dead node hang for 15 minutes (the containers
+  get `tcp_retries2` 6 and short keepalives: 27 s, less than a failover
+  takes), and clients get errors while there is no primary (PgBouncer in
+  front holds the queries). DNS for containers is systemd-resolved with a
+  second listener on the Docker bridge, not Consul itself: it needs port 53
+  and would have to forward every other name. A node says it can with meta
+  `flotila_dns`; apps with such a link are constrained to it, and a database
+  gets its port only when all nodes have it. An existing one gets it with a
+  change that restarts it anyway, which also redeploys its apps. Because
+  apps are no longer restarted by a failover, open connections to an old
+  primary that nothing fenced (its Nomad agent died, Docker runs on) would
+  survive: the failover dials it and restarts the apps if it answers.
 - **MySQL and MariaDB replicas** (`render/my_ha_*.sh`) reuse the whole
   model (members, `PRIMARY`, the two Consul services, the marker file,
   promote and resync) and change only what the engine needs. The copy is

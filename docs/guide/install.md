@@ -260,6 +260,11 @@ limits who reaches the admin UI.
   [The snapshot key](/guide/disaster-recovery#the-snapshot-key).
 - `--acme-staging` uses Let's Encrypt's staging CA (tests, no rate limits;
   browsers do not trust it); `--acme-production` switches back.
+- DNS for containers: where systemd-resolved runs, it also listens on the
+  Docker bridge and sends `.consul` names to the node's Consul, so apps
+  reach a database with replicas at [one
+  address](/guide/database-replicas#stable-address). Other names resolve as
+  before; the script takes the change back if they stop resolving.
 - Clusters bootstrapped before TLS keep running without it (turning it on
   needs every node at once); their join command still has `--keys` and
   `--intro-token`.

@@ -192,6 +192,9 @@ func (s *Server) planImpact(a, old *app.App, follow *app.App) deployImpact {
 		return deployImpact{Kind: "unknown", Summary: "the app's env could not be read: " + err.Error(), Release: imp.Release}
 	}
 	a.EnvVersion = v
+	if err := s.setLinkPorts(a); err != nil {
+		return deployImpact{Kind: "unknown", Summary: err.Error(), Release: imp.Release}
+	}
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
 	s.setImageArchs(a)

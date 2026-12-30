@@ -15,15 +15,36 @@ the full text with links to the docs.
 
 ## [0.83.0] - 2026-12-30
 
-Large template registries refresh again, and flotila says why an app is down.
+Databases with replicas keep one address, and flotila says why an app is
+down.
 
 ### Breaking / action needed
 
+- Upgrade the nodes too (Cluster page → Upgrade, or `bootstrap.sh` again on
+  each): it lets containers resolve the new addresses. Until every node is
+  upgraded, databases keep the address they have. The upgrade restarts the
+  Nomad agent on each node; apps and databases keep running.
+- Nodes need systemd-resolved (Ubuntu and most Debian cloud images have it).
+  Without it everything works as before.
 - **API**: the `status` of an app or add-on in the lists is now `failed`, not
   `pending`, when its instances failed or were lost and none runs or starts.
   Scripts that read `pending` there need to know `failed` too.
 - A template registry whose last refresh failed: press *Refresh* on the
   Templates page after the upgrade, or wait for the next scheduled one.
+
+### Added
+
+- **One address for databases with replicas** (PostgreSQL, MySQL, MariaDB):
+  apps are no longer restarted when another server becomes the primary, by
+  hand or after a machine failed; they reconnect. New databases have it from
+  the start, existing ones get it with the next change that restarts them,
+  which redeploys their apps once. Nothing to set. See [Stable
+  address](https://flotila.dev/guide/database-replicas#stable-address)
+  (#972).
+- The connection pooler holds queries while the primary changes instead of
+  failing them.
+- Links that read from a replica are led to the primary while no replica
+  runs.
 
 ### Changed
 
@@ -32,12 +53,16 @@ Large template registries refresh again, and flotila says why an app is down.
   down, a crash, a failing health check, and when the next instance starts.
 - **−/+ for the instances of a service** only picks the number; a *Scale
   to N* button applies it. One stray click used to deploy.
+- **Maintenance** on the app page asks before visitors get the maintenance
+  page; ending it is still one click.
 - **Deleting a project** is in the environment's "⋯" menu, and the Danger
   zone lists what is still in the project instead of asking to tear down
   the last environment, which cannot be done.
 
 ### Fixed
 
+- A database whose project, environment and name are too long together is
+  refused with a clear message when it is saved.
 - **Template registries with many templates refresh**: the files are
   downloaded eight at a time instead of one by one, and a closed page or a
   proxy's timeout no longer stops the refresh (`context canceled`).
