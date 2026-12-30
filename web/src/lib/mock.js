@@ -8587,7 +8587,7 @@ const evLog = (() => {
     audit(b + 300, 'marek', 'DELETE', '/api/apps/blog--production--ghost', 403, 'blog', 'blog--production--ghost')
     add(b + 240, { type: 'rollout_succeeded', project: 'sites', name: 'rollout r-7f3a', detail: '4 apps: ghost 5.116 → 6.0' })
     add(b + 200, { type: 'update_available', project: 'blog', name: 'blog--production--ghost', detail: 'ghost:6-alpine → ghost:6.1-alpine (watch ghost)' })
-    add(b + 260, { type: 'vulnerabilities_found', project: 'shop', name: 'shop--production--web', detail: '1 new critical vulnerabilities in ghcr.io/acme/shop:1.14.2: CVE-2024-45337' })
+    add(b + 260, { type: 'vulnerabilities_found', project: 'shop', name: 'shop--production--web', detail: '1 new critical vulnerability in ghcr.io/acme/shop:1.14.2: CVE-2024-45337' })
     add(b + 120, { type: 'backup_failed', project: 'shop', name: 'shop--production--orders', detail: 'the scheduled backup did not finish; see job flotila-backup-shop--production--orders/periodic-1765' })
     audit(b + 60, 'peter', 'LOGIN', '/api/login', 200, '', '', 'password sign-in')
   }
