@@ -738,37 +738,37 @@ a service → **Edge** → Countries):
   has no country: an `allow` list refuses it, a `deny` list serves it.
 - The app page shows the rule as a chip, the Edge page's routes too.
 
-**The country database.** Country rules need one, set by an admin on the
-Edge page (**Country database**): the URL of a MaxMind-format country
-database (`.mmdb`, or `.mmdb.gz`, which is unpacked) and the SHA-256 of
-the file at that URL. One free source is
-[DB-IP's IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
-(the *MMDB* download), licensed CC BY 4.0: credit DB-IP where your
-service's users see it, e.g. on its privacy or about page. A MaxMind
-GeoLite2-Country file works too under MaxMind's license: download the
-`.tar.gz` with your license key, extract `GeoLite2-Country.mmdb` and host
-it yourself (archives are refused).
+**The country database.** Country rules need one. An admin turns it on with
+one click on the Edge page (**Country database → Turn on**), or:
 
 ```sh
-url=https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz
-curl -fsSL "$url" | sha256sum
+curl -X PUT https://admin.example.com/api/edge/settings -H "Authorization: Bearer $TOKEN" \
+  -d '{"geo_db": "dbip"}'
 ```
 
-- Saving downloads the file once to check the checksum and that it is a
-  MaxMind DB, then re-registers the edge job with it (the job variables
-  `geo_db_url` and `geo_db_sha256` of `deploy/jobs/edge.nomad.hcl`): each
-  edge node downloads it as a Nomad artifact, verified against the
+- That is [DB-IP's IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite),
+  free under CC BY 4.0: credit DB-IP where your service's users see it, e.g.
+  on its privacy or about page.
+- DB-IP publishes a new file every month and keeps the last two. flotila
+  moves the edge to the new one between 2 and 5 h UTC: the edge nodes
+  restart one at a time, so with a single edge node the sites are away for
+  a few seconds. A database set by hand to a DB-IP URL is kept current too.
+- **Another database**: **Use another database** on the Edge page, or
+  `geo_db_url` (a MaxMind-format country database, `.mmdb` or `.mmdb.gz`,
+  no archive) and `geo_db_sha256` (`sha256sum` of that file). MaxMind's
+  GeoLite2-Country works under its license: download the `.tar.gz` with
+  your license key, extract `GeoLite2-Country.mmdb` and host it yourself.
+  flotila does not update such a file, and it must stay at its URL: the
+  edge downloads it whenever its job changes or a node starts it.
+- Saving downloads the file once to check it, then re-registers the edge job
+  with it (`geo_db_url` and `geo_db_sha256` of `deploy/jobs/edge.nomad.hcl`);
+  each edge node downloads it as a Nomad artifact, verified against the
   checksum, and restarts, one node at a time.
-- The edge downloads it whenever its job changes or a node starts it, so
-  the URL must stay reachable; host the file somewhere you control (an S3
-  bucket, the build registry's storage) if the source moves its files.
-- Databases change monthly: set the new file's URL and checksum to update.
-  flotila does not fetch new versions by itself.
 - Without a database a save that adds or changes country rules is refused.
   The database cannot be removed while services have rules; were it gone
-  anyway (an edge job registered without it, by hand or by running
-  `install.sh` again), an `allow` list refuses everyone and a `deny` list
-  nobody: set it again on the Edge page.
+  anyway (the edge job registered by hand without it), an `allow` list
+  refuses everyone and a `deny` list nobody. The health check *Country
+  database* fails then.
 - The edge image needs the `caddy-maxmind-geolocation` module: edge image
   `2.11-7` and later (update the edge on the Components page; saving the
   database moves an edge that follows the release to it).

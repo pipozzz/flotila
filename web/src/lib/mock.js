@@ -2445,7 +2445,7 @@ function buildsFor(id) {
     { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry', provenance: 'signed', secrets: { status: 'clean', findings: 0 } },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
     { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh', provenance: 'unsigned', secrets: { status: 'findings', findings: 2 } },
-    { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
+    { id: '20261230-123732-00816a', ref: 'a51cb62e95c0b5d3c354bf35a29c3ebc01fe67ec', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false, provenance: 'unsigned', by: 'alice', started: hAgo(300) },
   ])
 }
 
@@ -8697,7 +8697,7 @@ function mcpMock(body) {
 const edgeSettingsMock = { acme_email: 'ops@example.com', acme_staging: false, dns_provider: 'cloudflare', dns_zones: ['firma.sk=route53'],
   wildcards: ['*.apps.example.com'], trusted_proxies: '', client_ip_headers: '', custom_storage: false, unknown_app_page: true, access_log: true,
   crowdsec: true, status_domains: ['status.example.com'], secrets: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CF_API_TOKEN', 'CROWDSEC_API_KEY'] }
-let edgeGeoMock = { geo: true, geo_db_url: 'https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz', geo_db_sha256: '6f1ed002ab5595859014ebf0951522d9a9c3aa1e6d2e4f9c6e0d9a1f5c3b7e21' }
+let edgeGeoMock = { geo: true, geo_db_month: '2026-12', geo_db_url: 'https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz', geo_db_sha256: '6f1ed002ab5595859014ebf0951522d9a9c3aa1e6d2e4f9c6e0d9a1f5c3b7e21' }
 function edgeMock(method, p, body) {
   const now = Date.now()
   if (p === '/api/edge') {
@@ -8745,6 +8745,7 @@ function edgeMock(method, p, body) {
   if (p === '/api/edge/settings' && method === 'PUT') {
     for (const k of ['acme_email', 'trusted_proxies', 'client_ip_headers']) if (body?.[k] !== undefined) edgeSettingsMock[k] = body[k].trim()
     if (body?.access_log !== undefined) edgeSettingsMock.access_log = !!body.access_log
+    if (body?.geo_db === 'dbip') edgeGeoMock = { geo: true, geo_db_month: '2026-12', geo_db_url: 'https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz', geo_db_sha256: '6f1ed002ab5595859014ebf0951522d9a9c3aa1e6d2e4f9c6e0d9a1f5c3b7e21' }
     if (body?.geo_db_url !== undefined) {
       const url = body.geo_db_url.trim()
       if (url && !/^[0-9a-f]{64}$/.test(body.geo_db_sha256 ?? '')) fail(422, 'geo_db_sha256: the file\'s SHA-256 (64 hex characters)')

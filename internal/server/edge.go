@@ -633,6 +633,8 @@ func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 		ClientIPHeaders *string `json:"client_ip_headers"`
 		AccessLog       *bool   `json:"access_log"`
 		// The country database (edgegeo.go): both together, URL "" removes it.
+		// geo_db "dbip" takes DB-IP's current file and keeps it current.
+		GeoDB       string  `json:"geo_db"`
 		GeoDBURL    *string `json:"geo_db_url"`
 		GeoDBSHA256 *string `json:"geo_db_sha256"`
 	}
@@ -673,6 +675,19 @@ func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 			set[accessLogItem] = "true"
 		}
 		addAuditNote(r, fmt.Sprintf("access log %v", *body.AccessLog))
+	}
+	switch {
+	case body.GeoDB == "":
+	case body.GeoDB != "dbip" || body.GeoDBURL != nil:
+		httpErr(w, 422, errors.New(`geo_db: "dbip" (without geo_db_url), or geo_db_url and geo_db_sha256 for another file`))
+		return
+	default:
+		u, sum, err := latestDBIP(r.Context(), time.Now())
+		if err != nil {
+			httpErr(w, 502, err)
+			return
+		}
+		body.GeoDBURL, body.GeoDBSHA256 = &u, &sum
 	}
 	if body.GeoDBURL != nil {
 		code, err := s.setEdgeGeo(r.Context(), *body.GeoDBURL, deref(body.GeoDBSHA256), who(r).Name)

@@ -431,7 +431,7 @@ func (s *Server) checkEdge(ctx context.Context) []healthCheck {
 			mergeUptimeCerts(c, st, items, n)
 		}
 	}
-	return out
+	return append(out, s.checkGeoDB(time.Now())...)
 }
 
 // mergeUptimeCerts adds the uptime checks' certificates (n seen, items

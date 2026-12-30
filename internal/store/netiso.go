@@ -107,6 +107,11 @@ func (s *Store) TakeNetisoLease(owner string, now, until time.Time) (bool, error
 	return s.takeLease("flotila/cluster/netiso/lease", owner, now, until)
 }
 
+// TakeGeoDBLease: one replica updates the edge's country database.
+func (s *Store) TakeGeoDBLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/edge/geo-db/lease", owner, now, until)
+}
+
 // NetisoNode is what a node agent last reported.
 type NetisoNode struct {
 	Node       string    `json:"-"`

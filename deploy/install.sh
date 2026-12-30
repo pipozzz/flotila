@@ -172,6 +172,30 @@ if [ -n "${REGISTRY_ADDRESS:-}" ] && [ -z "${FLOTILA_REGISTRY:-}" ]; then
   fi
 fi
 
+# run_kept KEY FILE [-var NAME=VALUE...]: runs a platform job with the
+# settings saved for it in the UI (Components, the Edge page's country
+# database) on top: an upgrade would otherwise put the defaults back. Images
+# follow the release.
+run_kept() {
+  key=$1 file=$2
+  shift 2
+  if st=$(nomad var get -out json "flotila/components/$key" 2>/dev/null); then
+    st=$(printf '%s' "$st" | jq -r '.Items.settings // "{}"')
+    geo=$(printf '%s' "$st" | jq -r '.values.geo_db_url // empty')
+    if [ -n "$geo" ] && ! curl -fsL -r 0-0 --max-time 60 "$geo" >/dev/null 2>&1; then
+      # The edge downloads it when it starts: without the file no site runs.
+      echo "install.sh: the country database $geo cannot be downloaded; the edge runs without it (Edge page, Country database)" >&2
+      st=$(printf '%s' "$st" | jq -c 'del(.values.geo_db_url, .values.geo_db_sha256)')
+    fi
+    for k in $(printf '%s' "$st" | jq -r '(.defaults // {}) as $d | .values // {} | to_entries[]
+        | select((.key | test("image$") | not) and .value != "" and .value != $d[.key]) | .key'); do
+      grep -q "^variable \"$k\"" "$file" || continue
+      set -- "$@" -var "$k=$(printf '%s' "$st" | jq -r --arg k "$k" '.values[$k]')"
+    done
+  fi
+  nomad job run -detach "$@" "$file"
+}
+
 if [ "${APP_AUTOSCALING:-true}" != false ]; then
   [ -z "$acl" ] || nomad acl policy apply -namespace flotila-system -job flotila-autoscaler \
     -description "flotila app autoscaling" flotila-autoscaler acl/flotila-autoscaler.hcl
@@ -179,26 +203,26 @@ if [ "${APP_AUTOSCALING:-true}" != false ]; then
     nomad var put -force -namespace flotila-system nomad/jobs/flotila-autoscaler \
       NOMAD_CA="$(cat "$NOMAD_CACERT")" >/dev/null
   fi
-  nomad job run -detach jobs/autoscaler.nomad.hcl >/dev/null
+  run_kept autoscaler jobs/autoscaler.nomad.hcl >/dev/null
 fi
 
 if [ "${CENTRAL_LOGS:-true}" != false ]; then
-  nomad job run -detach -var "retention=${LOGS_RETENTION:-7d}" -var "max_disk_mb=${LOGS_MAX_DISK_MB:-8000}" jobs/logs.nomad.hcl >/dev/null
+  run_kept logs jobs/logs.nomad.hcl -var "retention=${LOGS_RETENTION:-7d}" -var "max_disk_mb=${LOGS_MAX_DISK_MB:-8000}" >/dev/null
   nomad job run -detach jobs/log-collector.nomad.hcl >/dev/null
 fi
 
 if [ "${TRACING:-false}" = true ]; then
-  nomad job run -detach -var "retention=${TRACES_RETENTION:-7d}" -var "max_disk_mb=${TRACES_MAX_DISK_MB:-4000}" jobs/traces.nomad.hcl >/dev/null
+  run_kept traces jobs/traces.nomad.hcl -var "retention=${TRACES_RETENTION:-7d}" -var "max_disk_mb=${TRACES_MAX_DISK_MB:-4000}" >/dev/null
   nomad job run -detach jobs/trace-collector.nomad.hcl >/dev/null
 fi
 
 if [ "${PROFILING:-false}" = true ]; then
-  nomad job run -detach -var "retention=${PROFILES_RETENTION:-7d}" -var "max_disk_mb=${PROFILES_MAX_DISK_MB:-4000}" jobs/profiles.nomad.hcl >/dev/null
+  run_kept profiles jobs/profiles.nomad.hcl -var "retention=${PROFILES_RETENTION:-7d}" -var "max_disk_mb=${PROFILES_MAX_DISK_MB:-4000}" >/dev/null
 fi
 
 # The edge image has its own version (caddy/VERSION), released when it changes.
 EDGE_IMAGE=${EDGE_IMAGE:-ghcr.io/pipozzz/flotila-caddy:$(cat caddy/VERSION)}
-nomad job run -detach -var "caddy_image=$EDGE_IMAGE" jobs/edge.nomad.hcl
+run_kept edge jobs/edge.nomad.hcl -var "caddy_image=$EDGE_IMAGE"
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" -var "registry_insecure=${FLOTILA_REGISTRY_INSECURE:-false}" jobs/flotila.nomad.hcl
 # A database can only run where its data is: let Nomad move apps out of its

@@ -13,6 +13,39 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-30
+
+Country rules in one click, and builds that wait for the registry.
+
+### Breaking / action needed
+
+- Nothing to do. If an earlier upgrade removed your country database, turn it
+  on again on the Edge page.
+
+### Added
+
+- **The country database with one click**: *Turn on* on the Edge page takes
+  DB-IP's free one, and flotila moves to each new month's file by itself
+  (the edge restarts at night, one node at a time). Another file by URL and
+  checksum still works.
+
+### Fixed
+
+- **A build no longer fails when the registry is away for a moment**: when
+  its machine dies, the registry starts on another one in about two minutes;
+  the build now waits up to five and pushes again.
+- **The log of a new build** is shown from its start. It said *task "build"
+  not started yet* and stayed so while the node downloaded the builder.
+- The list of builds no longer cuts off commits and buttons.
+- **Country rules stop working some time after they were set up**: DB-IP
+  removes files after two months, and an edge node that started after that
+  could not download its database. DB-IP databases set by hand are now kept
+  current too.
+- **An upgrade no longer resets settings made in the UI**: the country
+  database (without it an *allow* list refused everyone), and what the
+  Components page saved for the edge, logs, tracing, profiling and the
+  autoscaler.
+
 ## [0.84.0] - 2026-12-30
 
 One bucket for backups and build images, and flotila says why an app is
