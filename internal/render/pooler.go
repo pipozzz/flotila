@@ -51,7 +51,6 @@ func poolerGroup(d *app.Database) *api.TaskGroup {
 		// none, PgBouncer keeps its clients waiting (query_wait_timeout,
 		// 2 minutes) and tries again every second.
 		fixedPort(tg, "pool", d.PoolPort(), app.PoolerPort)
-		stableServices(tg)
 		stableClient(task)
 		upstream = fmt.Sprintf("* = host=%s port=%d\n", app.StableHost(d.ID), d.MemberPort)
 	}

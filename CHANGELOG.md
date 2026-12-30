@@ -13,8 +13,37 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-30
+
+Databases with replicas keep one address.
+
+### Breaking / action needed
+
+- Upgrade the nodes too (Cluster page → Upgrade, or `bootstrap.sh` again on
+  each): it lets containers resolve the new addresses. Until every node is
+  upgraded, databases keep the address they have. The upgrade restarts the
+  Nomad agent on each node; apps and databases keep running.
+- Nodes need systemd-resolved (Ubuntu and most Debian cloud images have it).
+  Without it everything works as before.
+
+### Added
+
+- **One address for databases with replicas** (PostgreSQL, MySQL, MariaDB):
+  apps are no longer restarted when another server becomes the primary, by
+  hand or after a machine failed; they reconnect. New databases have it from
+  the start, existing ones get it with the next change that restarts them,
+  which redeploys their apps once. Nothing to set. See [Stable
+  address](https://flotila.dev/guide/database-replicas#stable-address)
+  (#972).
+- The connection pooler holds queries while the primary changes instead of
+  failing them.
+- Links that read from a replica are led to the primary while no replica
+  runs.
+
 ### Fixed
 
+- A database whose project, environment and name are too long together is
+  refused with a clear message when it is saved.
 - **Template registries with many templates refresh**: the files are
   downloaded eight at a time instead of one by one, and a closed page or a
   proxy's timeout no longer stops the refresh (`context canceled`).

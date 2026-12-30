@@ -110,9 +110,6 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 		mongoMember(d, tg, i)
 		return tg
 	}
-	if d.Stable() {
-		stableServices(tg)
-	}
 	task := tg.Tasks[0]
 	onChange := &api.ChangeScript{Command: ptr("/bin/sh"), Args: []string{"/local/role.sh"}, Timeout: ptr(5 * time.Minute), FailOnError: ptr(false)}
 	task.Templates = append(task.Templates, haTemplates(d, group, roleScript)...)

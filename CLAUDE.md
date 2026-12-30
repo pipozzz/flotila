@@ -168,7 +168,12 @@ primary named in the database's variable, promote and resync, links with
 `replica` to the read-only service `<id>--ro`, `render/ha.go`,
 `render/pg_ha_*.sh`, `server/dbha.go`, replication tested with
 `FLOTILA_IT_IFACE=docker0`; mysql and mariadb replicas on the same model
-with GTID replication and a dump as the copy, `render/my_ha_*.sh`; mongodb
+with GTID replication and a dump as the copy, `render/my_ha_*.sh`; one address per
+replicated database (#972: links use `<id>.service.consul` and the fixed
+`MemberPort` when every node has meta `flotila_dns`, `DBLink.Port` filled by
+`setLinkPorts` before each render, containers get `dns_servers` + short TCP
+timeouts; `app/stableaddr.go`, `render/stableaddr.go`,
+`server/stableaddr.go`); mongodb
 replica sets (`replicas` 0 or 2, no `failover`: MongoDB elects): members on
 fixed ports `Database.MemberPort`+i (11000-11999, their addresses are in the
 set's configuration), key file from the password's hash, roles by a raw

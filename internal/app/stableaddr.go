@@ -1,10 +1,8 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"fmt"
 	"slices"
-	"strings"
 )
 
 // Stable addresses: a database with replicas (FailoverKinds) keeps one
@@ -26,18 +24,21 @@ func (d *Database) Stable() bool {
 // PoolPort is the fixed port of a stable database's pooler.
 func (d *Database) PoolPort() int { return d.MemberPort + 1 }
 
-// StableName is the Consul service of a database's stable address: the
-// service itself, or a shortened name when it does not fit a DNS label
-// (63 characters; the job then registers that name too).
-func StableName(service string) string {
-	const label = 63
-	if len(service) <= label {
-		return service
-	}
-	sum := sha256.Sum256([]byte(service))
-	h := "-" + hex.EncodeToString(sum[:5])
-	return strings.TrimRight(service[:label-len(h)], "-") + h
-}
-
 // StableHost is the host name of a Consul service's stable address.
-func StableHost(service string) string { return StableName(service) + ".service.consul" }
+func StableHost(service string) string { return service + ".service.consul" }
+
+// ServiceNamesFit refuses a database whose Consul services would have names
+// longer than a DNS label: Nomad does not register its job.
+func (d *Database) ServiceNamesFit() error {
+	longest := d.ID
+	if d.HA() {
+		longest = ReplicaService(d.ID)
+	}
+	if d.Pooler != nil {
+		longest = PoolService(d.ID)
+	}
+	if n := len(longest) - 63; n > 0 {
+		return fmt.Errorf("name: project, environment and name are %d characters too long together (%s, at most 63)", n, longest)
+	}
+	return nil
+}

@@ -5,17 +5,22 @@ import (
 	"testing"
 )
 
-func TestStableName(t *testing.T) {
-	if n := StableHost("shop--production--main"); n != "shop--production--main.service.consul" {
-		t.Fatal(n)
+func TestServiceNamesFit(t *testing.T) {
+	d := Database{ID: strings.Repeat("a", 62), Kind: "postgres"}
+	if err := d.ServiceNamesFit(); err != nil {
+		t.Fatal(err)
 	}
-	long := strings.Repeat("a", 40) + "--" + strings.Repeat("b", 40)
-	n, ro := StableName(long), StableName(ReplicaService(long))
-	if len(n) > 63 || len(ro) > 63 || n == ro || strings.HasSuffix(n, "-") {
-		t.Fatalf("%q %q", n, ro)
+	d.Replicas = 1 // --ro
+	if d.ServiceNamesFit() == nil {
+		t.Fatal("66 characters accepted")
 	}
-	if n != StableName(long) {
-		t.Fatal("not stable")
+	d.ID = strings.Repeat("a", 59)
+	if err := d.ServiceNamesFit(); err != nil {
+		t.Fatal(err)
+	}
+	d.Pooler = &DBPooler{} // --pool
+	if d.ServiceNamesFit() == nil {
+		t.Fatal("65 characters accepted")
 	}
 }
 

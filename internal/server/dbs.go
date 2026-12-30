@@ -428,6 +428,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := d.ServiceNamesFit(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.checkPools(d.Placement); err != nil {
 		httpErr(w, 422, err)
 		return

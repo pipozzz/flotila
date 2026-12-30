@@ -59,18 +59,6 @@ func linkInstances(l app.DBLink) string {
 // linkRange ranges over them.
 func linkRange(l app.DBLink) string { return linkInstances(l) + "{{ range $a }}" }
 
-// stableServices registers the services of a task group under the names of
-// their stable addresses too, where those differ (app.StableName).
-func stableServices(tg *api.TaskGroup) {
-	for _, s := range slices.Clone(tg.Services) {
-		if n := app.StableName(s.Name); n != s.Name {
-			c := *s
-			c.Name = n
-			tg.Services = append(tg.Services, &c)
-		}
-	}
-}
-
 // fixedPort makes the group's port label a fixed one.
 func fixedPort(tg *api.TaskGroup, label string, port, to int) {
 	n := tg.Networks[0]

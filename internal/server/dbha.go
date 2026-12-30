@@ -238,7 +238,11 @@ func (s *Server) getDBMembers(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
-	writeJSON(w, map[string]any{"primary": d.Primary, "members": s.dbMembers(r.Context(), d)})
+	out := map[string]any{"primary": d.Primary, "members": s.dbMembers(r.Context(), d)}
+	if d.Stable() {
+		out["address"] = fmt.Sprintf("%s:%d", app.StableHost(d.ID), d.MemberPort)
+	}
+	writeJSON(w, out)
 }
 
 // memberArg reads {"member": n} and checks it names a member.

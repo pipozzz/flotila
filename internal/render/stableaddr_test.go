@@ -37,13 +37,6 @@ func TestStableDatabaseJob(t *testing.T) {
 	if n := DBJob(d).TaskGroups[0].Networks[0]; len(n.ReservedPorts) != 0 {
 		t.Fatal("a fixed port without a stable address")
 	}
-	// A name longer than a DNS label gets a short one next to it.
-	d = stableDB("postgres")
-	d.ID = strings.Repeat("a", 30) + "--production--" + strings.Repeat("b", 30)
-	s := DBJob(d).TaskGroups[0].Services
-	if len(s) != 4 || s[2].Name != app.StableName(d.ID) || s[3].Name != app.StableName(d.ID+"--ro") {
-		t.Fatalf("%d services", len(s))
-	}
 }
 
 func TestStablePooler(t *testing.T) {
