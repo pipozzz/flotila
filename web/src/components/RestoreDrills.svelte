@@ -59,7 +59,7 @@
       {#if v.schedule}
         <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Schedule <code class="chip">{v.schedule}</code> · check <code class="chip max-w-full truncate" title={v.check}>{v.check}</code></p>
       {:else}
-        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy(id)}<a class="text-accent hover:underline" href={isApp ? href.editApp(id) : href.editDB(id)}>{hasBackup ? 'Turn it on in Settings' : 'Set up backups first'}</a>{/if}</p>
+        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy(id)}<a class="text-accent hover:underline" href={isApp ? href.editApp(id) : href.editDB(id)}>{hasBackup ? 'Turn it on' : 'Set up backups first'}</a>{/if}</p>
       {/if}
       {#if v.running}
         <p class="mt-3 flex items-center gap-2 text-[13px] text-accent"><Icon name="rotate" class="size-3.5 animate-spin" />A drill is running.</p>

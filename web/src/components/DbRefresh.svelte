@@ -71,7 +71,7 @@
           {#if v.refresh.stop_apps}<span class="chip">linked apps paused</span>{/if}
         </p>
       {:else}
-        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted">No refresh set.{#if can.admin(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>Set one up in Settings</a>{/if}</p>
+        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted">No refresh set.{#if can.admin(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>Set one up</a>{/if}</p>
       {/if}
       {#if v.running}
         <div class="mt-4 rounded-xl border border-info/30 bg-info/5 px-4 py-3 text-[13px]">

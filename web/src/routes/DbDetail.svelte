@@ -86,6 +86,7 @@
   // flotila proxy: the usual local port of the kind (the CLI's default).
   const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, valkey: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672, qdrant: 6333, redpanda: 9092 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
+  const clientName = $derived({ postgres: 'psql', mysql: 'mysql', mariadb: 'mariadb', mongodb: 'mongosh', redis: 'redis-cli', valkey: 'valkey-cli' }[detail?.addon?.kind] ?? 'a command')
   const proxyPort = $derived(proxyPorts[detail?.addon?.kind] ?? 8080)
   // Kinds the SQL console runs queries in (POST /api/addons/{id}/query).
   const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
@@ -93,17 +94,23 @@
   const page = (key, label, icon) => ({ key, label, icon, href: key === 'overview' ? href.db(id) : href.db(id, key) })
   const kindNow = $derived(sum?.kind ?? detail?.addon?.kind)
   const groups = $derived([
-    [page('overview', 'Overview', 'grid')],
-    ['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(kindNow) && can.deploy(id) && [page('insights', 'Insights', 'chart')],
-    [
+    { pages: [page('overview', 'Overview', 'grid')] },
+    { label: 'Insights', icon: 'chart', pages: [
+      ['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(kindNow) && can.deploy(id)
+        && page('insights', ['postgres', 'mysql', 'mariadb'].includes(kindNow) ? 'Queries' : 'Engine', 'chart'),
+      page('metrics', 'Metrics', 'chart'),
+    ] },
+    { label: 'Data', icon: 'db', pages: [
       ['postgres', 'mysql', 'mariadb'].includes(kindNow) && can.deploy(id) && page('schema', 'Schema', 'list'),
       kindNow === 's3' && can.deploy(id) && page('browser', 'Browser', 'layers'),
       consoleKinds.includes(kindNow) && can.deploy(id) && page('console', 'Console', 'code'),
       can.admin(id) && page('shell', 'Shell', 'terminal'),
-    ].filter(Boolean),
-    !k.noBackup && [page('backups', 'Backups', 'shield')],
-    [page('logs', 'Logs', 'logs')],
-  ].filter((ps) => ps && ps.length).map((ps) => ({ label: ps.length > 1 ? 'Data' : ps[0].label, icon: ps.length > 1 ? 'db' : ps[0].icon, pages: ps })))
+    ] },
+    { pages: [!k.noBackup && page('backups', 'Backups', 'shield')] },
+    { pages: [page('logs', 'Logs', 'logs')] },
+    { pages: [can.deploy(id) && page('settings', 'Settings', 'settings')] },
+  ].map((g) => ({ ...g, pages: g.pages.filter(Boolean) })).filter((g) => g.pages.length)
+    .map((g) => (g.pages.length > 1 ? g : { ...g, label: g.pages[0].label, icon: g.pages[0].icon })))
   const tabs = $derived(groups.flatMap((g) => g.pages))
   let revealBtn = $state()
   async function loadCreds() {
@@ -272,7 +279,7 @@
       {#if origin.status !== 'ready' && originLogs}
         <pre class="mono max-h-60 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{originLogs}</pre>
       {/if}
-      {#if origin.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Delete this database (with its data) and try again, e.g. with another moment.</p>{/if}
+      {#if origin.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Delete this database with its data (Settings) and try again, e.g. with another moment.</p>{/if}
     </section>
   {/if}
 
@@ -309,7 +316,7 @@
       {/if}
       {#if u.status === 'ready'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Check passed. Point the apps here below; {src.name} keeps running until you delete it.</p>{/if}
       {#if u.status === 'switched'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">{u.switched?.length ? `Switched: ${u.switched.map((a) => splitId(a).name).join(', ')}.` : 'No app used ' + src.name + '.'} Delete {src.name} once you no longer need it to go back.</p>{/if}
-      {#if u.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">{src.name} was not changed. Delete this database (with its data) and start the upgrade again.</p>{/if}
+      {#if u.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">{src.name} was not changed. Delete this database with its data (Settings) and start the upgrade again.</p>{/if}
       {#if (upgrading || u.status === 'failed') && upgradeLogs}
         <pre class="mono max-h-60 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{upgradeLogs}</pre>
       {/if}
@@ -371,15 +378,44 @@
       {:else}
         <div class="card h-40 animate-pulse"></div>
       {/if}
-    {:else}
-      <PreviewData {id} />
+    {:else if tab === 'metrics'}
       <Metrics kind="addons" {id} />
       <section class="mt-6" aria-labelledby="h-hist">
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="addons" {id} />
       </section>
-      <Notes kind="addons" {id} focus={note} class="mt-6" />
-      <RecentChanges {id} class="mt-6" />
+      <VolumeSizes kind="addons" {id} class="mt-6" />
+    {:else if tab === 'settings' && can.deploy(id)}
+      <!-- What is set up once: who may use it, the engine, the version. -->
+      <div class="grid gap-6 lg:grid-cols-2">
+        <DbUsers db={id} />
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
+        {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}<DbParams {id} />{/if}
+        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.addon.kind) && !detail.addon.replicas}
+          <PasswordRotation {id} kind={detail.addon.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
+        {/if}
+        {#if detail && !upgrading && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><DbUpdates {id} onchange={load} /></div>
+        {/if}
+        {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.addon.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><DbUpgrade {id} db={detail.addon} /></div>
+        {/if}
+        {#if !origin && !upgrade && can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
+          <div class="lg:col-span-2"><SwitchApps {id} name={detail.addon.name} peers={detail.peers ?? []} from={origin?.addon ?? upgrade?.from ?? ''} done={load} /></div>
+        {/if}
+        {#if can.admin(id) && detail && detail.linked_apps?.length}
+          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this {noun}, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Add-ons).</p>
+        {:else if can.admin(id) && detail}
+          <div class="lg:col-span-2">
+            <DangerZone what={noun} name={detail.addon.name} dataLabel="Also delete the data (the {noun} volume)"
+              trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
+              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.addon.name} deleted` : `${Noun} ${detail.addon.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <PreviewData {id} />
       <div class="mt-6 grid gap-6 lg:grid-cols-2">
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-inst">
           <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">
@@ -409,7 +445,6 @@
           {/if}
         </section>
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<DbHealth {id} class="lg:col-span-2" />{/if}
-        <VolumeSizes kind="addons" {id} class="lg:col-span-2" />
         {#if detail?.addon && (canMove || detail.addon.move || detail.addon.moves)}<DbMove {id} db={detail.addon} node={sum?.node} {noun} to={move === '*' ? '' : move} server={member} bind:open={moveOpen} onchange={load} />{/if}
         {#if detail?.addon?.replicas}<Replicas {id} kind={detail.addon.kind} failover={detail.addon.failover} failovers={detail.addon.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
@@ -443,33 +478,13 @@
           {#if can.deploy(id)}
             <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">
               <p class="font-medium">From your machine</p>
-              <p class="mt-0.5 text-muted">A local port tunnelled through flotila, for psql, a GUI client or a script; nothing is exposed (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
+              <p class="mt-0.5 text-muted">A local port tunnelled through flotila, for {clientName}, a GUI client or a script; nothing is exposed (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
               <p class="mono mt-1.5 flex items-center gap-1 break-all">{proxyCmd}<Copy text={proxyCmd} label="Copy command" /></p>
               <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.addon?.pooler}{' '}Add <code class="mono">-pool</code> for the connection pooler.{/if}{#if detail?.addon?.kind === 'rabbitmq'}{' '}Add <code class="mono">-management</code> for the management UI on <code class="mono">127.0.0.1:15672</code>.{/if}{#if detail?.addon?.kind === 'qdrant'}{' '}Add <code class="mono">-grpc</code> for the gRPC API on <code class="mono">127.0.0.1:6334</code>.{/if}{#if detail?.addon?.kind === 'redpanda'}{' '}Use SASL {creds?.sasl_mechanism ?? 'SCRAM-SHA-256'}. The port must be 9092: the broker tells clients of the tunnel to come back to <code class="mono">127.0.0.1:9092</code>.{/if}</p>
             </div>
           {/if}
         </section>
-        <DbUsers db={id} />
-        {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}<DbParams {id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
-        <section class="card p-5" aria-labelledby="h-bk">
-          <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
-          {#if k.noBackup}
-            <p class="mt-3 text-[13px] text-muted">{k.noBackup}</p>
-          {:else if detail?.addon?.backup}
-            <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.addon.backup.schedule}</code>{#if detail.addon.backup.keep_daily}, keeps {detail.addon.backup.keep_daily} days{/if}</p>
-            {#if detail.addon.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
-            {#if detail.addon.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.addon.backup.drill.schedule}</code></p>{/if}
-          {:else}
-            <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This {noun} is not backed up.</p>
-          {/if}
-          <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.addon?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.addon?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
-        </section>
-        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.addon.kind) && !detail.addon.replicas}
-          <PasswordRotation {id} kind={detail.addon.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
-        {/if}
-        <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
+        <section class="card overflow-hidden" aria-labelledby="h-la">
           <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-2.5">
             <h2 id="h-la" class="text-[14px] font-semibold">Linked apps</h2>
             {#if can.deploy(id) && detail}<button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={openLink}><Icon name="plus" class="size-3.5" />Link an app</button>{/if}
@@ -488,25 +503,12 @@
             {/each}
           </ul>
         </section>
-        {#if can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
+        {#if (origin || upgrade) && can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
           <div class="lg:col-span-2"><SwitchApps {id} name={detail.addon.name} peers={detail.peers ?? []} from={origin?.addon ?? upgrade?.from ?? ''} done={load} /></div>
         {/if}
-        {#if detail && !upgrading && (!origin || origin.status === 'ready')}
-          <div class="lg:col-span-2"><DbUpdates {id} onchange={load} /></div>
-        {/if}
-        {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.addon.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
-          <div class="lg:col-span-2"><DbUpgrade {id} db={detail.addon} /></div>
-        {/if}
-        {#if can.admin(id) && detail && detail.linked_apps?.length}
-          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this {noun}, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Add-ons).</p>
-        {:else if can.admin(id) && detail}
-          <div class="lg:col-span-2">
-            <DangerZone what={noun} name={detail.addon.name} dataLabel="Also delete the data (the {noun} volume)"
-              trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
-              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.addon.name} deleted` : `${Noun} ${detail.addon.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
-          </div>
-        {/if}
       </div>
+      <Notes kind="addons" {id} focus={note} class="mt-6" />
+      <RecentChanges {id} class="mt-6" />
     {/if}
   </div>
 {/if}

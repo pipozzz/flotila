@@ -85,7 +85,7 @@
       <p class="px-5 py-4 text-[13px] text-muted">No extensions besides the built-in ones.</p>
     {/if}
     {#if offered.length}
-      <p class="border-t border-line px-5 py-2.5 text-[12px] text-faint">Available: {offered.join(', ')}. Add them in the database's settings.</p>
+      <p class="border-t border-line px-5 py-2.5 text-[12px] text-faint">Available: {offered.join(', ')}. Add them with <b>Change the list</b>.</p>
     {/if}
   {/if}
 </section>

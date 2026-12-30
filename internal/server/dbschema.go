@@ -268,7 +268,7 @@ func (s *Server) getDBSchemaTable(w http.ResponseWriter, r *http.Request) {
 // schemaPsql runs one catalog query as the platform's superuser in a
 // read-only transaction with a statement timeout.
 func (s *Server) schemaPsql(ctx context.Context, d *app.Database, al *api.Allocation, sql string) (string, error) {
-	opts := fmt.Sprintf("-c statement_timeout=%d -c default_transaction_read_only=on", (schemaTimeout - 5*time.Second).Milliseconds())
+	opts := fmt.Sprintf("-c statement_timeout=%d -c default_transaction_read_only=on "+pgUntracked, (schemaTimeout - 5*time.Second).Milliseconds())
 	cmd := []string{"env", "PGOPTIONS=" + opts, "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", app.EngineDB(d.Kind, d.Name),
 		"-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql}
 	out, err := s.execOutFor(ctx, al, d.Kind, cmd, schemaTimeout)
@@ -289,9 +289,9 @@ const pgRelKind = `CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partition
   WHEN 'm' THEN 'materialized view' WHEN 'f' THEN 'foreign table' END`
 
 // pgRelRows and pgRelBytes: an estimate (reltuples is -1 before the first
-// ANALYZE from 14 on, 0 before) and the size with indexes and TOAST; a
+// ANALYZE from 14 on, 0 before; the live rows counted since then stand in) and the size with indexes and TOAST; a
 // partitioned table's are its partitions'.
-const pgRelRows = `CASE WHEN c.relkind IN ('r', 'm', 'f') THEN GREATEST(c.reltuples, -1)::bigint
+const pgRelRows = `CASE WHEN c.relkind IN ('r', 'm', 'f') THEN CASE WHEN c.reltuples < 0 AND pg_stat_get_live_tuples(c.oid) > 0 THEN pg_stat_get_live_tuples(c.oid) ELSE GREATEST(c.reltuples, -1)::bigint END
   WHEN c.relkind = 'p' THEN COALESCE((SELECT sum(GREATEST(pc.reltuples, 0))::bigint FROM pg_partition_tree(c.oid) pt JOIN pg_class pc ON pc.oid = pt.relid WHERE pt.isleaf), -1)
   ELSE -1 END`
 
@@ -301,7 +301,7 @@ const pgRelBytes = `CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_siz
 
 // pgSchemaOverviewSQL lists the schemas and a page of the relations that
 // match (sizes only for the page). Partitions are left out of the list:
-// their partitioned table stands for them.
+// their partitioned table stands for them; so are those of an extension.
 func pgSchemaOverviewSQL(schema, q string, limit, offset int) string {
 	filter := "true"
 	if schema != "" {
@@ -311,7 +311,8 @@ func pgSchemaOverviewSQL(schema, q string, limit, offset int) string {
 		filter += " AND strpos(lower(c.relname), lower(" + pgLit(q) + ")) > 0"
 	}
 	return `WITH rel AS (SELECT c.oid, n.nspname, c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition AND ` + pgUserNS + `),
+  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition AND ` + pgUserNS + `
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')),
 hit AS (SELECT rel.* FROM rel JOIN pg_class c ON c.oid = rel.oid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ` + filter + `)
 SELECT json_build_object(
  'database', current_database(),
