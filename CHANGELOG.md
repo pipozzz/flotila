@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-30
+
+Databases keep their address.
+
+### Breaking / action needed
+
+- Nothing to do when upgrading. The first saved change that restarts an
+  existing PostgreSQL, MySQL, MariaDB, Redis or Valkey database gives it its
+  lasting address and redeploys its apps once.
+
 ### Changed
 
 - **Databases without replicas keep one address too** (PostgreSQL, MySQL,
