@@ -154,7 +154,9 @@ func (s *Server) postTemplateRegistryRefresh(w http.ResponseWriter, r *http.Requ
 // with the index: new and changed templates are written, templates the
 // index no longer lists are removed. A template that fails its checks keeps
 // its last cached copy; a fetch that fails as a whole changes no template.
-// The outcome is saved in the registry record, which is returned.
+// The outcome is saved in the registry record, which is returned. It runs
+// to its end when the request that asked for it goes away (a closed tab, a
+// proxy's timeout): the next look at the registry shows the outcome.
 func (s *Server) refreshTemplateRegistry(ctx context.Context, reg *store.TemplateRegistry) *store.TemplateRegistry {
 	registryRefreshMu.Lock()
 	defer registryRefreshMu.Unlock()
@@ -179,7 +181,7 @@ func (s *Server) refreshTemplateRegistry(ctx context.Context, reg *store.Templat
 		for _, c := range cached {
 			have[c.Name] = c.SHA256
 		}
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		f, err := templates.Fetch(ctx, templateHTTP, base, pub, func(name, sum string) bool { return have[name] == sum })
 		if err != nil {

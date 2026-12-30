@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Template registries with many templates refresh**: the files are
+  downloaded eight at a time instead of one by one, and a closed page or a
+  proxy's timeout no longer stops the refresh (`context canceled`).
+- **Templates › Use… without a project** asks for the first project and
+  environment instead of showing an empty list.
+
 ## [0.82.0] - 2026-12-29
 
 Services that size themselves, and shorter project settings.

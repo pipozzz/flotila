@@ -3,12 +3,16 @@ package templates
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const regWhoami = `name: whoami
@@ -119,6 +123,61 @@ func TestBuildIndexAndFetch(t *testing.T) {
 	files["/index.json"] = `{"schema": 2, "templates": []}`
 	if _, err := Fetch(ctx, srv.Client(), base, nil, nil); err == nil {
 		t.Fatal("schema 2 accepted")
+	}
+}
+
+// A registry of many templates: files are downloaded several at a time,
+// and a fetch cut short fails as a whole.
+func TestFetchMany(t *testing.T) {
+	const n = 3 * fetchParallel
+	repo := map[string]string{}
+	for i := range n {
+		name := fmt.Sprintf("whoami-%d", i)
+		repo["templates/"+name+"/template.yaml"] = strings.Replace(regWhoami, "name: whoami\n", "name: "+name+"\n", 1)
+	}
+	idx, err := BuildIndex(fakeRepo(t, repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first fetchParallel files are answered only once all of them
+	// have been asked for.
+	var asked atomic.Int32
+	full := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.json" {
+			w.Write(idx)
+			return
+		}
+		if asked.Add(1) == fetchParallel {
+			close(full)
+		}
+		select {
+		case <-full:
+		case <-time.After(5 * time.Second):
+			http.Error(w, "not parallel", 500)
+			return
+		}
+		w.Write([]byte(repo[strings.TrimPrefix(r.URL.Path, "/")]))
+	}))
+	defer srv.Close()
+	f, err := Fetch(context.Background(), srv.Client(), srv.URL+"/", nil, nil)
+	if err != nil || len(f.Sources) != n || len(f.Entries) != n || len(f.Problems) != 0 {
+		t.Fatalf("fetch: %+v %v", f, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.json" {
+			w.Write(idx)
+			return
+		}
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer cut.Close()
+	if f, err := Fetch(ctx, cut.Client(), cut.URL+"/", nil, nil); f != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled fetch: %+v %v", f, err)
 	}
 }
 

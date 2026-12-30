@@ -267,7 +267,9 @@ template, or a note when the cluster has no official registry yet.
 flotila keeps a copy of every registry template in Nomad Variables: the
 gallery and deploys never wait on the registry, and a failed refresh keeps
 the last good copy (the registry shows the error). A template whose file
-does not match the index is skipped and keeps its previous copy.
+does not match the index is skipped and keeps its previous copy. A refresh
+you started runs to its end (at most a minute for the downloads) even when
+you close the page.
 
 Registry templates are deployed as `registry:name`
 (`POST /api/templates/official:ghost/deploy`). A bare name resolves to a
