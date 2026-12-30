@@ -364,7 +364,7 @@ func where(project, env string) string { return project + " / " + env }
 func updateTodo(d *app.Database, u *store.DBUpdate) (todoItem, bool) {
 	it := todoItem{ID: "addon-update/" + d.ID, Kind: "addon_update", Level: "info", Project: d.Project,
 		Title:  fmt.Sprintf("%s can be updated from %s to %s", d.Name, d.Version, u.Available),
-		Detail: where(d.Project, d.Environment) + ", a minor version of " + d.Kind, Link: "#/addons/" + d.ID, Button: "Review"}
+		Detail: where(d.Project, d.Environment) + ", a minor version of " + d.Kind, Link: "#/addons/" + d.ID + "/settings", Button: "Review"}
 	switch d.UpdatesMode() {
 	case app.UpdatesNotify:
 	case app.UpdatesApply:

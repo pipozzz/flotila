@@ -49,6 +49,7 @@ const pages = [
   { name: 'app-form', route: `#/apps/${app}/edit` },
   { name: 'app-new', route: '#/p/shop/production/new' },
   { name: 'database', route: `#/addons/${db}`, tabs: true },
+  { name: 'database-settings', route: `#/addons/${db}/settings` },
   { name: 'database-form', route: `#/addons/${db}/edit` },
   { name: 'templates', route: '#/templates' },
   { name: 'logs', route: '#/logs' },
@@ -71,7 +72,7 @@ const pages = [
 const dialogs = [
   { name: 'new project', page: 'overview', open: 'New project' },
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
-  { name: 'db delete', page: 'database', open: 'Delete' },
+  { name: 'db delete', page: 'database-settings', open: 'Delete' },
   { name: 'add node', page: 'cluster', open: 'Add node' },
   { name: 'build registry', page: 'components', open: 'Storage and login' },
   { name: 'env rotate', page: 'app-config', open: 'Rotate ' },

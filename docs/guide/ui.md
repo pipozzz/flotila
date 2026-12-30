@@ -11,7 +11,7 @@ projects with their environments, apps and databases per environment, create/edi
 rollback to any successful build, webhook URL + secret. A rollback sticks: the
 reconciler only auto-deploys builds newer than the last one it handled.
 
-Every app and database page shows **live metrics** (CPU and memory per
+The Metrics page of every app and database shows **live metrics** (CPU and memory per
 instance against its limit, refreshed every 3 s), a **history** of the
 metrics over a time range, and **logs** (one instance or all of them,
 tailing live; what Nomad keeps on the node, rotated files); older lines and
@@ -1126,8 +1126,12 @@ A database's **Overview** starts with a summary too, above any banner:
   and MariaDB the [health](/guide/notifications#database-health) measurements:
   connections against `max_connections` and the largest replica lag.
 
-The tabs are **Overview**, **Insights**, **Data** (Schema, Browser, Console
-and Shell, as the kind has them), **Backups** and **Logs**.
+The tabs are **Overview** (health, instances, connection, linked apps,
+notes), **Insights** (the engine's queries or state, and Metrics with the
+charts and volume sizes), **Data** (Schema, Browser, Console and Shell, as
+the kind has them), **Backups**, **Logs** and, for deployers, **Settings**:
+users and credentials, extensions and parameters, version updates and
+upgrades, and deleting the database.
 
 **Back up now** stays the header's primary action. Each part is read on
 its own: one that fails says so and leaves the others.
