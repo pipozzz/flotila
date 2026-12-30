@@ -269,6 +269,10 @@ func (s *Server) builds(name string) ([]buildView, error) {
 		if al := byVersion[*v.Version]; al != nil {
 			b.allocID = al.ID
 			b.Status = allocBuildStatus(al)
+			if b.Status == "running" && !taskStarted(al, "build") {
+				// The node still downloads the builder's image: no log yet.
+				b.Status, b.Reason = "queued", "starting on "+al.NodeName
+			}
 			if ts := al.TaskStates["build"]; ts != nil && !ts.FinishedAt.IsZero() && b.Status != "running" {
 				b.Finished = ts.FinishedAt.UTC()
 			}
@@ -284,7 +288,7 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	// Newest first by job version: IDs started in the same second sort by
 	// their random suffix.
 	sort.Slice(out, func(i, j int) bool { return out[i].version > out[j].version })
-	if len(out) > 0 && out[0].Status == "queued" {
+	if len(out) > 0 && out[0].Status == "queued" && out[0].Reason == "" {
 		out[0].Reason = s.waitsForRoom(id)
 	}
 	for i := range out {
@@ -304,6 +308,12 @@ func allocBuildStatus(al *api.AllocationListStub) string {
 		return "skipped"
 	}
 	return allocTaskStatus(al, "build")
+}
+
+// taskStarted: whether a task of the allocation has run (it has a log).
+func taskStarted(al *api.AllocationListStub, task string) bool {
+	ts := al.TaskStates[task]
+	return ts != nil && !ts.StartedAt.IsZero()
 }
 
 // allocTaskStatus is a one-shot allocation's state: running, succeeded or

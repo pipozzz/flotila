@@ -968,10 +968,24 @@ fi`, cp, app.MaxRepoConfig, app.MaxRepoConfig>>10, RepoConfigMark, RepoConfigNon
 	}
 	return fmt.Sprintf(`set -e
 echo "flotila: building %[1]s"
-# buildctl, then BuildKit's data removed (in its user namespace: the files
-# belong to mapped users).
+# up: whether the registry answers (401 counts: it asks for the login).
+up() { o=$(wget -q -T 5 -O /dev/null '%[21]s' 2>&1) && return 0; case "$o" in *" 40"[1345]*) return 0 ;; esac; return 1; }
+# buildctl, again when the push failed because the registry was away (it
+# moves to another node when its own dies; the steps built stay cached),
+# then BuildKit's data removed (in its user namespace: the files belong to
+# mapped users).
 bk() {
-  rc=0; buildctl-daemonless.sh "$@" || rc=$?
+  n=0
+  while :; do
+    n=$((n+1))
+    { { rc=0; buildctl-daemonless.sh "$@" || rc=$?; echo "$rc" > "$W/rc"; } 2>&1 >&3 | tee "$W/bk.log" >&2; } 3>&1
+    rc=$(cat "$W/rc")
+    [ "$rc" != 0 ] && [ "$n" -lt 3 ] || break
+    grep 'failed to push' "$W/bk.log" | grep -qE ': 50[0234] |connection refused|connection reset|no route to host|i/o timeout|deadline exceeded|EOF' || break
+    echo "flotila: the build registry does not answer, waiting for it (up to 5 minutes)"
+    i=0; until up || [ "$i" -ge 60 ]; do i=$((i+1)); sleep 5; done
+    echo "flotila: pushing again"
+  done
   rootlesskit rm -rf "%[20]s" >/dev/null 2>&1 || true
   exit "$rc"
 }
@@ -1028,7 +1042,17 @@ bk build --progress=plain \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark, scan, buildkitRoot)
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark, scan, buildkitRoot, registryPing(image, output))
+}
+
+// registryPing is the address that says whether the image's registry answers.
+func registryPing(image, output string) string {
+	scheme := "https://"
+	if strings.Contains(output, "registry.insecure=true") {
+		scheme = "http://"
+	}
+	host, _, _ := strings.Cut(image, "/")
+	return scheme + host + "/v2/"
 }
 
 // cacheNote is the build log line's description of the cache flags.

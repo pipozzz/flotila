@@ -2445,7 +2445,7 @@ function buildsFor(id) {
     { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry', provenance: 'signed', secrets: { status: 'clean', findings: 0 } },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
     { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh', provenance: 'unsigned', secrets: { status: 'findings', findings: 2 } },
-    { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
+    { id: '20261230-123732-00816a', ref: 'a51cb62e95c0b5d3c354bf35a29c3ebc01fe67ec', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false, provenance: 'unsigned', by: 'alice', started: hAgo(300) },
   ])
 }
 
