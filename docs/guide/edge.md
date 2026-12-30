@@ -488,7 +488,8 @@ template or image older) a save that turns the cache on is refused.
 
 The edge can answer for a web service itself. In the UI: app → Edit → a
 service → **Maintenance & error pages**; the app page has a
-**Maintenance** button per service, the CLI `flotila maintenance on|off`.
+**Maintenance…** button per service (it asks first; *End maintenance* is one
+click), the CLI `flotila maintenance on|off`.
 
 ```json
 "services": [{
