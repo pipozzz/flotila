@@ -4924,7 +4924,7 @@ save or deploy.
   measured: connections to a dead node hang for 15 minutes (the containers
   get `tcp_retries2` 6 and short keepalives: 27 s, less than a failover
   takes), and clients get errors while there is no primary (PgBouncer in
-  front holds the queries). DNS for containers is systemd-resolved with a
+  front holds a part of the queries). DNS for containers is systemd-resolved with a
   second listener on the Docker bridge, not Consul itself: it needs port 53
   and would have to forward every other name. A node says it can with meta
   `flotila_dns`; apps with such a link are constrained to it, and a database
