@@ -296,7 +296,10 @@ func (s *Server) restartApp(w http.ResponseWriter, r *http.Request) {
 }
 
 // restartAllocs restarts the running allocations of a job; the count.
-func (s *Server) restartAllocs(job string) (int, error) {
+func (s *Server) restartAllocs(job string) (int, error) { return s.restartGroup(job, "") }
+
+// restartGroup is restartAllocs of one task group ("": all).
+func (s *Server) restartGroup(job, group string) (int, error) {
 	stubs, _, err := s.nomad.Jobs().Allocations(job, false, nil)
 	if err != nil {
 		return 0, err
@@ -304,7 +307,7 @@ func (s *Server) restartAllocs(job string) (int, error) {
 	n := 0
 	var errs []error
 	for _, st := range stubs {
-		if st.ClientStatus != api.AllocClientStatusRunning || st.DesiredStatus != api.AllocDesiredStatusRun {
+		if st.ClientStatus != api.AllocClientStatusRunning || st.DesiredStatus != api.AllocDesiredStatusRun || group != "" && st.TaskGroup != group {
 			continue
 		}
 		if err := s.nomad.Allocations().Restart(&api.Allocation{ID: st.ID, NodeID: st.NodeID}, "", nil); err != nil {

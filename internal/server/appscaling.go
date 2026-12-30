@@ -84,6 +84,9 @@ func (s *Server) registerAppJob(a *app.App) (*api.JobRegisterResponse, error) {
 	} else if purged {
 		a.FirstVersion = true // replicated <-> global (global.go)
 	}
+	if err := s.setLinkPorts(a); err != nil {
+		return nil, err
+	}
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
 	s.setImageArchs(a)

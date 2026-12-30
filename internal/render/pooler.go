@@ -44,9 +44,19 @@ func poolerGroup(d *app.Database) *api.TaskGroup {
 	task.Resources = &api.Resources{CPU: ptr(app.PoolerCPU), MemoryMB: ptr(app.PoolerMemoryMB)}
 	// Prepared statements work in transaction mode too (PgBouncer tracks
 	// them per server connection).
+	upstream := fmt.Sprintf(`{{ with service %q }}{{ with index . 0 }}* = host={{ .Address }} port={{ .Port }}
+{{ end }}{{ end }}`, d.ID)
+	if d.Stable() {
+		// The name leads to the primary: nothing to reload. While there is
+		// none, PgBouncer keeps its clients waiting (query_wait_timeout,
+		// 2 minutes) and tries again every second.
+		fixedPort(tg, "pool", d.PoolPort(), app.PoolerPort)
+		stableServices(tg)
+		stableClient(task)
+		upstream = fmt.Sprintf("* = host=%s port=%d\n", app.StableHost(d.ID), d.MemberPort)
+	}
 	ini := fmt.Sprintf(`[databases]
-{{ with service %q }}{{ with index . 0 }}* = host={{ .Address }} port={{ .Port }}
-{{ end }}{{ end }}
+%s
 [pgbouncer]
 listen_addr = 0.0.0.0
 listen_port = %d
@@ -59,7 +69,10 @@ max_prepared_statements = 200
 ignore_startup_parameters = extra_float_digits,options
 server_check_query = select 1
 stats_users = %s
-`, d.ID, app.PoolerPort, p.Mode, p.PoolSize, p.MaxClients, app.DBUser)
+`, upstream, app.PoolerPort, p.Mode, p.PoolSize, p.MaxClients, app.DBUser)
+	if d.Stable() {
+		ini += "server_login_retry = 1\nserver_connect_timeout = 5\ndns_max_ttl = 1\ndns_nxdomain_ttl = 1\n"
+	}
 	task.Templates = []*api.Template{
 		{
 			EmbeddedTmpl: ptr(ini),

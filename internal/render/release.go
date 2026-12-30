@@ -46,6 +46,7 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, ReleaseGroup)))
 		consulReader(task)
+		stableLinks(task, a.Links())
 	}
 	addAddrs(task, a.AppAddrs(), LinkPath(id, ReleaseGroup))
 	pullAuth(task, id, ReleaseGroup)

@@ -68,6 +68,9 @@ func (s *Server) registerCron(a *app.App) error {
 	if err := s.setShellEntrypoint(a); err != nil {
 		return err
 	}
+	if err := s.setLinkPorts(a); err != nil {
+		return err
+	}
 	s.setImageArchs(a)
 	for _, c := range a.Cron {
 		job := render.CronJob(a, c)

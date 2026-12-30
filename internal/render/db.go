@@ -642,7 +642,7 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 			fmt.Fprintf(&b, "%s{{ if $h }}%s={{ %s | toJSON }}\n{{ end }}", mongoHosts(l), l.Env, url)
 			l.Env = ""
 		}
-		b.WriteString(addrRange(linkService(l)))
+		b.WriteString(linkRange(l))
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}
