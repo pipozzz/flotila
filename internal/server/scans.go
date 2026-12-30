@@ -410,10 +410,14 @@ func (s *Server) scanEvents(from time.Time) []event {
 		if len(ids) > 5 {
 			ids, more = ids[:5], fmt.Sprintf(" and %d more", len(r.NewCritical)-5)
 		}
+		noun := "vulnerabilities"
+		if len(r.NewCritical) == 1 {
+			noun = "vulnerability"
+		}
 		for _, a := range inUse[r.Image] {
 			out = append(out, event{Key: fmt.Sprintf("scan/%s/%s/%d", a.ID, r.Image, r.Scanned.Unix()), Event: "vulnerabilities_found",
 				Name: a.ID, Project: a.Project, Time: r.Scanned,
-				Detail: fmt.Sprintf("%d new critical vulnerabilities in %s: %s%s", len(r.NewCritical), r.Image, strings.Join(ids, ", "), more)})
+				Detail: fmt.Sprintf("%d new critical %s in %s: %s%s", len(r.NewCritical), noun, r.Image, strings.Join(ids, ", "), more)})
 		}
 	}
 	return out

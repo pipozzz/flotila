@@ -14,10 +14,12 @@ const reservedTmpfs = ['/proc', '/sys', '/dev', '/dev/shm', '/etc', '/alloc', '/
 // to on for it (the API's default too), else the stored value (unset = off).
 export function containerState(c, fresh = false) {
   const nnpSet = c?.no_new_privileges !== undefined || fresh
+  // The API's own default alone is not an option somebody set.
+  const own = Object.keys(c ?? {}).some((k) => k !== 'no_new_privileges' || c[k] === false)
   return {
     read_only: !!c?.read_only, caps: (c?.cap_drop ?? []).join(' '),
     nnp: c?.no_new_privileges ?? fresh, nnpSet,
-    on: !!c, user: c?.user ?? '', working_dir: c?.working_dir ?? '', init: !!c?.init, hostname: c?.hostname ?? '',
+    on: own, kept: !!c && !own, user: c?.user ?? '', working_dir: c?.working_dir ?? '', init: !!c?.init, hostname: c?.hostname ?? '',
     shm: c?.shm_size_mb ?? '', tmpfs: (c?.tmpfs ?? []).map((t) => ({ path: t.path, size_mb: t.size_mb ?? 64 })),
     ulimits: Object.entries(c?.ulimits ?? {}).map(([name, value]) => ({ name, value })),
     hosts: (c?.extra_hosts ?? []).join('\n'),
@@ -32,7 +34,7 @@ const hostLines = (st) => st.hosts.split('\n').map((l) => l.trim()).filter(Boole
 
 // The body's container (undefined when off or empty).
 export function containerBody(st) {
-  if (!st.on) return undefined
+  if (!st.on) return st.kept ? { no_new_privileges: true } : undefined
   const o = {}
   if (st.user.trim()) o.user = st.user.trim()
   if (st.working_dir.trim()) o.working_dir = st.working_dir.trim()

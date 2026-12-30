@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-30
+
+Shorter database and app pages.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
 ### Changed
 
 - **A shorter database page**: the overview keeps the health, instances,
@@ -23,11 +31,19 @@ the full text with links to the docs.
 - **Query insights show your apps' queries only**, not flotila's own; the
   schema browser leaves out what an extension brought.
 
+- **The app page** lists only the instances that run or failed, not the ones
+  a deploy replaced; the JSON definition on Settings is folded; a long list
+  of vulnerabilities shows 20 at a time.
+
 ### Fixed
 
 - The largest tables of a new PostgreSQL database said *~0 rows* until its
   first ANALYZE.
 - An almost empty Redis no longer warns about fragmentation.
+- App cards on a project's map were too narrow to read with one app or a
+  medium-wide window.
+- Editing an app opened its Runtime settings as if container options were
+  set, although only the default was.
 
 ## [0.87.0] - 2026-12-30
 
