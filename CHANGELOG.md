@@ -13,13 +13,6 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
-### Added
-
-- **Search for templates** by name, purpose, image or database, on the
-  Templates page and when you start an app from a template. That list also
-  shows all its templates at once; with a large registry the last ones took
-  seconds to appear.
-
 ### Fixed
 
 - **Databases with automatic failover come back after Nomad lost its
@@ -29,6 +22,27 @@ the full text with links to the docs.
   now starts them again within seconds. Databases without `failover` and
   apps were not affected. See [Automatic
   failover](https://flotila.dev/guide/database-replicas#automatic-failover).
+
+## [0.86.0] - 2026-12-30
+
+Search for templates.
+
+### Breaking / action needed
+
+- Nothing to do.
+
+### Added
+
+- **Search for templates** by name, purpose, image or database, on the
+  Templates page and when you start an app from a template. That list also
+  shows all its templates at once; with a large registry the last ones took
+  seconds to appear.
+
+### Fixed
+
+- **`flotila deploy -wait` goes on through a short outage**: a machine that
+  dies during a build made it end with `HTTP 502` though the build went on
+  and was deployed. It now keeps asking for up to three minutes.
 
 ## [0.85.0] - 2026-12-30
 
