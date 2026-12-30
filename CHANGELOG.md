@@ -13,6 +13,15 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.82.1] - 2026-12-30
+
+Large template registries refresh again.
+
+### Breaking / action needed
+
+- Nothing to do. A registry whose last refresh failed: press *Refresh* on the
+  Templates page once after the upgrade, or wait for the next scheduled one.
+
 ### Fixed
 
 - **Template registries with many templates refresh**: the files are
