@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Databases with automatic failover come back after Nomad lost its
+  quorum.** When the servers had no leader for longer than 40 s, every
+  member stopped (so that no two primaries run) and stayed stopped once the
+  quorum was back, until someone redeployed the database. The control plane
+  now starts them again within seconds. Databases without `failover` and
+  apps were not affected. See [Automatic
+  failover](https://flotila.dev/guide/database-replicas#automatic-failover).
+
 ## [0.83.0] - 2026-12-30
 
 Databases with replicas keep one address.

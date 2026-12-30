@@ -80,6 +80,8 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | DNS-01 config (dummy creds, unreachable CA) | per-zone `tls { dns route53 / digitalocean }`, default cloudflare, wildcard site; tokens only in env |
 | Postgres automatic failover (2026-12-18; replicas 1, `failover.after_seconds` 30): primary's node killed (`docker kill`) | node down after 33 s, replica promoted at 75 s; 1000 rows there, writes go to it; node back: old primary rejoins as a streaming replica in 16 s with the new rows |
 | Same, primary's node cut off the network (`docker network disconnect`) | its Nomad client stopped Postgres after 23-28 s (fencing, `stop_on_client_after`); replica promoted at 71-76 s; no committed row lost; reconnected: old primary rejoins as a replica in 43 s |
+| Postgres with `failover`, all nodes healthy, the Nomad servers cut off from each other for 100 s (2026-12-30, Nomad 2.1.1) | both members stopped within 60 s; before the fix the job stayed `dead` after the quorum was back; now both run again on their nodes 33 s after the network is back, same primary, 1000 rows on both |
+| Same database, two servers killed for 95 s, one of them the primary's node; only the other one comes back | the replica stops, starts again 9 s after the quorum is back and is promoted 76 s after it; the primary's node back later: old primary rejoins as a replica in 24 s, never two primaries (looked every 2 s), 1000 rows on both |
 | Same, before the fixes | a replica restarted while no primary passed in Consul (another node missed one heartbeat as the leader's node vanished) waited for a primary forever, so nothing could be promoted; a returning old primary copied from its own stale address forever |
 
 ## Fixes this test produced

@@ -85,7 +85,81 @@ func (s *Server) failoverOnce(ctx context.Context, now time.Time) {
 			continue
 		}
 		s.failoverDB(ctx, d, now)
+		s.restartFenced(d.ID)
 	}
+}
+
+// restartFenced starts the members of database id again that their Nomad
+// client stopped because it had lost the servers (the fence). Postgres and
+// MySQL exit with 0 then, which Nomad takes for a task that is done: when
+// all nodes lost the servers at once (no Raft quorum) no node goes down, so
+// nothing makes it look at the job again, and the database stayed stopped.
+// An evaluation starts them on their nodes, in the role the database's
+// record gives them by then.
+func (s *Server) restartFenced(id string) {
+	allocs, _, err := s.nomad.Jobs().Allocations(id, false, nil)
+	if err != nil {
+		return
+	}
+	ready := func(node string) bool {
+		n, _, err := s.nomad.Nodes().Info(node, nil)
+		return err == nil && n.Status == api.NodeStatusReady && n.SchedulingEligibility == api.NodeSchedulingEligible
+	}
+	fenced := fencedMembers(allocs, ready)
+	if len(fenced) == 0 {
+		return
+	}
+	job, _, err := s.nomad.Jobs().Info(id, nil)
+	if err != nil || job.Stop != nil && *job.Stop {
+		return
+	}
+	evals, _, err := s.nomad.Jobs().Evaluations(id, nil)
+	if err != nil {
+		return
+	}
+	var groups []string
+	for _, a := range fenced {
+		if g := job.LookupTaskGroup(a.TaskGroup); g != nil && (g.Count == nil || *g.Count > 0) && !evaluatedSince(evals, a.ModifyIndex) {
+			groups = append(groups, a.TaskGroup)
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	if _, _, err := s.nomad.Jobs().EvaluateWithOpts(id, api.EvalOptions{}, nil); err != nil {
+		slog.Warn("failover: start the members their Nomad clients stopped", "db", id, "err", err)
+		return
+	}
+	slog.Info("failover: starting members that stopped without the Nomad servers", "db", id, "members", groups)
+}
+
+// fencedMembers are the members' newest allocations that ended although
+// they should run, on nodes that can run them again. Nothing but the fence
+// ends a member that way: its restart policy restarts one that exits.
+func fencedMembers(allocs []*api.AllocationListStub, ready func(node string) bool) []*api.AllocationListStub {
+	newest := map[string]*api.AllocationListStub{}
+	for _, a := range allocs {
+		if memberIndex(a.TaskGroup) >= 0 && (newest[a.TaskGroup] == nil || a.CreateIndex > newest[a.TaskGroup].CreateIndex) {
+			newest[a.TaskGroup] = a
+		}
+	}
+	var out []*api.AllocationListStub
+	for i := range app.MaxReplicas + 1 {
+		a := newest[app.MemberGroup(i)]
+		if a != nil && a.ClientStatus == api.AllocClientStatusComplete && a.DesiredStatus == api.AllocDesiredStatusRun && ready(a.NodeID) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// evaluatedSince: the scheduler has looked at the job after index, or is
+// about to (an evaluation that waits for room is blocked): asking again
+// changes nothing.
+func evaluatedSince(evals []*api.Evaluation, index uint64) bool {
+	return slices.ContainsFunc(evals, func(e *api.Evaluation) bool {
+		return e.CreateIndex > index && e.Status != api.EvalStatusFailed && e.Status != api.EvalStatusCancelled
+	})
 }
 
 // failoverCause is why the database has to leave its primary's node n, ""

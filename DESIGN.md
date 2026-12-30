@@ -4900,7 +4900,10 @@ save or deploy.
   quorum is the Nomad servers' (a node is down only when the Raft majority
   says so), and the fence is the client's `disconnect.stop_on_client_after`
   (40 s), shorter than the heartbeat grace plus the shortest failover wait (70 s), so a partitioned
-  primary has stopped before another member is promoted. The control plane
+  primary has stopped before another member is promoted. The fence also
+  fires on every node at once when the servers lose their quorum; the tasks
+  exit with 0, no node goes down, and Nomad considers the job done, so the
+  failover loop evaluates it again once it can. The control plane
   only reads the node status and writes `PRIMARY`, the same as a manual
   promote, under a lease. The candidate is the replica with the highest
   received LSN. A drained node counts as gone at once (its primary cannot

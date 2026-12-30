@@ -1,6 +1,9 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -116,5 +119,77 @@ func TestReleaseFailover(t *testing.T) {
 	later := time.Now().UTC()
 	if ok, _ := s.store.TakeFailoverLease("other", later, later.Add(time.Minute)); !ok {
 		t.Fatal("the lease is still held")
+	}
+}
+
+// Members their Nomad clients stopped without the servers start again.
+func TestRestartFenced(t *testing.T) {
+	const id = "shop--production--main"
+	alloc := func(group, node, client, desired string, index uint64) *api.AllocationListStub {
+		return &api.AllocationListStub{ID: group + node, TaskGroup: group, NodeID: node, ClientStatus: client, DesiredStatus: desired, CreateIndex: index, ModifyIndex: index + 10}
+	}
+	both := []*api.AllocationListStub{alloc("db", "n1", "complete", "run", 1), alloc("db-1", "n2", "complete", "run", 2)}
+	for name, c := range map[string]struct {
+		allocs  []*api.AllocationListStub
+		evals   []*api.Evaluation
+		node    api.Node // n1
+		stopped bool
+		count   int
+		want    int
+	}{
+		"both stopped":      {allocs: both, count: 1, want: 1},
+		"one stopped":       {allocs: []*api.AllocationListStub{both[0], alloc("db-1", "n2", "running", "run", 2)}, count: 1, want: 1},
+		"an older one":      {allocs: []*api.AllocationListStub{both[0], alloc("db", "n1", "running", "run", 5)}, count: 1},
+		"running":           {allocs: []*api.AllocationListStub{alloc("db", "n1", "running", "run", 1)}, count: 1},
+		"stopped by Nomad":  {allocs: []*api.AllocationListStub{alloc("db", "n1", "complete", "stop", 1)}, count: 1},
+		"the pooler":        {allocs: []*api.AllocationListStub{alloc("pool", "n1", "complete", "run", 1)}, count: 1},
+		"node down":         {allocs: both[:1], node: api.Node{Status: "down"}, count: 1},
+		"node drained":      {allocs: both[:1], node: api.Node{Status: "ready", SchedulingEligibility: "ineligible"}, count: 1},
+		"job stopped":       {allocs: both, stopped: true, count: 1},
+		"member held":       {allocs: both, count: 0},
+		"evaluated before":  {allocs: both, evals: []*api.Evaluation{{CreateIndex: 5, Status: "complete"}}, count: 1, want: 1},
+		"waits for room":    {allocs: both, evals: []*api.Evaluation{{CreateIndex: 50, Status: "blocked"}}, count: 1},
+		"evaluation failed": {allocs: both, evals: []*api.Evaluation{{CreateIndex: 50, Status: "failed"}}, count: 1, want: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.node.Status == "" {
+				c.node = api.Node{Status: "ready", SchedulingEligibility: "eligible"}
+			}
+			asked := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var out any
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/job/" + id + "/allocations":
+					out = c.allocs
+				case "GET /v1/job/" + id + "/evaluations":
+					out = c.evals
+				case "GET /v1/job/" + id:
+					job := &api.Job{Stop: &c.stopped}
+					for _, g := range []string{"db", "db-1", "pool"} {
+						job.TaskGroups = append(job.TaskGroups, &api.TaskGroup{Name: &g, Count: &c.count})
+					}
+					out = job
+				case "GET /v1/node/n1":
+					out = c.node
+				case "GET /v1/node/n2":
+					out = api.Node{Status: "ready", SchedulingEligibility: "eligible"}
+				case "PUT /v1/job/" + id + "/evaluate":
+					asked++
+					out = map[string]string{"EvalID": "e"}
+				default:
+					t.Errorf("%s %s", r.Method, r.URL)
+				}
+				json.NewEncoder(w).Encode(out)
+			}))
+			defer srv.Close()
+			nomad, err := api.NewClient(&api.Config{Address: srv.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			(&Server{nomad: nomad}).restartFenced(id)
+			if asked != c.want {
+				t.Errorf("%d evaluations, want %d", asked, c.want)
+			}
+		})
 	}
 }
