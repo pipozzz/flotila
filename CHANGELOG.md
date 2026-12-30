@@ -15,11 +15,14 @@ the full text with links to the docs.
 
 ## [0.84.0] - 2026-12-30
 
-One bucket for backups and build images.
+One bucket for backups and build images, and flotila says why an app is
+down.
 
 ### Breaking / action needed
 
-- Nothing to do.
+- **API**: the `status` of an app or add-on in the lists is now `failed`, not
+  `pending`, when its instances failed or were lost and none runs or starts.
+  Scripts that read `pending` there need to know `failed` too.
 
 ### Added
 
@@ -27,46 +30,6 @@ One bucket for backups and build images.
   backup repository's S3 bucket and keys instead of asking for its own;
   turning on *Survive a machine failure* picks it. New keys for the backups
   reach the registry too.
-
-### Fixed
-
-- **CrowdSec no longer bans the cluster's own nodes** when the build
-  registry has a domain: Docker's first request without a password and its
-  questions for missing layers looked like an attack, and nodes then got
-  `403 Forbidden` when they pulled an image.
-
-## [0.83.0] - 2026-12-30
-
-Databases with replicas keep one address, and flotila says why an app is
-down.
-
-### Breaking / action needed
-
-- Upgrade the nodes too (Cluster page → Upgrade, or `bootstrap.sh` again on
-  each): it lets containers resolve the new addresses. Until every node is
-  upgraded, databases keep the address they have. The upgrade restarts the
-  Nomad agent on each node; apps and databases keep running.
-- Nodes need systemd-resolved (Ubuntu and most Debian cloud images have it).
-  Without it everything works as before.
-- **API**: the `status` of an app or add-on in the lists is now `failed`, not
-  `pending`, when its instances failed or were lost and none runs or starts.
-  Scripts that read `pending` there need to know `failed` too.
-- A template registry whose last refresh failed: press *Refresh* on the
-  Templates page after the upgrade, or wait for the next scheduled one.
-
-### Added
-
-- **One address for databases with replicas** (PostgreSQL, MySQL, MariaDB):
-  apps are no longer restarted when another server becomes the primary, by
-  hand or after a machine failed; they reconnect. New databases have it from
-  the start, existing ones get it with the next change that restarts them,
-  which redeploys their apps once. Nothing to set. See [Stable
-  address](https://flotila.dev/guide/database-replicas#stable-address)
-  (#972).
-- The connection pooler holds queries that wait for a connection while the
-  primary changes; apps still need to retry the ones that fail.
-- Links that read from a replica are led to the primary while no replica
-  runs.
 
 ### Changed
 
@@ -83,6 +46,42 @@ down.
 
 ### Fixed
 
+- **The "⋯" menu of an environment** is no longer drawn under the map,
+  and hovering the edge there no longer draws domains behind the cards.
+- **CrowdSec no longer bans the cluster's own nodes** when the build
+  registry has a domain: Docker's first request without a password and its
+  questions for missing layers looked like an attack, and nodes then got
+  `403 Forbidden` when they pulled an image.
+
+## [0.83.0] - 2026-12-30
+
+Databases with replicas keep one address.
+
+### Breaking / action needed
+
+- Upgrade the nodes too (Cluster page → Upgrade, or `bootstrap.sh` again on
+  each): it lets containers resolve the new addresses. Until every node is
+  upgraded, databases keep the address they have. The upgrade restarts the
+  Nomad agent on each node; apps and databases keep running.
+- Nodes need systemd-resolved (Ubuntu and most Debian cloud images have it).
+  Without it everything works as before.
+
+### Added
+
+- **One address for databases with replicas** (PostgreSQL, MySQL, MariaDB):
+  apps are no longer restarted when another server becomes the primary, by
+  hand or after a machine failed; they reconnect. New databases have it from
+  the start, existing ones get it with the next change that restarts them,
+  which redeploys their apps once. Nothing to set. See [Stable
+  address](https://flotila.dev/guide/database-replicas#stable-address)
+  (#972).
+- The connection pooler holds queries that wait for a connection while the
+  primary changes; apps still need to retry the ones that fail.
+- Links that read from a replica are led to the primary while no replica
+  runs.
+
+### Fixed
+
 - A database whose project, environment and name are too long together is
   refused with a clear message when it is saved.
 - **Template registries with many templates refresh**: the files are
@@ -90,8 +89,6 @@ down.
   proxy's timeout no longer stops the refresh (`context canceled`).
 - **Templates › Use… without a project** asks for the first project and
   environment instead of showing an empty list.
-- **The "⋯" menu of an environment** is no longer drawn under the map,
-  and hovering the edge there no longer draws domains behind the cards.
 
 ## [0.82.0] - 2026-12-29
 
