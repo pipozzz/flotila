@@ -104,6 +104,7 @@ func (s *Server) dbSummaryWith(d *app.Database, f *dbFacts) dbSummary {
 	} else if d.Origin != nil && d.Origin.Status != "ready" {
 		sum.Status = d.Origin.Status
 	}
+	sum.Status = liveStatus(sum.Status, groups)
 	for name, tg := range groups {
 		if name != "pool" { // Running counts database servers
 			sum.Running += tg.Running

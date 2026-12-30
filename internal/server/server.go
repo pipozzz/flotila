@@ -1056,7 +1056,28 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 		sum.Running += ss.Running
 		sum.Services = append(sum.Services, ss)
 	}
+	sum.Status = liveStatus(sum.Status, groups)
 	return sum
+}
+
+// liveStatus is a job's status for the lists. Nomad calls a job "pending"
+// also when its instances failed or were lost and it waits to start new
+// ones; nothing is being deployed then: "failed".
+func liveStatus(status string, groups map[string]api.TaskGroupSummary) string {
+	if status != "pending" {
+		return status
+	}
+	ended := 0
+	for _, g := range groups {
+		if g.Running > 0 || g.Starting > 0 {
+			return status
+		}
+		ended += g.Failed + g.Lost + g.Unknown
+	}
+	if ended > 0 {
+		return "failed"
+	}
+	return status
 }
 
 // desiredCount is how many instances of service sv are expected now: its

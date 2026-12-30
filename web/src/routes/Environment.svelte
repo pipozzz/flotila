@@ -103,6 +103,7 @@
     { label: 'Dashboards', icon: 'chart', title: `Charts, checks, SLOs, log counts and live usage of ${projectName} on one page`, href: href.dashboards(projectName) },
     { label: 'Export as code', icon: 'code', title: 'The project as flotila.yaml', onclick: () => (exportOpen = true) },
     can.admin(projectName) && { label: 'Project settings', icon: 'settings', href: href.project(projectName) },
+    can.admin(projectName) && { label: 'Delete project…', icon: 'x', danger: true, href: href.project(projectName, 'danger', 'delete') },
   ])
   // The empty environment's "Import…" menu.
   const importMenu = $derived([

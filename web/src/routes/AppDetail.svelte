@@ -374,7 +374,7 @@
   <!-- The summary first, above the banners, so the first screen says where
        the app lives, whether it runs, its last deploy and its databases. -->
   {#if onOverview}
-    {#key id}<DeployProgress {id} {app} {nudge} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
+    {#key id}<DeployProgress {id} {app} {nudge} unwell={!!sum && appHealth(sum) === 'down'} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
     <Announce text={builds[0] ? `Build #${builds[0].id} ${(bstat[builds[0].status]?.[2] ?? builds[0].status).toLowerCase()}.` : ''} />
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
