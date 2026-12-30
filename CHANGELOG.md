@@ -13,14 +13,28 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
-## [0.82.1] - 2026-12-30
+## [0.83.0] - 2026-12-30
 
-Large template registries refresh again.
+Large template registries refresh again, and flotila says why an app is down.
 
 ### Breaking / action needed
 
-- Nothing to do. A registry whose last refresh failed: press *Refresh* on the
-  Templates page once after the upgrade, or wait for the next scheduled one.
+- **API**: the `status` of an app or add-on in the lists is now `failed`, not
+  `pending`, when its instances failed or were lost and none runs or starts.
+  Scripts that read `pending` there need to know `failed` too.
+- A template registry whose last refresh failed: press *Refresh* on the
+  Templates page after the upgrade, or wait for the next scheduled one.
+
+### Changed
+
+- **An app that lost its instances shows as Down**, not Deploying, and its
+  page says why also after a good deploy: the node its volume lives on is
+  down, a crash, a failing health check, and when the next instance starts.
+- **−/+ for the instances of a service** only picks the number; a *Scale
+  to N* button applies it. One stray click used to deploy.
+- **Deleting a project** is in the environment's "⋯" menu, and the Danger
+  zone lists what is still in the project instead of asking to tear down
+  the last environment, which cannot be done.
 
 ### Fixed
 
@@ -31,14 +45,6 @@ Large template registries refresh again.
   environment instead of showing an empty list.
 - **The "⋯" menu of an environment** is no longer drawn under the map,
   and hovering the edge there no longer draws domains behind the cards.
-- **An app that lost its instances shows as Down**, not Deploying, and its
-  page says why also after a good deploy: the node its volume lives on is
-  down, a crash, a failing health check, and when the next instance starts.
-- **Deleting a project** is in the environment's "⋯" menu, and the Danger
-  zone lists what is still in the project instead of asking to tear down
-  the last environment, which cannot be done.
-- **−/+ for the instances of a service** only picks the number; a *Scale
-  to N* button applies it. One stray click used to deploy.
 
 ## [0.82.0] - 2026-12-29
 
