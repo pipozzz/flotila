@@ -13,12 +13,27 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-30
+
+One bucket for backups and build images.
+
+### Breaking / action needed
+
+- Nothing to do.
+
 ### Added
 
 - **One bucket for backups and build images**: the build registry can use the
   backup repository's S3 bucket and keys instead of asking for its own;
   turning on *Survive a machine failure* picks it. New keys for the backups
   reach the registry too.
+
+### Fixed
+
+- **CrowdSec no longer bans the cluster's own nodes** when the build
+  registry has a domain: Docker's first request without a password and its
+  questions for missing layers looked like an attack, and nodes then got
+  `403 Forbidden` when they pulled an image.
 
 ## [0.83.0] - 2026-12-30
 
