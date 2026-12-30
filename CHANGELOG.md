@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **One bucket for backups and build images**: the build registry can use the
+  backup repository's S3 bucket and keys instead of asking for its own;
+  turning on *Survive a machine failure* picks it. New keys for the backups
+  reach the registry too.
+
 ## [0.83.0] - 2026-12-30
 
 Databases with replicas keep one address.

@@ -8937,7 +8937,12 @@ export function registryProjectMock(method, pj) {
   return { enabled: true, host: regMock.address || regMock.domain, repositories: [`${pj}--**`], push_user: `prj-${pj}-push`, pull_user: `prj-${pj}-pull`, ...r }
 }
 export function registryMock(method, p, body) {
-  const view = () => ({ survive: false, ...regMock, active: (!regMock.survive && regMock.address) || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')),
+  const shared = backupRepo.configured && backupRepo.access_key_id ? backupRepo.repository.match(/^s3:(?:https:\/\/)?[^/]+\/([^/]+)/)?.[1] : undefined
+  if (body?.backup_bucket) {
+    if (!shared) fail(422, 'backup_bucket: no backup repository is set up (System page)')
+    body = { ...body, bucket: shared, endpoint: '', region: backupRepo.region, access_key: 'x', secret_key: 'x' }
+  }
+  const view = () => ({ survive: false, backup_bucket: false, ...regMock, ...(shared ? { backup_bucket_name: shared } : { backup_bucket_unavailable: 'no backup repository is set up (System page)' }), active: (!regMock.survive && regMock.address) || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')),
     project_users: regMock.username ? { enabled: true, projects: projects.length } : { enabled: false, reason: 'no managed build registry', projects: 0 } })
   if (method === 'GET') return view()
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '') && (body.domain || !regMock.address)) fail(422, 'domain: a host name such as registry.example.com')
@@ -8956,7 +8961,7 @@ export function registryMock(method, p, body) {
     setTimeout(() => { regMock.move = { step: 'apps', left: 2 } }, 4000)
     setTimeout(() => { delete regMock.move }, 9000)
   }
-  Object.assign(regMock, { domain: body.domain, endpoint: body.endpoint ?? '', region: body.region ?? '', bucket: body.bucket ?? '',
+  Object.assign(regMock, { domain: body.domain, backup_bucket: !!body.backup_bucket, endpoint: body.endpoint ?? '', region: body.region ?? '', bucket: body.bucket ?? '',
     access_key_set: body.bucket ? regMock.access_key_set || !!body.access_key : false, secret_key_set: body.bucket ? regMock.secret_key_set || !!body.secret_key : false })
   if (!regMock.username) regMock.username = 'flotila'
   compValues.registry = { ...compValues.registry, domain: body.domain }
