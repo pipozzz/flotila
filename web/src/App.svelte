@@ -134,7 +134,7 @@
   }
 
   // Worst health per environment, for the sidebar dots.
-  const rank = { down: 5, degraded: 4, deploying: 3, building: 2, stopped: 1, healthy: 0 }
+  const rank = { down: 5, degraded: 4, deploying: 3, updating: 3, building: 2, stopped: 1, healthy: 0 }
   function envHealth(p, e) {
     const { apps, dbs } = inEnv(p, e)
     const hs = [...apps.map(appHealth), ...dbs.map(dbHealth)]

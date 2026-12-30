@@ -917,17 +917,20 @@ func (s *Server) Handler() http.Handler {
 }
 
 type appSummary struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Project     string            `json:"project"`
-	Environment string            `json:"environment"`
-	Image       string            `json:"image"`
-	Domains     []string          `json:"domains"`
-	Count       int               `json:"count"`
-	Running     int               `json:"running"`
-	Status      string            `json:"status"`
-	Services    []svcSummary      `json:"services"`
-	Labels      map[string]string `json:"labels,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Project     string   `json:"project"`
+	Environment string   `json:"environment"`
+	Image       string   `json:"image"`
+	Domains     []string `json:"domains"`
+	Count       int      `json:"count"`
+	Running     int      `json:"running"`
+	Status      string   `json:"status"`
+	// Updating: a deployment is starting instances and none of them failed
+	// (updating), so fewer running than count is not a problem yet.
+	Updating bool              `json:"updating,omitempty"`
+	Services []svcSummary      `json:"services"`
+	Labels   map[string]string `json:"labels,omitempty"`
 	// VolumeBackups: backup kind volumes (copies can start from it).
 	VolumeBackups bool `json:"volume_backups,omitempty"`
 	// Paused: since when the app is paused (pause.go).
@@ -965,13 +968,15 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := who(r)
-	jobs := s.jobStubs()
+	jobs, updating := s.jobStubs(), s.updating()
 	out := []appSummary{}
 	for _, a := range s.store.GetSpecs(names) {
 		if a == nil || !id.sees(a.Project) {
 			continue
 		}
-		out = append(out, s.appSummaryOf(a, jobs))
+		sum := s.appSummaryOf(a, jobs)
+		sum.Updating = updating[a.ID]
+		out = append(out, sum)
 	}
 	writeJSON(w, out)
 }
@@ -987,6 +992,35 @@ func (s *Server) jobStubs() map[string]*api.JobListStub {
 	out := make(map[string]*api.JobListStub, len(stubs))
 	for _, j := range stubs {
 		out[j.ID] = j
+	}
+	return out
+}
+
+// updating names the jobs (apps and databases) whose deployment runs and has
+// no failed instance: a scale-up or a new version on its way. Nil when Nomad
+// does not answer.
+func (s *Server) updating() map[string]bool {
+	deps, _, err := s.nomad.Deployments().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil
+	}
+	return updatingJobs(deps)
+}
+
+func updatingJobs(deps []*api.Deployment) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range deps {
+		switch d.Status {
+		case "successful", "failed", "cancelled":
+			continue
+		}
+		ok := true
+		for _, g := range d.TaskGroups {
+			ok = ok && (g == nil || g.UnhealthyAllocs == 0)
+		}
+		if ok {
+			out[d.JobID] = true
+		}
 	}
 	return out
 }

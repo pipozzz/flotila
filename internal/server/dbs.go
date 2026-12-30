@@ -25,6 +25,7 @@ type dbSummary struct {
 	Kind        string `json:"kind"`
 	Version     string `json:"version"`
 	Status      string `json:"status"`
+	Updating    bool   `json:"updating,omitempty"` // as in appSummary
 	Running     int    `json:"running"`
 	Node        string `json:"node,omitempty"` // where the data volume lives
 	Backup      bool   `json:"backup"`
@@ -59,13 +60,14 @@ func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 // dbFacts: what a database's summary needs from Nomad, read once for a
 // list. A nil part is read per database (Nomad did not answer the list).
 type dbFacts struct {
-	jobs  map[string]*api.JobListStub
-	vols  []*api.HostVolumeStub // nil: findVolume per database
-	nodes map[string]string     // node ID → name; nil: read each node
+	jobs     map[string]*api.JobListStub
+	updating map[string]bool       // jobs being deployed
+	vols     []*api.HostVolumeStub // nil: findVolume per database
+	nodes    map[string]string     // node ID → name; nil: read each node
 }
 
 func (s *Server) readDBFacts() *dbFacts {
-	f := &dbFacts{jobs: s.jobStubs()}
+	f := &dbFacts{jobs: s.jobStubs(), updating: s.updating()}
 	if vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, &api.QueryOptions{AllowStale: true, Prefix: ""}); err == nil {
 		f.vols = vols
 		if f.vols == nil {
@@ -84,7 +86,7 @@ func (s *Server) readDBFacts() *dbFacts {
 func (s *Server) dbSummary(d *app.Database) dbSummary { return s.dbSummaryWith(d, &dbFacts{}) }
 
 func (s *Server) dbSummaryWith(d *app.Database, f *dbFacts) dbSummary {
-	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil,
+	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Updating: f.updating[d.ID], Backup: d.Backup != nil,
 		Project: d.Project, Environment: d.Environment, Replicas: d.Replicas, Pooler: d.Pooler != nil}
 	var groups map[string]api.TaskGroupSummary
 	if f.jobs == nil {

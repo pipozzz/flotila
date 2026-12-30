@@ -67,6 +67,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	out := usageList{At: time.Now().UTC().Truncate(time.Second), Rows: []usageRow{}}
 
+	updating := s.updating()
 	status := map[string]string{} // job ID → Nomad's job status
 	if jobs, _, err := s.nomad.Jobs().List(store.Stale); err == nil {
 		for _, j := range jobs {
@@ -177,7 +178,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 				row.MemoryMaxMB = row.Desired * (sv.GroupMemoryMB() - sv.MemoryMB + sv.MemoryMaxMB)
 			}
 			fill(&row, sv.Name)
-			row.judge()
+			row.judge(updating[a.ID])
 			out.Rows = append(out.Rows, row)
 		}
 	}
@@ -223,7 +224,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 		if used != nil && row.CPU == nil {
 			row.CPU, row.MemoryMB = new(int), new(int)
 		}
-		row.judge()
+		row.judge(updating[d.ID])
 		out.Rows = append(out.Rows, row)
 	}
 	sort.SliceStable(out.Rows, func(i, j int) bool {
@@ -280,10 +281,13 @@ func (s *Server) groupsRunning(ctx context.Context, project string, allocs map[s
 }
 
 // judge names a service whose job runs with too few instances: Nomad calls
-// a job "running" also while every instance of it crashes.
-func (r *usageRow) judge() {
+// a job "running" also while every instance of it crashes. updating: they are
+// being started by a deployment that goes well so far.
+func (r *usageRow) judge(updating bool) {
 	switch {
 	case r.Status != "running" || r.Running >= r.Desired:
+	case updating:
+		r.Status = "updating"
 	case r.Running == 0:
 		r.Status = "down"
 	default:

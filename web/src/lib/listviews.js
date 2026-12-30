@@ -121,7 +121,7 @@ export function filterRows(rows, text) {
 }
 
 // The worst first when sorted by status.
-const healthRank = { down: 0, degraded: 1, deploying: 2, building: 3, restoring: 4, healthy: 5, asleep: 6, paused: 7, stopped: 8 }
+const healthRank = { down: 0, degraded: 1, deploying: 2, updating: 2, building: 3, restoring: 4, healthy: 5, asleep: 6, paused: 7, stopped: 8 }
 function sortValue(r, key) {
   switch (key) {
     case 'type': return r.type

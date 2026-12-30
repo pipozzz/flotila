@@ -14,9 +14,28 @@ func TestUsageJudge(t *testing.T) {
 		want             string
 	}{{"running", 2, 2, "running"}, {"running", 1, 2, "degraded"}, {"running", 0, 2, "down"}, {"running", 0, 0, "running"}, {"paused", 0, 2, "paused"}, {"sleeping", 0, 1, "sleeping"}} {
 		r := usageRow{Status: c.status, Running: c.running, Desired: c.desired}
-		if r.judge(); r.Status != c.want {
+		if r.judge(false); r.Status != c.want {
 			t.Errorf("%+v: %s", c, r.Status)
 		}
+	}
+}
+
+// While a deployment starts instances the app is updating, until one fails.
+func TestUpdating(t *testing.T) {
+	dep := func(job, status string, unhealthy int) *api.Deployment {
+		return &api.Deployment{JobID: job, Status: status, TaskGroups: map[string]*api.DeploymentState{"web": {UnhealthyAllocs: unhealthy}, "worker": {}}}
+	}
+	up := updatingJobs([]*api.Deployment{dep("scaling", "running", 0), dep("crashing", "running", 1), dep("done", "successful", 0),
+		dep("broken", "failed", 1), dep("again", "failed", 1), dep("again", "running", 0)})
+	for job, want := range map[string]string{"scaling": "updating", "again": "updating", "crashing": "degraded", "done": "degraded", "broken": "degraded"} {
+		r := usageRow{Status: "running", Running: 1, Desired: 2}
+		if r.judge(up[job]); r.Status != want {
+			t.Errorf("%s: %s, want %s", job, r.Status, want)
+		}
+	}
+	r := usageRow{Status: "running", Running: 2, Desired: 2}
+	if r.judge(true); r.Status != "running" {
+		t.Errorf("all instances run: %s", r.Status)
 	}
 }
 
