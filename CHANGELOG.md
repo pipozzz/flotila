@@ -15,11 +15,14 @@ the full text with links to the docs.
 
 ## [0.84.0] - 2026-12-30
 
-One bucket for backups and build images.
+One bucket for backups and build images, and flotila says why an app is
+down.
 
 ### Breaking / action needed
 
-- Nothing to do.
+- **API**: the `status` of an app or add-on in the lists is now `failed`, not
+  `pending`, when its instances failed or were lost and none runs or starts.
+  Scripts that read `pending` there need to know `failed` too.
 
 ### Added
 
@@ -28,8 +31,23 @@ One bucket for backups and build images.
   turning on *Survive a machine failure* picks it. New keys for the backups
   reach the registry too.
 
+### Changed
+
+- **An app that lost its instances shows as Down**, not Deploying, and its
+  page says why also after a good deploy: the node its volume lives on is
+  down, a crash, a failing health check, and when the next instance starts.
+- **−/+ for the instances of a service** only picks the number; a *Scale
+  to N* button applies it. One stray click used to deploy.
+- **Maintenance** on the app page asks before visitors get the maintenance
+  page; ending it is still one click.
+- **Deleting a project** is in the environment's "⋯" menu, and the Danger
+  zone lists what is still in the project instead of asking to tear down
+  the last environment, which cannot be done.
+
 ### Fixed
 
+- **The "⋯" menu of an environment** is no longer drawn under the map,
+  and hovering the edge there no longer draws domains behind the cards.
 - **CrowdSec no longer bans the cluster's own nodes** when the build
   registry has a domain: Docker's first request without a password and its
   questions for missing layers looked like an attack, and nodes then got

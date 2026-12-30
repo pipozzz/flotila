@@ -63,9 +63,10 @@
       return { x: (side === 'r' ? r.right : r.left) - c.left, y: r.top + Math.min(r.height / 2, 44) - c.top }
     }
     const out = []
+    // No label: a domain is wider than the gap, and the app's card shows it.
     for (const a of edgeApps) {
       const from = pt('edge', 'r'), to = pt(a.id, 'l')
-      if (from && to) out.push({ id: `edge>${a.id}`, a: 'edge', b: a.id, from, to, live: appHealth(a) === 'healthy', label: a.domains[0] })
+      if (from && to) out.push({ id: `edge>${a.id}`, a: 'edge', b: a.id, from, to, live: appHealth(a) === 'healthy' })
     }
     for (const a of apps) for (const l of links[a.id] ?? []) {
       const from = pt(a.id, 'r'), to = pt(l.addon, 'l')
@@ -102,6 +103,7 @@
     { label: 'Dashboards', icon: 'chart', title: `Charts, checks, SLOs, log counts and live usage of ${projectName} on one page`, href: href.dashboards(projectName) },
     { label: 'Export as code', icon: 'code', title: 'The project as flotila.yaml', onclick: () => (exportOpen = true) },
     can.admin(projectName) && { label: 'Project settings', icon: 'settings', href: href.project(projectName) },
+    can.admin(projectName) && { label: 'Delete project…', icon: 'x', danger: true, href: href.project(projectName, 'danger', 'delete') },
   ])
   // The empty environment's "Import…" menu.
   const importMenu = $derived([
@@ -207,7 +209,10 @@
               opacity={hover && !lit(w) ? 0.1 : lit(w) ? 1 : 0.65} />
           {/if}
           <circle cx={w.to.x} cy={w.to.y} r="3.5" fill="var(--surface)" stroke={w.live ? 'var(--accent)' : 'var(--line-strong)'} stroke-width="1.5" />
-          {#if lit(w)}
+        {/each}
+        <!-- After every wire, so none is drawn across a label. -->
+        {#each wires as w (w.id)}
+          {#if lit(w) && w.label}
             {@const mx = (w.from.x + w.to.x) / 2}{@const my = (w.from.y + w.to.y) / 2}
             <g transform="translate({mx} {my})">
               <rect x={-(w.label.length * 3.4 + 8)} y="-10" width={w.label.length * 6.8 + 16} height="20" rx="6" fill="var(--surface)" stroke="var(--line)" />
