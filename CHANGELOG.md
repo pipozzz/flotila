@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Search for templates** by name, purpose, image or database, on the
+  Templates page and when you start an app from a template. That list also
+  shows all its templates at once; with a large registry the last ones took
+  seconds to appear.
+
 ### Fixed
 
 - **Databases with automatic failover come back after Nomad lost its

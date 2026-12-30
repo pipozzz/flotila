@@ -12,6 +12,9 @@ for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
 with pgvector and Redis) and **Actual Budget** (files on a volume); each
 database that can be backed up gets a daily backup.
 
+The search above the templates looks in their names, descriptions, images and
+databases: `analytics clickhouse` finds Plausible.
+
 One more is flotila's own: **flotila hello (demo)** (`hello`) builds the demo
 app from flotila's repository (`examples/hello`, so it needs the build
 registry) with PostgreSQL and Redis, a worker scaled on its queue, a

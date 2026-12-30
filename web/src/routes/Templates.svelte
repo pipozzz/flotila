@@ -8,6 +8,7 @@
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
+  import TemplateSearch from '../components/TemplateSearch.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
   import TemplateRegistries from '../components/TemplateRegistries.svelte'
   import Field from '../components/form/Field.svelte'
@@ -16,7 +17,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { nameError } from '../lib/forms.js'
-  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf, searchTemplates } from '../lib/templates.svelte.js'
 
   // deploy: a template ref from the address (#/templates?deploy=official:ghost),
   // as the registry's website links it: Use… opens for it once the list is in.
@@ -42,6 +43,15 @@
   const custom = $derived((tpl.list ?? []).filter((t) => sourceLabel(t) === 'custom'))
   // Registry templates grouped by registry, in the server's order.
   const fromRegs = $derived(Object.entries(Object.groupBy((tpl.list ?? []).filter((t) => !['built-in', 'custom'].includes(sourceLabel(t))), (t) => t.source)))
+
+  // ---- search ----
+  let q = $state('')
+  const searching = $derived(!!q.trim())
+  const shown = $derived({
+    custom: searchTemplates(custom, q), builtins: searchTemplates(builtins, q),
+    regs: fromRegs.map(([reg, list]) => [reg, searchTemplates(list, q)]).filter(([, list]) => list.length),
+  })
+  const found = $derived(shown.custom.length + shown.builtins.length + shown.regs.reduce((n, [, list]) => n + list.length, 0))
 
   // ---- use: pick where ----
   let useOf = $state(null)
@@ -210,10 +220,13 @@
       </ul>
     {/snippet}
 
+    <TemplateSearch bind:value={q} {found} class="mt-6" />
+
+    {#if !searching || shown.custom.length}
     <section class="mt-8" aria-labelledby="h-custom">
-      <h2 id="h-custom" class="label">Custom · {custom.length}</h2>
+      <h2 id="h-custom" class="label">Custom · {shown.custom.length}</h2>
       {#if custom.length}
-        {@render grid(custom)}
+        {@render grid(shown.custom)}
       {:else}
         <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong p-4">
           <p class="text-[13px] text-muted">No custom templates yet.{can.admin() ? ' Write one in YAML, or copy a built-in one from its source.' : ' An admin can add them.'}</p>
@@ -221,19 +234,22 @@
         </div>
       {/if}
     </section>
+    {/if}
 
-    {#each fromRegs as [reg, list] (reg)}
+    {#each shown.regs as [reg, list] (reg)}
       <section class="mt-8" aria-labelledby="h-reg-{reg}">
         <h2 id="h-reg-{reg}" class="label">From {reg} · {list.length}</h2>
         {@render grid(list)}
       </section>
     {/each}
 
+    {#if !searching || shown.builtins.length}
     <section class="mt-8" aria-labelledby="h-builtin">
-      <h2 id="h-builtin" class="label">Built in · {builtins.length}</h2>
-      {#if replaced.length}<p class="mt-1 text-[12.5px] text-faint">Replaced by registry templates of the same name: {replaced.map((t) => `${t.title} (${t.shadowed_by})`).join(', ')}. They come back when the registry is removed.</p>{/if}
-      {#if builtins.length}{@render grid(builtins)}{/if}
+      <h2 id="h-builtin" class="label">Built in · {shown.builtins.length}</h2>
+      {#if replaced.length && !searching}<p class="mt-1 text-[12.5px] text-faint">Replaced by registry templates of the same name: {replaced.map((t) => `${t.title} (${t.shadowed_by})`).join(', ')}. They come back when the registry is removed.</p>{/if}
+      {#if shown.builtins.length}{@render grid(shown.builtins)}{/if}
     </section>
+    {/if}
   {/if}
 
   <TemplateRegistries onchange={() => loadTemplates(true)} />

@@ -2,6 +2,7 @@
 // note shown on the new app after a deploy.
 import { api } from './api.js'
 import { toYAML } from './yaml.js'
+import { dbKind } from './format.js'
 
 export const tpl = $state({ list: null, error: null })
 export async function loadTemplates(force = false) {
@@ -16,6 +17,21 @@ export const sourceLabel = (t) => (t.source === 'builtin' || (!t.source && t.bui
 export const refOf = (t) => t.ref || t.name
 // Templates offered for use: a built-in one a registry replaces is hidden.
 export const usable = (list) => (list ?? []).filter((t) => !t.shadowed_by)
+
+// The templates every word of q is found in (title, name, description, image,
+// add-ons), those whose title or name starts with q first.
+const plain = (s) => (s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export function searchTemplates(list, q) {
+  q = plain(q).trim()
+  if (!q) return list
+  const words = q.split(/\s+/)
+  const starts = (t) => plain(t.title).startsWith(q) || plain(t.name).startsWith(q)
+  return list.filter((t) => {
+    const text = plain([t.title, t.name, t.description, ...Object.values(t.apps ?? {}).map((a) => a.image),
+      ...Object.values(t.addons ?? {}).flatMap((d) => [d.kind, dbKind[d.kind]?.label])].join(' '))
+    return words.every((w) => text.includes(w))
+  }).sort((a, b) => starts(b) - starts(a))
+}
 
 // GET returns the parsed template, not its source: rebuild YAML in the
 // order a person would write it.
