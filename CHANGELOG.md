@@ -35,8 +35,8 @@ Databases with replicas keep one address.
   which redeploys their apps once. Nothing to set. See [Stable
   address](https://flotila.dev/guide/database-replicas#stable-address)
   (#972).
-- The connection pooler holds queries while the primary changes instead of
-  failing them.
+- The connection pooler holds queries that wait for a connection while the
+  primary changes; apps still need to retry the ones that fail.
 - Links that read from a replica are led to the primary while no replica
   runs.
 
