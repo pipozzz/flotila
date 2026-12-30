@@ -131,9 +131,12 @@ environment and the app is redeployed with it:
 | `role` | a [user of the app's own](/guide/database-users#users-per-app): `owner`, `readwrite` or `readonly` |
 
 When a database restarts in place it keeps its address, and so do its apps:
-they lose the connection for a moment and must reconnect. When the address
-changes (another primary, a new instance), its apps are restarted with the
-new one, spread over 30 seconds.
+they lose the connection for a moment and must reconnect. PostgreSQL,
+MySQL, MariaDB, Redis and Valkey keep it too when they get other settings,
+move to another server or change the primary ([stable
+address](/guide/database-replicas#stable-address)). When the address of
+another kind changes, its apps are restarted with the new one, spread over
+30 seconds.
 
 ### Create and link in one go
 

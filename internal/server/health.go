@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -450,6 +451,16 @@ func mergeUptimeCerts(c *healthCheck, st string, items []string, n int) {
 	}
 }
 
+// edgeDNSOn: whether flotila keeps the edge's DNS records; also when that
+// cannot be read, so that nobody is sent to set up what is there.
+func (s *Server) edgeDNSOn() bool {
+	d, err := s.store.GetEdgeDNS()
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	return err != nil || d.Enabled
+}
+
 func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 	edge := healthCheck{ID: "edge", Category: "edge", Title: "Edge nodes", Status: "ok", Docs: "/guide/edge"}
 	certs := healthCheck{ID: "certificates", Category: "edge", Title: "Certificates", Status: "ok", Docs: "/guide/edge"}
@@ -486,11 +497,17 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 		edge.Status, edge.Items = "warn", bad
 		edge.Finding = fmt.Sprintf("%d of %d edge nodes unhealthy: %s", len(bad), len(nodes), strings.Join(bad, ", "))
 		edge.Hint = "see the Edge page"
+		if !s.edgeDNSOn() {
+			edge.Hint += "; DNS may still send visitors to them: remove their addresses there, or set up Edge DNS, which does it by itself"
+		}
 	case healthy < 2:
 		edge.Status, edge.Finding = "warn", "one edge node: it is a single point of failure for every domain"
 		edge.Hint = "mark a second node as an edge node and point DNS (or Edge DNS) at both"
 	default:
 		edge.Finding = fmt.Sprintf("%d edge nodes healthy", healthy)
+		if !s.edgeDNSOn() {
+			edge.Finding += "; without Edge DNS a node that dies stays in DNS (fine behind a floating IP or a load balancer)"
+		}
 	}
 	if len(routes) == 0 {
 		certs.Finding = "no domains"

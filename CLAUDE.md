@@ -169,7 +169,7 @@ primary named in the database's variable, promote and resync, links with
 `render/pg_ha_*.sh`, `server/dbha.go`, replication tested with
 `FLOTILA_IT_IFACE=docker0`; mysql and mariadb replicas on the same model
 with GTID replication and a dump as the copy, `render/my_ha_*.sh`; one address per
-replicated database (#972: links use `<id>.service.consul` and the fixed
+database of `app.StableKinds`, with or without replicas (#972: links use `<id>.service.consul` and the fixed
 `MemberPort` when every node has meta `flotila_dns`, `DBLink.Port` filled by
 `setLinkPorts` before each render, containers get `dns_servers` + short TCP
 timeouts; `app/stableaddr.go`, `render/stableaddr.go`,
