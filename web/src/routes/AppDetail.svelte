@@ -313,13 +313,17 @@
   ] : [])
   const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
   // The maintenance page of a service (edge only: instances keep running).
+  // Visitors see it at once, so turning it on asks first.
+  let maintOpen = $state(false)
+  let maintOf = $state(null)
   async function setMaint(s, on) {
     busy = true
     try {
       await api.patchApp(id, { services: { [s.name]: { maintenance: { enabled: on } } } })
       toast(on ? `Maintenance on for ${s.name}: the edge shows the maintenance page` : `Maintenance off for ${s.name}`)
+      maintOpen = false
       reload()
-    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+    } catch (e) { toast(e.message, e.held ? 'ok' : 'bad', e.held ? 6000 : undefined); if (e.held) maintOpen = false } finally { busy = false }
   }
   const bstat = {
     succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'],
@@ -374,7 +378,7 @@
   <!-- The summary first, above the banners, so the first screen says where
        the app lives, whether it runs, its last deploy and its databases. -->
   {#if onOverview}
-    {#key id}<DeployProgress {id} {app} {nudge} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
+    {#key id}<DeployProgress {id} {app} {nudge} unwell={!!sum && appHealth(sum) === 'down'} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
     <Announce text={builds[0] ? `Build #${builds[0].id} ${(bstat[builds[0].status]?.[2] ?? builds[0].status).toLowerCase()}.` : ''} />
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
@@ -715,7 +719,7 @@
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={app.sleeping?.[s.name] ? 'Start its instances now' : 'Scale it to 0 now; the next request wakes it'} onclick={() => setSleep(s, !app.sleeping?.[s.name])}>{app.sleeping?.[s.name] ? 'Wake' : 'Sleep now'}</button>
                     {/if}
                     {#if s.domains?.length && !s.tcp_port && !s.udp_port && can.deploy(id)}
-                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
+                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => { if (s.maintenance?.enabled) setMaint(s, false); else { maintOf = $state.snapshot(s); maintOpen = true } }}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance…'}</button>
                     {/if}
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
                     {#if s.autoscale}
@@ -843,6 +847,14 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
     <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={maintOpen} title="Turn on maintenance for {maintOf?.name}?">
+  Visitors of <b class="text-ink">{(maintOf?.domains ?? []).join(', ')}</b> get the maintenance page at once{#if maintOf?.maintenance?.allow_ips?.length}, except from {maintOf.maintenance.allow_ips.join(', ')}{/if}. The instances keep running, and <b class="text-ink">End maintenance</b> brings the app back.
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (maintOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={() => setMaint(maintOf, true)}>{busy ? 'Turning on…' : 'Turn on maintenance'}</button>
   {/snippet}
 </Modal>
 

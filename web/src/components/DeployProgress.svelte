@@ -18,7 +18,8 @@
   // nudge: changed by the page after it started a deploy (read again now).
   // showing: whether the panel is on screen with an explanation (the page
   // then leaves out its own deploy problem banner).
-  let { id, app = null, nudge = 0, showing = $bindable(false), onchange } = $props()
+  // unwell: instances are missing now, so an old "Deployed" is left out.
+  let { id, app = null, nudge = 0, unwell = false, showing = $bindable(false), onchange } = $props()
 
   const KEY = 'flotila.progress.dismissed' // app ID → the dismissed deploy's key
 
@@ -64,7 +65,7 @@
 
   // Recent enough to show: active, failed within a day, done within 15 min.
   const recent = $derived(p && (p.active || (p.status === 'failed' && Date.now() - new Date(p.finished || p.started) < 864e5) ||
-    (p.status === 'succeeded' && p.finished && Date.now() - new Date(p.finished) < 15 * 60e3)))
+    (p.status === 'succeeded' && !unwell && p.finished && Date.now() - new Date(p.finished) < 15 * 60e3)))
   const visible = $derived(!!(p && p.status !== 'none' && p.steps?.length && recent && (p.active || dismissed !== p.key)))
   $effect(() => { showing = visible && !!p?.explain })
 

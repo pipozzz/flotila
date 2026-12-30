@@ -75,7 +75,7 @@
   </button>
   {#if open}
     <div id={uid} role="menu" tabindex="-1" aria-labelledby="{uid}-btn" onkeydown={onMenuKey}
-      class="animate-rise absolute {align === 'left' ? 'left-0' : 'right-0'} top-full z-40 mt-1.5 min-w-56 rounded-xl border border-line bg-surface p-1 shadow-pop">
+      class="animate-rise absolute {align === 'left' ? 'left-0' : 'right-0'} top-full z-[15] mt-1.5 min-w-56 rounded-xl border border-line bg-surface p-1 shadow-pop">
       {#each shown as it, i (i)}
         {#if it.separator}
           <div role="separator" class="my-1 h-px bg-line"></div>
