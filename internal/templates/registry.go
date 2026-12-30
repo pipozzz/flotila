@@ -25,6 +25,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/pipozzz/flotila/internal/app"
 )
@@ -50,6 +51,9 @@ type IndexEntry struct {
 const (
 	maxIndex = 1 << 20
 	maxFile  = 256 << 10
+	// fetchParallel files are downloaded at once: a registry of hundreds
+	// of templates takes seconds, not a round trip each.
+	fetchParallel = 8
 )
 
 // GitHubRaw serves the files of GitHub repositories (a variable for tests).
@@ -146,6 +150,7 @@ func Fetch(ctx context.Context, c *http.Client, base string, pub ed25519.PublicK
 		return nil, fmt.Errorf("index.json: schema %d (this flotila reads %d)", ix.Schema, IndexSchema)
 	}
 	seen := map[string]bool{}
+	var missing []IndexEntry
 	for _, e := range ix.Templates {
 		if err := checkEntry(e); err != nil {
 			return nil, fmt.Errorf("index.json: %w", err)
@@ -155,22 +160,39 @@ func Fetch(ctx context.Context, c *http.Client, base string, pub ed25519.PublicK
 		}
 		seen[e.Name] = true
 		f.Entries = append(f.Entries, e)
-		if have != nil && have(e.Name, e.SHA256) {
-			continue
+		if have == nil || !have(e.Name, e.SHA256) {
+			missing = append(missing, e)
 		}
-		b, err := get(ctx, c, base+e.Path, maxFile)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, err
+	}
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex // f.Sources and f.Problems
+		sem = make(chan struct{}, fetchParallel)
+	)
+	for _, e := range missing {
+		sem <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			b, err := get(ctx, c, base+e.Path, maxFile)
+			if err == nil {
+				err = CheckEntrySource(e, b)
 			}
-			f.Problems[e.Name] = err.Error()
-			continue
-		}
-		if err := CheckEntrySource(e, b); err != nil {
-			f.Problems[e.Name] = err.Error()
-			continue
-		}
-		f.Sources[e.Name] = b
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				f.Problems[e.Name] = err.Error()
+				return
+			}
+			f.Sources[e.Name] = b
+		}()
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("downloaded %d of %d templates: %w", len(f.Sources), len(missing), err)
 	}
 	return f, nil
 }

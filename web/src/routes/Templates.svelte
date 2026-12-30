@@ -10,10 +10,12 @@
   import Copy from '../components/Copy.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
   import TemplateRegistries from '../components/TemplateRegistries.svelte'
+  import Field from '../components/form/Field.svelte'
   import { api } from '../lib/api.js'
-  import { fleet, can } from '../lib/data.svelte.js'
+  import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { nameError } from '../lib/forms.js'
   import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf } from '../lib/templates.svelte.js'
 
   // deploy: a template ref from the address (#/templates?deploy=official:ghost),
@@ -46,7 +48,24 @@
   let useOpen = $state(false)
   let where = $state('')
   const targets = $derived(fleet.projects.flatMap((p) => p.environments.map((e) => `${p.name}/${e}`)))
-  function openUse(t) { useOf = t; where = targets[0] ?? ''; useOpen = true }
+  // No environment to pick yet: an admin makes the first project right here.
+  const noTarget = $derived(fleet.loaded && !targets.length)
+  let newProj = $state('')
+  let newEnv = $state('production')
+  let useTried = $state(false)
+  let creating = $state(false)
+  let useError = $state('')
+  const useErrs = $derived({
+    project: nameError(newProj, 'Project name') || (fleet.projects.some((p) => p.name === newProj) ? 'This project exists.' : ''),
+    env: nameError(newEnv, 'Environment'),
+  })
+  function openUse(t) {
+    useOf = t; where = targets[0] ?? ''
+    newProj = ''; newEnv = 'production'; useTried = false; useError = ''
+    useOpen = true
+  }
+  // Opened from a link before the projects were loaded.
+  $effect(() => { if (useOpen && !where && targets.length) where = targets[0] })
   // The ref as given, else a registry template of that name from a registry
   // named otherwise; never a built-in or custom one for a registry ref.
   function findRef(ref) {
@@ -74,7 +93,21 @@
     missing = t ? '' : deploy
     if (t && can.deployAny()) openUse(t)
   })
-  function doUse() { const [p, e] = where.split('/'); useOpen = false; go(href.fromTemplate(p, e, refOf(useOf))) }
+  function useIn(p, e) { useOpen = false; go(href.fromTemplate(p, e, refOf(useOf))) }
+  async function doUse(ev) {
+    ev?.preventDefault()
+    if (!noTarget) { if (where) useIn(...where.split('/')); return }
+    useTried = true
+    if (creating || useErrs.project || useErrs.env) return
+    const p = newProj, e = newEnv
+    creating = true; useError = ''
+    try {
+      await api.putProject(p, { environments: [e] })
+      await refresh()
+      toast(`Project ${p} created`)
+      useIn(p, e)
+    } catch (err) { useError = err.message } finally { creating = false }
+  }
 
   // ---- view / edit ----
   let edOpen = $state(false)
@@ -207,15 +240,39 @@
 </div>
 
 <Modal bind:open={useOpen} title="Use {useOf?.title}">
-  <label for="tu-where" class="mb-1.5 block text-[13px] font-medium text-ink">Environment</label>
-  <select id="tu-where" class="input" bind:value={where}>
-    {#each fleet.projects as p (p.name)}
-      <optgroup label={p.name}>{#each p.environments as e (e)}<option value="{p.name}/{e}">{p.name} / {e}</option>{/each}</optgroup>
-    {/each}
-  </select>
+  {#if noTarget && can.admin()}
+    <form id="tu-form" class="grid gap-4 text-ink" onsubmit={doUse} novalidate>
+      <p class="text-[13px] text-muted">Apps live in an environment of a project. There is none yet, so name the first one.</p>
+      <Field label="Project" id="tu-project" error={useTried ? useErrs.project : ''} hint="Part of every app's address, e.g. shop.">
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="tu-project" class="input mono" bind:value={newProj} placeholder="shop" autocomplete="off" spellcheck="false" autofocus
+          aria-invalid={useTried && !!useErrs.project} aria-describedby={useTried && useErrs.project ? 'tu-project-err' : 'tu-project-hint'} />
+      </Field>
+      <Field label="Environment" id="tu-env" error={useTried ? useErrs.env : ''} hint="More can be added in the project's settings.">
+        <input id="tu-env" class="input mono" bind:value={newEnv} autocomplete="off" spellcheck="false"
+          aria-invalid={useTried && !!useErrs.env} aria-describedby={useTried && useErrs.env ? 'tu-env-err' : 'tu-env-hint'} />
+      </Field>
+      {#if useError}<p role="alert" class="text-[12.5px] text-bad">{useError}</p>{/if}
+    </form>
+  {:else if noTarget}
+    <p>There is no project you can deploy to yet. Ask an admin to create one or to give you access.</p>
+  {:else}
+    <form id="tu-form" onsubmit={doUse}>
+      <label for="tu-where" class="mb-1.5 block text-[13px] font-medium text-ink">Environment</label>
+      <select id="tu-where" class="input" bind:value={where}>
+        {#each fleet.projects as p (p.name)}
+          <optgroup label={p.name}>{#each p.environments as e (e)}<option value="{p.name}/{e}">{p.name} / {e}</option>{/each}</optgroup>
+        {/each}
+      </select>
+    </form>
+  {/if}
   {#snippet footer()}
-    <button type="button" class="btn-ghost" onclick={() => (useOpen = false)}>Cancel</button>
-    <button type="button" class="btn-primary" disabled={!where} onclick={doUse}>Continue</button>
+    <button type="button" class="btn-ghost" onclick={() => (useOpen = false)}>{noTarget && !can.admin() ? 'Close' : 'Cancel'}</button>
+    {#if !noTarget}
+      <button type="submit" form="tu-form" class="btn-primary" disabled={!where}>Continue</button>
+    {:else if can.admin()}
+      <button type="submit" form="tu-form" class="btn-primary" disabled={creating}>{creating ? 'Creating…' : 'Create project and continue'}</button>
+    {/if}
   {/snippet}
 </Modal>
 
