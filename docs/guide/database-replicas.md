@@ -75,7 +75,8 @@ PUT /api/addons/shop--production--main
 ### Stable address
 
 Apps keep one address, whichever member is the primary (Postgres, MySQL and
-MariaDB):
+MariaDB), also of a database without replicas (those and Redis and Valkey)
+when it restarts with other settings or moves to another server:
 
 ```
 postgres://app:…@shop--production--main.service.consul:11010/main
@@ -97,11 +98,11 @@ nothing to set up.
   while no replica follows it.
 - **Java** caches a host name for 30 seconds by default
   (`networkaddress.cache.ttl`), so it follows that much later.
-- **Which databases have it**: each member needs a node of its own and every
-  node must resolve the names (below). A database from before this version
+- **Which databases have it**: every node must resolve the names (below), and
+  with replicas each member needs a node of its own. A database from before this version
   gets its address with the next change that restarts it anyway (memory,
   parameters, …); its apps are then redeployed once. In every other case
-  the address is that of the primary's node, and apps restart when it
+  the address is that of the server's node, and apps restart when it
   changes. The health check *Database addresses* says how many have it.
 - **How it works**: the name is a Consul service (`<id>`, `<id>--ro`,
   `<id>--pool`) asked over DNS. All members listen on the same port, from

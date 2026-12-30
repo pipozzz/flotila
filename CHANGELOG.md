@@ -22,8 +22,31 @@ the full text with links to the docs.
   now starts them again within seconds. Databases without `failover` and
   apps were not affected. See [Automatic
   failover](https://flotila.dev/guide/database-replicas#automatic-failover).
+
+## [0.87.0] - 2026-12-30
+
+Databases keep their address.
+
+### Breaking / action needed
+
+- Nothing to do when upgrading. The first saved change that restarts an
+  existing PostgreSQL, MySQL, MariaDB, Redis or Valkey database gives it its
+  lasting address and redeploys its apps once.
+
+### Changed
+
+- **Databases without replicas keep one address too** (PostgreSQL, MySQL,
+  MariaDB, and now Redis and Valkey): a change of memory or parameters, a
+  version update or a move to another server no longer restarts the apps,
+  they reconnect. An existing database gets its address with the next saved
+  change that restarts it anyway; its apps are then redeployed once.
+
+### Fixed
+
 - **Edge DNS** in the UI takes wildcard names like `*.apps.example.com`, as
   the API does, and offers the apps domain's one.
+- **The health checks say when Edge DNS is missing**: without it a machine
+  that dies stays in DNS and some visitors are still sent to it.
 
 ## [0.86.0] - 2026-12-30
 

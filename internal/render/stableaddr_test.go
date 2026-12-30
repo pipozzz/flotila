@@ -32,6 +32,17 @@ func TestStableDatabaseJob(t *testing.T) {
 			}
 		}
 	}
+	for _, kind := range app.StableKinds { // one server
+		d := stableDB(kind)
+		d.Replicas = 0
+		tg := DBJob(d).TaskGroups[0]
+		if n := tg.Networks[0]; len(n.DynamicPorts) != 0 || len(n.ReservedPorts) != 1 || n.ReservedPorts[0].Value != 11010 || n.ReservedPorts[0].To != app.Kinds[kind].Port {
+			t.Fatalf("%s: ports %+v", kind, n)
+		}
+		if len(tg.Services) != 1 || *tg.Name != "db" {
+			t.Fatalf("%s: not a single server: %+v", kind, tg)
+		}
+	}
 	d := stableDB("postgres")
 	d.MemberPort = 0
 	if n := DBJob(d).TaskGroups[0].Networks[0]; len(n.ReservedPorts) != 0 {

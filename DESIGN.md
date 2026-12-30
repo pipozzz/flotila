@@ -4936,6 +4936,12 @@ save or deploy.
   apps are no longer restarted by a failover, open connections to an old
   primary that nothing fenced (its Nomad agent died, Docker runs on) would
   survive: the failover dials it and restarts the apps if it answers.
+  Databases with one server (and redis, valkey: `app.StableKinds`) use the
+  same address, because every change of their settings gave them a new port
+  and restarted the apps too. MongoDB's drivers know the members, and the
+  kinds with several ports keep the changing address. Two saves at once can
+  pick the same port, so `takeMemberPort` looks again after storing it; the
+  last `replicatedPorts` blocks are kept for databases with replicas.
 - **MySQL and MariaDB replicas** (`render/my_ha_*.sh`) reuse the whole
   model (members, `PRIMARY`, the two Consul services, the marker file,
   promote and resync) and change only what the engine needs. The copy is
