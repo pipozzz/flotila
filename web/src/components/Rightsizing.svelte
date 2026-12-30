@@ -14,6 +14,7 @@
   import AutoSizeFields from './form/AutoSizeFields.svelte'
   import { autoSizeForm, autoSizeBody, autoSizeError, autoSizeText } from '../lib/autosize.js'
   import { ago } from '../lib/format.js'
+  import { plural } from '../lib/plural.js'
   import { loadPresets, presetLabel } from '../lib/sizes.js'
 
   let { id = '', project = '', onchange = () => {} } = $props()
@@ -130,7 +131,7 @@
             <tr class="align-top">
               <td class="px-3 py-2">
                 {#if project}<a class="text-accent hover:underline" href={href.app(s.app, 'metrics')}>{appName(s.app)}</a> / {/if}<span class="font-medium">{s.service}</span>
-                <span class="block text-[11.5px] text-faint">{s.count} × {s.autoscaled ? 'autoscaled' : 'instances'}{#if s.oom_kills}{' '}· <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
+                <span class="block text-[11.5px] text-faint">{plural(s.count, 'instance')}{s.autoscaled ? ', autoscaled' : ''}{#if s.oom_kills}{' '}· <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
               </td>
               {#each [[s.cpu, false], [s.memory, true]] as [x, mem], i (i)}
                 <td class="px-3 py-2 tabular-nums">
