@@ -8194,7 +8194,7 @@ function todoMock() {
     ...(plausible && !sized ? [{ id: 'size/analytics--production--plausible/plausible', kind: 'size', level: 'warn', title: 'plausible needs more room', detail: 'analytics / production. memory: peaked at 476 MB of 512 reserved', project: 'analytics', link: '#/apps/analytics--production--plausible/metrics', button: 'Metrics',
       fix: { app: 'analytics--production--plausible', label: 'Set 500 MHz, 640 MB', action: 'patch', patch: { services: { plausible: { cpu: 500, memory_mb: 640 } } } } }] : []),
     { id: 'stale-secrets/shop', kind: 'stale_secrets', level: 'warn', title: '3 secrets in shop to rotate', detail: 'Not changed for 180 days or more.', project: 'shop', link: '#/p/shop/settings/env/stale-secrets', button: 'Rotate' },
-    { id: 'addon-update/shop--production--main', kind: 'addon_update', level: 'info', title: 'main can be updated from 17.2 to 17.4', detail: 'shop / production, a minor version of postgres', project: 'shop', link: '#/addons/shop--production--main', button: 'Review' },
+    { id: 'addon-update/shop--production--main', kind: 'addon_update', level: 'info', title: 'main can be updated from 17.2 to 17.4', detail: 'shop / production, a minor version of postgres', project: 'shop', link: '#/addons/shop--production--main/settings', button: 'Review' },
     { id: 'oversized/shop', kind: 'oversized', level: 'info', title: '4 services in shop reserve more than they use', detail: 'Smaller sizes would free 900 MHz and 1024 MB for other apps.', project: 'shop', link: '#/p/shop/settings/cost/rightsizing', button: 'Review' },
   ]
   return { checked: new Date().toISOString(), items }

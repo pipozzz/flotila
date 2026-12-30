@@ -463,16 +463,19 @@
       <HelpLink class="ml-1" key="db.engines" />
     </div>
     <div class="mt-4">
-      <Choice label="Engine" bind:value={kind} disabled={editing} options={Object.entries(dbKind).map(([k, v]) => ({
+      {#if editing}
+        <p class="flex items-center gap-3 text-[14px]"><span aria-hidden="true" class="mono flex size-9 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{dbKind[kind]?.color}">{dbKind[kind]?.short}</span><span class="font-medium">{dbKind[kind]?.label}</span><span class="text-[12.5px] text-faint">The engine cannot change after creation.</span></p>
+      {:else}
+      <Choice label="Engine" bind:value={kind} options={Object.entries(dbKind).map(([k, v]) => ({
         value: k, title: v.label, sub: subs[k] ?? 'Relational database', swatch: v.color, short: v.short,
       }))} />
-      {#if editing}<p class="mt-2 text-[12px] text-faint">The engine cannot change after creation.</p>{/if}
+      {/if}
     </div>
     <div class="mt-5 grid gap-5 sm:grid-cols-2">
       <Field label="Name" id="d-name" error={err('name')} hint={editing ? 'Cannot be changed.' : nameHints[kind] ?? 'Also the database name inside the engine.'}>
         <input id="d-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="main" autocomplete="off" aria-invalid={!!err('name')} />
       </Field>
-      <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
+      <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. {editing && ['postgres', 'mysql', 'mariadb'].includes(kind) ? 'For a new major version use Upgrade in the database’s Settings tab.' : ''}">
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
       <div class="sm:col-span-2">

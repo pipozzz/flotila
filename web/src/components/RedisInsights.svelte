@@ -87,7 +87,7 @@
       <dl class="mt-4 grid grid-cols-2 gap-4 text-[12.5px] sm:grid-cols-4">
         <div><dt class="text-muted">Peak</dt><dd class="tabular-nums">{bytes(mem.peak)}</dd></div>
         <div><dt class="text-muted">Resident (RSS)</dt><dd class="tabular-nums">{bytes(mem.rss)}</dd></div>
-        <div><dt class="text-muted">Fragmentation</dt><dd class="tabular-nums {mem.fragmentation > 1.5 ? 'text-warn' : ''}">{(mem.fragmentation ?? 0).toFixed(2)}</dd></div>
+        <div><dt class="text-muted">Fragmentation</dt><dd class="tabular-nums {mem.fragmentation > 1.5 && (mem.rss ?? 0) > 64 * 1024 * 1024 ? 'text-warn' : ''}">{(mem.fragmentation ?? 0).toFixed(2)}</dd></div>
         <div><dt class="text-muted">Evicted keys</dt><dd class="tabular-nums {st.evicted ? 'text-warn' : ''}">{num(st.evicted)}</dd></div>
       </dl>
     </section>

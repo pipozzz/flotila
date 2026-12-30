@@ -18,6 +18,9 @@
     } catch (e) { error = e }
   }
   load()
+  // The first save adds everything, its ID too: a list of all settings
+  // says nothing.
+  const created = (e) => e.method === 'PUT' && e.changes.some((c) => c.path === 'id' && c.kind === 'added')
 </script>
 
 <section class="card overflow-hidden {cls}" aria-labelledby="h-recent-changes">
@@ -36,7 +39,8 @@
       {#each events as e (e.seq)}
         <li class="px-5 py-3">
           <p class="flex flex-wrap items-center gap-x-2 text-[13px]"><span class="font-medium">{e.user}</span><span class="mono text-[12px] text-muted">{e.method}</span><time class="ml-auto text-[12px] text-faint" datetime={e.time}>{ago(e.time)}</time></p>
-          <AuditChanges changes={e.changes} more={e.changes_more} class="mt-1" />
+          {#if created(e)}<p class="mt-1 text-[12.5px] text-muted">Created</p>
+          {:else}<AuditChanges changes={e.changes} more={e.changes_more} class="mt-1" />{/if}
         </li>
       {/each}
     </ol>

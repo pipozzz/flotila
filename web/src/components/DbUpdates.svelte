@@ -89,7 +89,7 @@
             <span class="text-muted">window</span><code class="chip">{v.updates.window.cron}</code><span class="text-faint">for {v.updates.window.duration}{v.updates.window.time_zone ? ` (${v.updates.window.time_zone})` : ' (UTC)'}</span>
             {#if v.window}<span class="text-ok">open until {when(v.window.until)}</span>{:else if v.next_window}<span class="text-faint">next {when(v.next_window.start)}</span>{/if}
           {/if}
-          {#if can.deploy(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>Change in Settings</a>{/if}
+          {#if can.deploy(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>Change</a>{/if}
         </p>
         {#if v.protected && !can.admin(id)}
           <p class="mt-2 flex items-center gap-2 text-[12.5px] text-warn"><Icon name="shield" class="size-3.5" />A protected environment: the project's admins update it.</p>

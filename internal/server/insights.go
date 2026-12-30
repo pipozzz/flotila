@@ -28,6 +28,7 @@ func insightsQuery(statements bool) string {
 		with = `WITH s AS (SELECT queryid::text AS id, left(query, 2000) AS query, calls, round(total_exec_time::numeric, 2) AS total_ms,
   round(mean_exec_time::numeric, 2) AS mean_ms, rows
   FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND NOT (userid = COALESCE(to_regrole('` + consoleRole + `')::oid, 0) AND query ~* '^\s*(begin|rollback|do|set)\M')
   AND query !~* 'pg_stat_statements|pg_stat_activity|pg_stat_user_|pg_class c JOIN pg_namespace')
 `
 		pick := func(order string) string {
@@ -41,7 +42,7 @@ func insightsQuery(statements bool) string {
  'heaviest', ` + total + `,
  'tables', (SELECT COALESCE(json_agg(x), '[]') FROM (SELECT n.nspname AS schema, c.relname AS name,
    pg_total_relation_size(c.oid) AS total_bytes, pg_relation_size(c.oid) AS table_bytes, pg_indexes_size(c.oid) AS index_bytes,
-   GREATEST(c.reltuples, 0)::bigint AS rows, COALESCE(st.seq_scan, 0) AS seq_scans, COALESCE(st.idx_scan, 0) AS index_scans
+   GREATEST(c.reltuples::bigint, pg_stat_get_live_tuples(c.oid), 0) AS rows, COALESCE(st.seq_scan, 0) AS seq_scans, COALESCE(st.idx_scan, 0) AS index_scans
    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_stat_user_tables st ON st.relid = c.oid
    WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
    ORDER BY 3 DESC LIMIT 50) x),
@@ -51,7 +52,7 @@ func insightsQuery(statements bool) string {
  'connections', (SELECT COALESCE(json_agg(x), '[]') FROM (SELECT pid, usename AS "user", datname AS database,
    application_name AS application, client_addr::text AS client, state, left(query, 2000) AS query,
    backend_start AS started, query_start, state_change, wait_event_type AS wait
-   FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() ORDER BY query_start NULLS LAST) x),
+   FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND application_name <> '` + pgAppName + `' ORDER BY query_start NULLS LAST) x),
  'stats_since', (SELECT stats_reset FROM pg_stat_database WHERE datname = current_database())
 )`
 }
@@ -103,9 +104,18 @@ func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Databa
 	return nil, nil
 }
 
+// pgAppName names flotila's own short sessions, which the list of
+// connections leaves out.
+const pgAppName = "flotila"
+
+// pgUntracked keeps flotila's own queries out of pg_stat_statements, so
+// the insights show the apps' (only a superuser may set it; unknown to a
+// server that did not load the library, it is ignored).
+const pgUntracked = "-c pg_stat_statements.track=none"
+
 // psql runs SQL in the database as the platform's superuser.
 func (s *Server) psql(ctx context.Context, d *app.Database, al *api.Allocation, sql ...string) (string, error) {
-	cmd := []string{"psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", app.EngineDB(d.Kind, d.Name), "-qAt", "-v", "ON_ERROR_STOP=1"}
+	cmd := []string{"env", "PGAPPNAME=" + pgAppName, "PGOPTIONS=" + pgUntracked, "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", app.EngineDB(d.Kind, d.Name), "-qAt", "-v", "ON_ERROR_STOP=1"}
 	for _, q := range sql {
 		cmd = append(cmd, "-c", q)
 	}

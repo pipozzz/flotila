@@ -13,8 +13,21 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Changed
+
+- **A shorter database page**: the overview keeps the health, instances,
+  connection, linked apps and notes. Charts and volume sizes are under
+  Insights → Metrics; users, extensions, parameters, version updates and
+  deleting are on a new **Settings** tab. The edit form shows the engine
+  instead of a list of those you cannot pick.
+- **Query insights show your apps' queries only**, not flotila's own; the
+  schema browser leaves out what an extension brought.
+
 ### Fixed
 
+- The largest tables of a new PostgreSQL database said *~0 rows* until its
+  first ANALYZE.
+- An almost empty Redis no longer warns about fragmentation.
 - **An app shows as Updating while a deploy adds instances**, not
   Degraded; Degraded and Down are for instances that crashed or failed
   to start.
