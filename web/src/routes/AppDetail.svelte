@@ -101,6 +101,7 @@
   let detail = $state(null)
   let error = $state(null)
   let allocs = $state([])
+  let defOpen = $state(false) // Settings: the definition as JSON
   let scaling = $state([]) // autoscaled services: [{service, desired, running, events}]
   let nudge = $state(0) // bumped after starting a deploy: the progress panel reads again
   let progressExplains = $state(false) // the progress panel shows why the deploy failed
@@ -662,12 +663,15 @@
           {#if !app.source?.upload}
             <div class="lg:col-span-2"><DeployHooks {id} git={!!app.source} {follows} /></div>
           {/if}
-          <section class="card overflow-hidden lg:col-span-2">
-            <div class="flex items-center justify-between border-b border-line px-5 py-3">
-              <h2 class="text-[14px] font-semibold">Definition (JSON)</h2>
-              <div class="flex items-center gap-1"><Copy text={JSON.stringify(app, null, 2)} /><a href={href.editApp(id)} class="btn-outline h-7 text-[12px]">Edit</a></div>
+          <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-def">
+            <div class="flex items-center justify-between px-5 py-3">
+              <h2 id="h-def" class="text-[14px] font-semibold">
+                <button type="button" class="flex items-center gap-2 hover:text-accent" aria-expanded={defOpen} onclick={() => (defOpen = !defOpen)}>
+                  <Icon name="chevron" class="size-3.5 transition-transform {defOpen ? 'rotate-90' : ''}" />Definition (JSON)</button>
+              </h2>
+              <Copy text={JSON.stringify(app, null, 2)} />
             </div>
-            <pre class="mono max-h-[50vh] overflow-auto p-5 text-[12.5px] leading-relaxed">{JSON.stringify(app, null, 2)}</pre>
+            {#if defOpen}<pre class="mono max-h-[50vh] overflow-auto border-t border-line p-5 text-[12.5px] leading-relaxed">{JSON.stringify(app, null, 2)}</pre>{/if}
           </section>
           {#if can.deploy(id)}
             <div class="lg:col-span-2">
@@ -685,7 +689,7 @@
           <div class="space-y-4">
             {#each app?.services ?? [] as s (s.name)}
               {@const live = sum?.services.find((x) => x.name === s.name)}
-              {@const mine = allocs.filter((a) => a.service === s.name)}
+              {@const mine = allocs.filter((a) => a.service === s.name && a.status !== 'complete')}
               <article class="card overflow-hidden">
                 <div class="flex flex-wrap items-center gap-3 px-5 py-4">
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>

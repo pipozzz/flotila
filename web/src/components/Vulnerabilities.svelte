@@ -4,11 +4,13 @@
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import MoreRows from './MoreRows.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { ago } from '../lib/format.js'
+  import { paged } from '../lib/lists.svelte.js'
   import { severities, sevTone, sevLabel } from '../lib/scans.js'
 
   let { id } = $props()
@@ -37,6 +39,8 @@
   const res = $derived(scan?.result)
   const vulns = $derived((res?.vulns ?? []).filter((v) => (!sev || v.severity === sev) &&
     (!q || [v.id, v.package, v.title].some((x) => x?.toLowerCase().includes(q.toLowerCase())))))
+  const page = paged(20)
+  $effect(() => { sev; q; page.reset() })
   const total = $derived(Object.values(res?.counts ?? {}).reduce((a, b) => a + b, 0))
   const fixable = $derived((res?.vulns ?? []).filter((v) => v.fixed).length)
   const blocked = $derived(scan?.block_severity && res?.counts && severities.slice(0, severities.indexOf(scan.block_severity) + 1).some((s) => res.counts[s] > 0))
@@ -105,7 +109,7 @@
             <tr><th class="px-4 py-2 font-medium">Vulnerability</th><th class="px-3 py-2 font-medium">Package</th><th class="px-3 py-2 font-medium">Installed</th><th class="px-3 py-2 font-medium">Fixed in</th></tr>
           </thead>
           <tbody class="divide-y divide-line">
-            {#each vulns as v, i (v.id + v.package + v.target + i)}
+            {#each vulns.slice(0, page.limit) as v, i (v.id + v.package + v.target + i)}
               <tr class="align-top">
                 <td class="px-4 py-2">
                   <span class="mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold {sevTone[v.severity] ?? sevTone.UNKNOWN}">{sevLabel(v.severity)}</span>
@@ -122,6 +126,7 @@
           </tbody>
         </table>
       </div>
+      <MoreRows shown={Math.min(page.limit, vulns.length)} total={vulns.length} what="vulnerabilities" step={20} onmore={page.more} onall={() => page.all(vulns.length)} />
     </section>
   {:else if res && !res.error}
     <p class="card mt-4 p-6 text-center text-[13px] text-muted"><Icon name="check" class="mr-1 inline size-4 text-ok" />No known vulnerabilities in this image.</p>

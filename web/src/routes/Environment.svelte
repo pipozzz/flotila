@@ -237,7 +237,8 @@
         <!-- Apps -->
         <div>
           <p class="label mb-3">Apps · {apps.length}</p>
-          <ul class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <!-- At most two columns, and only while a card keeps 17rem. -->
+          <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(17rem,calc(50%-0.5rem))),1fr))] gap-4">
             {#each apps as a, i (a.id)}
               {@const h = appHealth(a)}
               <li use:register={a.id} onmouseenter={() => (hover = a.id)} onmouseleave={() => (hover = null)}
