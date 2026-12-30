@@ -20,6 +20,8 @@ the full text with links to the docs.
   proxy's timeout no longer stops the refresh (`context canceled`).
 - **Templates › Use… without a project** asks for the first project and
   environment instead of showing an empty list.
+- **The "⋯" menu of an environment** is no longer drawn under the map,
+  and hovering the edge there no longer draws domains behind the cards.
 
 ## [0.82.0] - 2026-12-29
 

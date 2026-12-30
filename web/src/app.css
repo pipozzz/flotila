@@ -156,7 +156,9 @@
 @keyframes drift { from { transform: translateX(0) } to { transform: translateX(-50%) } }
 .animate-flow { animation: flow 1.2s linear infinite; }
 .animate-ping-soft { animation: ping-soft 2s cubic-bezier(0, 0, .2, 1) infinite; }
-.animate-rise { animation: rise .35s cubic-bezier(.2, .8, .2, 1) both; }
+/* backwards, not both: a finished animation that still fills keeps its element
+   a stacking context, and a menu inside is drawn under what follows it. */
+.animate-rise { animation: rise .35s cubic-bezier(.2, .8, .2, 1) backwards; }
 
 /* A setting the form's search jumped to: a short glow around its box. */
 @keyframes setting-hit { from { box-shadow: 0 0 0 4px rgb(var(--glow) / .45) } to { box-shadow: 0 0 0 4px rgb(var(--glow) / 0) } }
