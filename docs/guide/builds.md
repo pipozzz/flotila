@@ -86,7 +86,8 @@ and login → Survive a machine failure**. It needs:
   record of one machine fails with it.
 
 The registry is still one instance. When its machine fails, Nomad starts it
-on another one; builds and pulls wait until then, running apps do not
+on another one, which takes about two minutes; a build that cannot push
+waits up to five and pushes again, pulls wait too, running apps do not
 notice.
 
 flotila makes the switch in the background and the Components page shows how

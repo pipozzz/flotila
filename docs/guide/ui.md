@@ -1000,7 +1000,8 @@ Pages an app has no use for are left out. Each page has its own address
 
 On **Overview** the most common changes need no form: **−/+** for the
 instances of a service, its size (the CPU and memory chip) and its
-**Domains**. Each is one deploy that **Undo** takes back.
+**Domains**. **−/+** only picks the number; *Scale to N* next to it applies
+it. Each change is one deploy that **Undo** takes back.
 
 On the **Settings** tab each card has an **Edit** link that opens the app
 form at its section (`#/apps/<id>/edit?section=source|services|cron|addons|env|backup`),

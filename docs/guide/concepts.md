@@ -676,15 +676,21 @@ placement and task events and picks the most specific cause:
 | Kind | What it means | Hint |
 |------|---------------|------|
 | No room (`placement`) | no node can take an instance: memory, CPU or disk exhausted, a constraint or node pool, the volume's node, missing or busy [GPUs](#gpus-and-ephemeral-disk) (the devices asked for are named) | the resources asked for, the placement to check, the GPU device plugin |
+| Node (`node_down`) | the service's volume lives on a node that is down, drained or gone, so it cannot start on another one | the node to bring back; the service then starts by itself |
 | Settings (`config`) | Nomad refuses the task before it starts | the service's command, entrypoint and container options |
 | Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved (or than its `memory_max_mb`) | raise the memory (with `memory_max_mb`: the limit) |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
+| Stopped (`stopped`) | an instance failed or was lost with its node, with nothing more specific known | the last log lines, or the node |
 | Health check (`health_check`) | it runs but its [check](#health-checks) does not pass; `check` names its type (http, tcp, grpc, command) | for the type: the path and port, listening on 0.0.0.0, the gRPC health service, or the command's exit code |
 | Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service, app or database it waited for (the explanation names what it waits for and the other apps; its log names the one that did not come up) |
 | Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
 | Verification (`verify`) | the deployment was healthy, but its [verification](/guide/verification) requests failed | what the new version answers on the verification path |
 | Alert after deploy (`verify_alert`) | the deployment was healthy, but an alert about the app fired in its [alert window](/guide/verification#roll-back-when-alerts-fire) | the alert, on the Notifications page and the app's Diagnose tab |
+
+The same line appears when instances are lost **after** a good deploy (a
+crash, a node that went down), with the time Nomad tries again
+(`after_deploy`, `next_try`); the app then shows as Down, not Deploying.
 
 `deploy_failed` notifications carry the same line and hint, and
 `flotila deploy -wait` prints them with the last log lines. From the

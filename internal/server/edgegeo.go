@@ -47,6 +47,9 @@ type edgeGeo struct {
 	URL    string `json:"geo_db_url"`
 	SHA256 string `json:"geo_db_sha256"`
 	On     bool   `json:"geo"`
+	// Month: the file is DB-IP's of this month (2026-12), which flotila
+	// keeps current (edgegeo_dbip.go).
+	Month string `json:"geo_db_month,omitempty"`
 }
 
 func jobGeo(job *api.Job) edgeGeo {
@@ -71,10 +74,11 @@ func jobGeo(job *api.Job) edgeGeo {
 	if !g.On {
 		g.URL, g.SHA256 = "", ""
 	}
+	g.Month = dbipMonth(g.URL)
 	return g
 }
 
-var errNoGeoDB = errors.New("geo: the edge has no country database; set one on the Edge page (Settings → Country database) first")
+var errNoGeoDB = errors.New("geo: the edge has no country database; an admin turns one on at the Edge page (Country database), one click")
 
 // edgeKnowsGeo: a save that adds or changes country rules needs the
 // edge's database (an edge job without it would refuse everyone for an
@@ -118,20 +122,32 @@ func checkGeoURL(raw string) error {
 // its last 128 KiB.
 var mmdbMarker = []byte("\xab\xcd\xefMaxMind.com")
 
-// verifyGeoDB downloads the file as the edge will, checks its SHA-256
-// and that it is (or, .gz, unpacks to) a MaxMind DB file.
+// verifyGeoDB downloads the file and checks its SHA-256.
 func verifyGeoDB(ctx context.Context, raw, sum string) error {
+	got, err := fetchGeoDB(ctx, raw)
+	if err == nil && got != sum {
+		err = fmt.Errorf("geo_db_sha256: the file's SHA-256 is %s", got)
+	}
+	return err
+}
+
+// fetchGeoDB downloads the file as the edge will, checks that it is (or,
+// .gz, unpacks to) a MaxMind DB file and returns its SHA-256.
+func fetchGeoDB(ctx context.Context, raw string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	res, err := geoDownload().Do(req)
 	if err != nil {
-		return fmt.Errorf("geo_db_url: %w", err)
+		return "", fmt.Errorf("geo_db_url: %w", err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("geo_db_url: %w (404)", errGeoGone)
+	}
 	if res.StatusCode != 200 {
-		return fmt.Errorf("geo_db_url: answered %s", res.Status)
+		return "", fmt.Errorf("geo_db_url: answered %s", res.Status)
 	}
 	h := sha256.New()
 	body := io.TeeReader(io.LimitReader(res.Body, geoDBMax+1), h)
@@ -143,28 +159,27 @@ func verifyGeoDB(ctx context.Context, raw, sum string) error {
 	if gz {
 		zr, err := gzip.NewReader(body)
 		if err != nil {
-			return errors.New("geo_db_url: not a gzip file")
+			return "", errors.New("geo_db_url: not a gzip file")
 		}
 		r = io.LimitReader(zr, geoDBMax)
 	}
 	tail, n, err := lastBytes(r, 128<<10)
 	if err != nil {
-		return fmt.Errorf("geo_db_url: reading it: %w", err)
+		return "", fmt.Errorf("geo_db_url: reading it: %w", err)
 	}
 	if _, err := io.Copy(io.Discard, body); err != nil { // the rest of a .gz
-		return fmt.Errorf("geo_db_url: reading it: %w", err)
+		return "", fmt.Errorf("geo_db_url: reading it: %w", err)
 	}
 	if n > geoDBMax {
-		return fmt.Errorf("geo_db_url: larger than %d MiB", geoDBMax>>20)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("geo_db_sha256: the file's SHA-256 is %s", got)
+		return "", fmt.Errorf("geo_db_url: larger than %d MiB", geoDBMax>>20)
 	}
 	if !bytes.Contains(tail, mmdbMarker) {
-		return errors.New("geo_db_url: not a MaxMind DB (.mmdb) file")
+		return "", errors.New("geo_db_url: not a MaxMind DB (.mmdb) file")
 	}
-	return nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
+
+var errGeoGone = errors.New("there is no file at the URL")
 
 // lastBytes reads r to the end and keeps its last max bytes.
 func lastBytes(r io.Reader, max int) ([]byte, int64, error) {

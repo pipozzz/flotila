@@ -179,6 +179,7 @@ var cpLoops = map[string]*cpLoop{
 	"job-drift":            {prefixes: []string{"job drift"}, lease: "job-drift"},
 	"control-plane-spread": {prefixes: []string{"control plane spread"}, lease: "cp-spread"},
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
+	"geo-db":               {prefixes: []string{"country database"}, lease: "edge/geo-db"},
 	"network-isolation":    {prefixes: []string{"network isolation"}, lease: "cluster/netiso"},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},
 	"cron-runs":            {prefixes: []string{"cron runs"}, lease: "cron-record"},

@@ -283,7 +283,18 @@ func diagInstances(_ context.Context, e *diagEnv) *diagCheck {
 	if err != nil {
 		return unknownDiag("the app's instances", err)
 	}
-	return judgeInstances(e.a, job, allocs, e.now)
+	c := judgeInstances(e.a, job, allocs, e.now)
+	if c.Status == "fail" {
+		// Lost after a good deploy, so the Last deploy check is fine.
+		if x, err := e.s.explain(e.a, nil); err == nil && x.AfterDeploy {
+			c.Finding += "; " + x.Reason
+			c.Action = cmp.Or(x.Hint, c.Action)
+			if x.Kind == "node_down" {
+				c.Link = "#/cluster"
+			}
+		}
+	}
+	return c
 }
 
 // judgeInstances compares running with desired instances per service and

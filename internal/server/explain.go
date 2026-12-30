@@ -26,7 +26,7 @@ import (
 type explanation struct {
 	Version uint64 `json:"version"`
 	Status  string `json:"status"`         // the deployment's: running, failed, successful…; "" without one
-	Kind    string `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline | verify | verify_alert
+	Kind    string `json:"kind,omitempty"` // node_down | placement | image_pull | stopped | oom | crash | depends_on | health_check | deadline | verify | verify_alert
 	// Check: the failing health check's type (health_check): http, tcp,
 	// grpc or command.
 	Check   string   `json:"check,omitempty"`
@@ -34,6 +34,11 @@ type explanation struct {
 	Reason  string   `json:"reason,omitempty"`
 	Hint    string   `json:"hint,omitempty"`
 	Logs    []string `json:"logs,omitempty"` // the last lines of the failing instance
+	// AfterDeploy: the deployment succeeded; instances were lost later.
+	AfterDeploy bool `json:"after_deploy,omitempty"`
+	// NextTry: when Nomad starts a new instance (it waits longer after
+	// each failure).
+	NextTry *time.Time `json:"next_try,omitempty"`
 	// Task: the sidecar, init or post_stop task that failed ("": the app's).
 	Task  string `json:"task,omitempty"`
 	alloc string
@@ -108,6 +113,9 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 		return nil, err
 	}
 	e := explainFrom(job, v, dep, evals, allocs)
+	if job.Version != nil && *job.Version == v {
+		s.volumeNodeDown(e, a, job, allocs)
+	}
 	if e.Kind == "" {
 		rec := s.verifyState(a.ID, v)
 		if version == nil && rec.Status == "" {
@@ -133,6 +141,9 @@ func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api
 	if dep != nil {
 		e.Status = dep.Status
 		if dep.Status == "successful" {
+			if job.Version != nil && *job.Version == version {
+				explainAfter(e, job, evals, allocs)
+			}
 			return e
 		}
 	}
@@ -167,6 +178,169 @@ func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api
 		}
 	}
 	return e
+}
+
+// explainAfter: the deployment succeeded, but a service has fewer
+// instances than it wants now: what ended the ones nothing replaced yet.
+func explainAfter(e *explanation, job *api.Job, evals []*api.Evaluation, allocs []*api.AllocationListStub) {
+	short := shortGroups(job, allocs)
+	if len(short) == 0 {
+		return
+	}
+	defer func() { e.AfterDeploy = e.Kind != "" }()
+	if blockedPlacement(e, job, evals) {
+		return
+	}
+	var ended []*api.AllocationListStub
+	for _, al := range allocs {
+		if short[al.TaskGroup] && al.NextAllocation == "" && al.DesiredStatus != api.AllocDesiredStatusStop &&
+			al.ClientStatus != api.AllocClientStatusRunning && al.JobVersion == e.Version {
+			ended = append(ended, al)
+		}
+	}
+	sort.Slice(ended, func(i, j int) bool { return ended[i].CreateIndex > ended[j].CreateIndex })
+	for _, check := range []func(*explanation, *api.Job, *api.AllocationListStub) bool{configFailure, imageFailure, oomFailure, checkRestart, crashFailure, stoppedFailure} {
+		for _, al := range ended {
+			if !check(e, job, al) {
+				continue
+			}
+			for _, ev := range evals {
+				if ev.ID == al.FollowupEvalID && ev.ID != "" && ev.WaitUntil.After(time.Now()) {
+					t := ev.WaitUntil.UTC().Truncate(time.Second)
+					e.NextTry = &t
+				}
+			}
+			return
+		}
+	}
+}
+
+// shortGroups: the task groups with fewer running instances than wanted.
+func shortGroups(job *api.Job, allocs []*api.AllocationListStub) map[string]bool {
+	out := map[string]bool{}
+	if job.Stop != nil && *job.Stop {
+		return out
+	}
+	running := map[string]int{}
+	for _, al := range allocs {
+		if al.ClientStatus == api.AllocClientStatusRunning && al.DesiredStatus != api.AllocDesiredStatusStop {
+			running[al.TaskGroup]++
+		}
+	}
+	for _, tg := range job.TaskGroups {
+		if n := ptrStr(tg.Name); running[n] < ptrInt(tg.Count) {
+			out[n] = true
+		}
+	}
+	return out
+}
+
+// checkRestart: the instance ended because its health check kept failing
+// (check_restart), whatever exit code the stop gave.
+func checkRestart(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
+	for task, ts := range al.TaskStates {
+		for i := len(ts.Events) - 1; i >= 0; i-- {
+			ev := ts.Events[i]
+			if ev.Type == api.TaskStarted {
+				break
+			}
+			if ev.Type != api.TaskRestartSignal || !strings.Contains(ev.DisplayMessage+ev.RestartReason, "unhealthy") {
+				continue
+			}
+			typ, check := groupCheck(job, al.TaskGroup)
+			e.Kind, e.Service, e.alloc, e.task, e.Check = "health_check", al.TaskGroup, al.ID, task, typ
+			e.Reason = fmt.Sprintf("service %s was stopped because its health check (%s) kept failing", al.TaskGroup, check)
+			e.Hint = "it worked after the deploy: the log lines say what the app did when it stopped answering"
+			return true
+		}
+	}
+	return false
+}
+
+// stoppedFailure: an instance that failed or was lost with its node, with
+// nothing more specific known.
+func stoppedFailure(e *explanation, _ *api.Job, al *api.AllocationListStub) bool {
+	switch al.ClientStatus {
+	case api.AllocClientStatusLost, api.AllocClientStatusUnknown:
+		e.Kind, e.Service = "stopped", al.TaskGroup
+		e.Reason = fmt.Sprintf("the instance of service %s was lost with its node %s", al.TaskGroup, al.NodeName)
+		e.Hint = "check the node on the Cluster page"
+		return true
+	case api.AllocClientStatusFailed:
+		task, last := "", (*api.TaskEvent)(nil)
+		for t, ts := range al.TaskStates {
+			if n := len(ts.Events); n > 0 && (last == nil || ts.Failed && ts.Events[n-1].Time >= last.Time) {
+				task, last = t, ts.Events[n-1]
+			}
+		}
+		e.Kind, e.Service, e.alloc, e.task = "stopped", al.TaskGroup, al.ID, task
+		e.Reason = fmt.Sprintf("the instance of service %s on node %s failed", al.TaskGroup, al.NodeName)
+		why := al.ClientDescription
+		if last != nil && last.DisplayMessage != "" {
+			why = last.DisplayMessage
+		}
+		if why != "" {
+			e.Reason += ": " + firstLine(why)
+		}
+		e.Hint = "its last log lines usually say why"
+		return true
+	}
+	return false
+}
+
+// volumeNodeDown: a service without a running instance whose volume lives
+// on a node that is down or takes no work. Nomad only says that the other
+// nodes lack the volume.
+func (s *Server) volumeNodeDown(e *explanation, a *app.App, job *api.Job, allocs []*api.AllocationListStub) {
+	short := shortGroups(job, allocs)
+	for _, sv := range a.Services {
+		if !short[sv.Name] || slices.ContainsFunc(allocs, func(al *api.AllocationListStub) bool {
+			return al.TaskGroup == sv.Name && al.DesiredStatus == api.AllocDesiredStatusRun &&
+				(al.ClientStatus == api.AllocClientStatusRunning || al.ClientStatus == api.AllocClientStatusPending)
+		}) {
+			continue
+		}
+		for _, v := range sv.Volumes {
+			hv, err := s.findVolume(a.VolumeSource(sv.Name, v))
+			if err != nil || hv == nil {
+				continue
+			}
+			n, _, err := s.nomad.Nodes().Info(hv.NodeID, &api.QueryOptions{AllowStale: true})
+			if err != nil && !isNotFound(err) {
+				continue
+			}
+			if nodeHolds(e, sv.Name, v.Name, hv.NodeID, n) {
+				e.AfterDeploy = e.Status == "successful"
+				return
+			}
+		}
+	}
+}
+
+// nodeHolds explains a service held by node n (nil: Nomad no longer knows
+// the node id), where its volume lives; false when n can run it.
+func nodeHolds(e *explanation, service, volume, id string, n *api.Node) bool {
+	name, state, hint := id[:min(8, len(id))], "", ""
+	if n != nil {
+		name = n.Name
+	}
+	switch {
+	case n == nil:
+		state = "is no longer in the cluster"
+		hint = "join the same machine again with its data, or, if it is gone for good, its data is too: only a backup has it"
+	case n.Status != api.NodeStatusReady:
+		state = "is " + n.Status
+		hint = fmt.Sprintf("start %s again and the service comes back by itself, with its data. If the node is gone for good, so is the data on it: only a backup has it", name)
+	case n.Drain || n.SchedulingEligibility == api.NodeSchedulingIneligible:
+		state = "takes no work (drained or ineligible)"
+		hint = fmt.Sprintf("make %s eligible again on the Cluster page and the service starts there", name)
+	default:
+		return false
+	}
+	e.Kind, e.Service, e.Check, e.Task, e.NextTry, e.alloc, e.task = "node_down", service, "", "", nil, "", ""
+	e.Reason = fmt.Sprintf("node %s %s, and volume %s of service %s lives on it: the service cannot start on another node", name, state, volume, service)
+	e.Hint = hint
+	return true
 }
 
 // blockedPlacement: an evaluation that could not place some instances

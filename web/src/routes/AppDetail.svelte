@@ -313,14 +313,19 @@
   ] : [])
   const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
   // The maintenance page of a service (edge only: instances keep running).
+  // Visitors see it at once, so turning it on asks first.
+  let maintOpen = $state(false)
+  let maintOf = $state(null)
   async function setMaint(s, on) {
     busy = true
     try {
       await api.patchApp(id, { services: { [s.name]: { maintenance: { enabled: on } } } })
       toast(on ? `Maintenance on for ${s.name}: the edge shows the maintenance page` : `Maintenance off for ${s.name}`)
+      maintOpen = false
       reload()
-    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+    } catch (e) { toast(e.message, e.held ? 'ok' : 'bad', e.held ? 6000 : undefined); if (e.held) maintOpen = false } finally { busy = false }
   }
+  const shortRef = (r) => (/^[0-9a-f]{40}$/.test(r ?? '') ? r.slice(0, 7) : r)
   const bstat = {
     succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'],
     running: ['text-info', 'rotate', 'Running'], queued: ['text-faint', 'pause', 'Queued'],
@@ -374,7 +379,7 @@
   <!-- The summary first, above the banners, so the first screen says where
        the app lives, whether it runs, its last deploy and its databases. -->
   {#if onOverview}
-    {#key id}<DeployProgress {id} {app} {nudge} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
+    {#key id}<DeployProgress {id} {app} {nudge} unwell={!!sum && appHealth(sum) === 'down'} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
     <Announce text={builds[0] ? `Build #${builds[0].id} ${(bstat[builds[0].status]?.[2] ?? builds[0].status).toLowerCase()}.` : ''} />
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
@@ -518,19 +523,20 @@
           {#each builds as b (b.id)}
             {@const s = bstat[b.status] ?? ['text-faint', 'pause', b.status]}
             <li>
-              <div class="flex items-center gap-3 px-4 py-3 {openBuild === b.id ? 'bg-surface-2' : ''}">
-                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => (openBuild = openBuild === b.id ? null : b.id)} aria-expanded={openBuild === b.id}>
-                  <span class="flex size-8 items-center justify-center rounded-full border border-line bg-surface {s[0]}"><Icon name={s[1]} class="size-3.5 {b.status === 'running' ? 'animate-spin' : ''}" /></span>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 {openBuild === b.id ? 'bg-surface-2' : ''}">
+                <button type="button" class="flex min-w-0 flex-[1_1_15rem] items-center gap-3 text-left" onclick={() => (openBuild = openBuild === b.id ? null : b.id)} aria-expanded={openBuild === b.id}>
+                  <span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface {s[0]}"><Icon name={s[1]} class="size-3.5 {b.status === 'running' ? 'animate-spin' : ''}" /></span>
                   <span class="min-w-0 flex-1">
-                    <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>{/if}
+                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium"><span class="whitespace-nowrap">#{b.id}</span> {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip min-w-0 max-w-full" title={b.ref}><Icon name="branch" class="size-3 shrink-0" /><span class="truncate">{shortRef(b.ref)}</span></span>{/if}
                       {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>
                         <a class="text-[11px] font-normal text-muted hover:text-accent" href={api.sbomURL(id, b.id)} download title="The image's packages as CycloneDX (from image scanning)">SBOM</a>{/if}</span>
-                    <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
+                    <span class="block truncate text-[11.5px] text-faint" title={b.image}>{b.status === 'queued' && b.reason ? b.reason : s[2]}{#if b.started}{' '}· {ago(b.started)}{/if}{#if b.by}{' '}by {b.by}{/if}</span>
                     {#if b.cache === 'fresh'}<span class="block text-[11.5px] text-faint">Rebuilt without the cache</span>{/if}
                     {#if b.error}<span class="block text-[11.5px] text-bad" title={b.error}>Not deployed: {b.error}</span>{/if}
                     {#if b.status === 'skipped'}<span class="block text-[11.5px] text-faint" title={b.reason}>Skipped: no change under the watch paths</span>{/if}
                   </span>
                 </button>
+                <div class="ml-auto flex items-center gap-2 empty:hidden">
                 {#if b.secrets && (b.secrets.findings > 0 || b.secrets.status === 'blocked')}
                   <button type="button" class="chip h-7 text-bad" onclick={() => (openBuild = b.id)}
                     title="The secret scan found credentials in the repository" aria-label="Secrets found in build #{b.id}"><Icon name="key" class="size-3" />{b.secrets.findings} {b.secrets.findings === 1 ? 'secret' : 'secrets'}</button>
@@ -542,6 +548,7 @@
                 {#if b.status === 'succeeded' && !b.deployed && can.deploy(id)}
                   <button type="button" class="btn-outline h-7 px-2 text-[12px]" onclick={() => { deployB = b; deployOpen = true }}><Icon name="rotate" class="size-3" />Deploy</button>
                 {/if}
+                </div>
               </div>
             </li>
           {:else}
@@ -715,7 +722,7 @@
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={app.sleeping?.[s.name] ? 'Start its instances now' : 'Scale it to 0 now; the next request wakes it'} onclick={() => setSleep(s, !app.sleeping?.[s.name])}>{app.sleeping?.[s.name] ? 'Wake' : 'Sleep now'}</button>
                     {/if}
                     {#if s.domains?.length && !s.tcp_port && !s.udp_port && can.deploy(id)}
-                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
+                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => { if (s.maintenance?.enabled) setMaint(s, false); else { maintOf = $state.snapshot(s); maintOpen = true } }}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance…'}</button>
                     {/if}
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
                     {#if s.autoscale}
@@ -843,6 +850,14 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
     <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={maintOpen} title="Turn on maintenance for {maintOf?.name}?">
+  Visitors of <b class="text-ink">{(maintOf?.domains ?? []).join(', ')}</b> get the maintenance page at once{#if maintOf?.maintenance?.allow_ips?.length}, except from {maintOf.maintenance.allow_ips.join(', ')}{/if}. The instances keep running, and <b class="text-ink">End maintenance</b> brings the app back.
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (maintOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={() => setMaint(maintOf, true)}>{busy ? 'Turning on…' : 'Turn on maintenance'}</button>
   {/snippet}
 </Modal>
 
