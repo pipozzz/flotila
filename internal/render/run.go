@@ -67,6 +67,7 @@ func RunJob(a *app.App, r Run) *api.Job {
 	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, RunGroup)))
 		consulReader(task)
+		stableLinks(task, a.Links())
 	}
 	addAddrs(task, a.AppAddrs(), LinkPath(id, RunGroup))
 	pullAuth(task, id, RunGroup)

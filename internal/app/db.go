@@ -236,8 +236,10 @@ type Database struct {
 	// Primary is the member that runs as the primary (0: the first, set by
 	// a promote, never by a PUT).
 	Primary int `json:"primary,omitempty"`
-	// MemberPort (mongodb with replicas): the first of the members' fixed
-	// ports (set by the platform, never by a PUT).
+	// MemberPort: the first of the database's fixed ports (set by the
+	// platform, never by a PUT). MongoDB with replicas: a port per member.
+	// The other kinds with replicas: every member's port, each on its own
+	// node, and the pooler's next to it (stableaddr.go).
 	MemberPort int `json:"member_port,omitempty"`
 	// Pooler (postgres): PgBouncer in front of the primary (service
 	// <id>--pool), for links with "pooled".
@@ -650,6 +652,10 @@ type DBLink struct {
 	// these rights: owner, readwrite or readonly (linkuser.go). Empty:
 	// the database's shared user.
 	Role string `json:"role,omitempty"`
+	// Port: the fixed port of a database with a stable address, which the
+	// link then uses (StableHost); 0: the address Consul gives. Filled in
+	// before a job is rendered, never stored.
+	Port int `json:"-"`
 }
 
 // Companions are the env variables a link sets next to Env for kinds whose

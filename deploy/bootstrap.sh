@@ -1670,6 +1670,54 @@ net.ipv4.tcp_retries2 = 5" >"$tmp"
 install_file "$tmp" /etc/sysctl.d/90-flotila.conf 0644 || true
 sysctl -q -p /etc/sysctl.d/90-flotila.conf || warn "sysctl net.ipv4.tcp_retries2 could not be set"
 
+# --- DNS for containers ---------------------------------------------------------
+# A database with replicas has one address whichever server is the primary:
+# a Consul DNS name. Containers cannot ask Consul (it listens on loopback),
+# so systemd-resolved also listens on the Docker bridge, sends .consul to
+# the node's Consul agent and everything else where the host's own queries
+# go. Node meta flotila_dns tells flotila that containers here can use it.
+# Left alone (such databases then keep the address that changes): a node
+# without systemd-resolved, or whose DNS servers are set globally in it:
+# those would be asked for .consul names too.
+CONTAINER_DNS=''
+RESOLVED_CONF=/etc/systemd/resolved.conf.d/flotila.conf
+container_dns() {
+	systemctl is-active -q systemd-resolved || { echo "systemd-resolved is not running"; return 1; }
+	br=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null) || br=''
+	case $br in *.*.*.*) ;; *) echo "the Docker bridge has no address"; return 1 ;; esac
+	others=$(resolvectl dns 2>/dev/null | sed -n 's/^Global: *//p' | tr ' ' '\n' | grep -v -e '^127\.0\.0\.1:8600' -e '^$') || true
+	[ -z "$others" ] || { echo "systemd-resolved has global DNS servers ($(printf %s "$others" | tr '\n' ' '))"; return 1; }
+	before=''
+	getent hosts flotila.dev >/dev/null 2>&1 && before=1
+	tmp=$(mktemp)
+	cat >"$tmp" <<EOF
+# Written by flotila bootstrap.sh; re-run it to change.
+[Resolve]
+DNS=127.0.0.1:8600
+Domains=~consul
+DNSStubListenerExtra=$br
+EOF
+	mkdir -p "${RESOLVED_CONF%/*}"
+	install_file "$tmp" "$RESOLVED_CONF" 0644 || return 0
+	systemctl restart systemd-resolved
+	i=0
+	while [ $i -lt 10 ]; do
+		if ss -lnuH "src $br" | grep -q ":53 " && { [ -z "$before" ] || getent hosts flotila.dev >/dev/null 2>&1; }; then return 0; fi
+		i=$((i + 1))
+		sleep 1
+	done
+	rm -f "$RESOLVED_CONF" # as it was
+	systemctl restart systemd-resolved
+	echo "systemd-resolved did not answer with it"
+	return 1
+}
+if why=$(container_dns); then
+	CONTAINER_DNS=1
+else
+	log "containers cannot resolve Consul names here: $why. Databases with replicas change their address with the primary."
+	[ ! -f "$RESOLVED_CONF" ] || { rm -f "$RESOLVED_CONF"; systemctl try-restart systemd-resolved || true; }
+fi
+
 # --- Nomad -------------------------------------------------------------------
 tmp=$(mktemp)
 {
@@ -1771,6 +1819,7 @@ EOF
 	# the host volume flotila-docker below (the log collector and CrowdSec
 	# pick it over a bind mount of the socket where it is set)
 	echo '    flotila_docker_volume = "true"'
+	[ -z "$CONTAINER_DNS" ] || echo '    flotila_dns = "true"'
 	if [ "$EDGE" = true ]; then
 		echo '    flotila_edge = "true"'
 		[ -z "$PUBLIC_IP" ] || echo "    flotila_public_ip = \"$PUBLIC_IP\""

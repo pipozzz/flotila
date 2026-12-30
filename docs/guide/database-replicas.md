@@ -55,8 +55,9 @@ PUT /api/addons/shop--production--main
   primary (`max_slot_wal_keep_size` 2 GB: a replica that falls further
   behind loses its slot and stops streaming; **Resync** copies it again).
   Replication is asynchronous: a commit does not wait for the replicas.
-- **Links follow the primary.** A link's URL is the address of the member
-  that is the primary now (Consul service `<id>`), as before. A link with
+- **Links follow the primary.** A link's URL has [one
+  address](#stable-address) that always leads to the member that is the
+  primary now. A link with
   `"replica": true` reads from a streaming replica instead (service
   `<id>--ro`), for reports and heavy reads; it is read-only. Link the same
   database twice for both:
@@ -70,6 +71,48 @@ PUT /api/addons/shop--production--main
   primary while none streams. The WAL stream stays on the primary.
 - **Status.** The database page lists the members with their role, node
   and lag (`GET /api/addons/{id}/members`).
+
+### Stable address
+
+Apps keep one address, whichever member is the primary (Postgres, MySQL and
+MariaDB):
+
+```
+postgres://app:…@shop--production--main.service.consul:11010/main
+```
+
+When the primary changes, by hand or after a machine failed, the name leads
+to the new one: **apps are not restarted**, they reconnect. There is
+nothing to set up.
+
+- **What an app must do**: open a new connection when one breaks. Connection
+  pools and most database drivers do. Queries fail while there is no
+  primary, except through the [connection pooler](#connection-pooler), which
+  holds them until the new primary answers (up to 2 minutes).
+- **A machine that dies without a word** is noticed after about 30 seconds
+  instead of the 15 minutes Linux waits: flotila sets shorter TCP timeouts
+  in the containers of these apps. A client that only waits for an answer
+  needs TCP keepalives on (most drivers have them).
+- **Readers** (`"replica": true`) are led to a replica, and to the primary
+  while no replica follows it.
+- **Java** caches a host name for 30 seconds by default
+  (`networkaddress.cache.ttl`), so it follows that much later.
+- **Which databases have it**: each member needs a node of its own and every
+  node must resolve the names (below). A database from before this version
+  gets its address with the next change that restarts it anyway (memory,
+  parameters, …); its apps are then redeployed once. In every other case
+  the address is that of the primary's node, and apps restart when it
+  changes. The health check *Database addresses* says how many have it.
+- **How it works**: the name is a Consul service (`<id>`, `<id>--ro`,
+  `<id>--pool`) asked over DNS. All members listen on the same port, from
+  11000-11999, which the firewall keeps closed to the internet.
+  `bootstrap.sh` lets systemd-resolved listen on the Docker bridge and send
+  `.consul` names to the node's Consul; other names go where they went
+  before. A node without systemd-resolved, or with DNS servers set globally
+  in it, is left alone; apps that use a stable address do not run there.
+  Containers that can ask Consul can also look up the addresses of other
+  services they know the name of; passwords and [network
+  isolation](/guide/network-isolation) protect those as before.
 
 ### Promote
 
@@ -126,7 +169,7 @@ PUT /api/addons/shop--production--main
   `disconnect { stop_on_client_after = "40s" }`: a Nomad client that has
   lost the servers for 40 s stops the old primary itself, so it takes no
   more writes before the failover. Its Consul check also stops passing,
-  so links move off it.
+  so the address no longer leads to it.
 - **Lost writes.** Commits the replica had not received when the primary
   went away (its lag) are lost, as with a manual promote of a dead
   primary.
@@ -139,9 +182,10 @@ PUT /api/addons/shop--production--main
 
 One case fencing does not cover: if only the Nomad agent of the primary's
 node dies while Docker keeps Postgres running, nothing stops Postgres.
-Its Consul check stops passing and apps' links move to the new primary,
-but a client that keeps an open connection to the old one can still write
-there; those writes are lost when the old primary rejoins.
+New connections go to the new primary, and flotila restarts the apps that
+use the database (and its pooler), because the old one still answers. Any
+other client that keeps an open connection to it can still write there;
+those writes are lost when the old primary rejoins.
 
 To remove replicas, set a lower `replicas`; the member that is the primary
 must stay (promote member 0 first). Their volumes are kept until the
@@ -152,7 +196,7 @@ database is deleted with `purge_data`.
 `replicas` works for `mysql` (8.0.26 or newer) and `mariadb` (10.5 or
 newer) too, on the same model as Postgres: members `0`-`2` as task groups
 on their own volumes, the primary named in the database's variable, links
-that follow the primary, `"replica": true` links to the read-only service
+that [keep one address](#stable-address), `"replica": true` links to the read-only service
 `<id>--ro`, backups from a replica, the members on the database page, and
 **Promote** and **Resync** there and in the API.
 
@@ -284,8 +328,11 @@ PUT /api/addons/shop--production--main
 - **Placement.** The pooler is the task group `pool` of the database's job,
   with no volume, so it runs on any node. It takes 100 MHz and 64 MB,
   counted against the project's quota.
-- **Replicas.** The pooler follows the primary: after a promote it reloads
-  its configuration and opens new server connections to the new primary.
+- **Replicas.** The pooler follows the primary: after a promote it opens new
+  server connections to the new primary. With a [stable
+  address](#stable-address) it holds queries that arrive while there is no
+  primary, for up to 2 minutes, instead of failing them; a query that was
+  running when the primary went away still fails.
 - **Removing the pooler** is refused (409) while apps link through it.
 
 The app user can read the pooler's statistics: connect to the database

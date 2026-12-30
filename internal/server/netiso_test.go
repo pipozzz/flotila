@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +72,17 @@ func fakeNetisoNomad(t *testing.T) (*api.Client, func()) {
 			case "PUT":
 				var v api.Variable
 				json.NewDecoder(r.Body).Decode(&v)
+				// Check-and-set like Nomad: a PUT of the settings also starts
+				// a run in the background, which writes the same rules.
+				cur := vars[path]
+				if cur == nil {
+					cur = &api.Variable{Path: path}
+				}
+				if cas := r.URL.Query().Get("cas"); cas != "" && cas != strconv.FormatUint(cur.ModifyIndex, 10) {
+					w.WriteHeader(http.StatusConflict)
+					json.NewEncoder(w).Encode(cur)
+					return
+				}
 				idx++
 				v.Path, v.ModifyIndex, v.CreateIndex = path, idx, idx
 				vars[path] = &v

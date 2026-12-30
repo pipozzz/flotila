@@ -2867,7 +2867,8 @@ GET    /api/addons/{id}/members   a database with replicas: {"primary":<member>,
                                  [{member,group,role (primary | replica | "" while not
                                  running),primary (the one that should be),node,alloc,
                                  status,streaming (mysql, mariadb: replicating),lag_bytes
-                                 (postgres),lag_seconds,error}]}
+                                 (postgres),lag_seconds,error}],"address":"<host:port>"
+                                 (the stable address, when it has one)}
 GET    /api/addons/{id}/health    postgres, mysql, mariadb: the health loop's latest
                                  measurement {"addon","kind","checked","measured" (missing:
                                  not measured yet),"error" (the last try's),"connections",

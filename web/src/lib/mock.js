@@ -1431,7 +1431,7 @@ function dbMembers(id) {
   const n = replicasOf(d)
   if (!n) fail(422, 'the database has no replicas')
   const primary = primaries[id] ?? 0
-  return { primary, members: Array.from({ length: n + 1 }, (_, i) => ({
+  return { primary, ...(d.kind === 'mongodb' ? {} : { address: `${id}.service.consul:11010` }), members: Array.from({ length: n + 1 }, (_, i) => ({
     member: i, group: i ? `db-${i}` : 'db', primary: i === primary, role: i === primary ? 'primary' : 'replica',
     node: `node-${((i + 1) % 3) + 1}`, alloc: (0x5e1a0b2c + i * 0x1111).toString(16), status: 'running',
     ...(i === primary ? {} : { streaming: true, ...(d.kind === 'postgres' ? { lag_bytes: i * 4096 } : {}), lag_seconds: d.kind === 'postgres' ? 0.4 + i : i - 1 }),

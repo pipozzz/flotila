@@ -60,12 +60,13 @@ func addFiles(a *app.App, sv *app.Service, task *api.Task) {
 				if ref.Part != "" {
 					expr = parts[ref.Part]
 				}
-				svc := linkService(ref.Link)
+				inst := linkInstances(ref.Link)
 				if ps := app.PartService(ref.Link.DB, ref.Part); ps != "" {
-					svc = ps
+					inst = addrInstances(ps)
 				}
+				stableLinks(task, []app.DBLink{ref.Link})
 				fmt.Fprintf(&b, `%s{{ range $i, $e := $a }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
-					addrInstances(svc), expr, i+1)
+					inst, expr, i+1)
 			}
 		}
 		b.WriteString(`{{ end }}{{ end }}{{ end }}`)
