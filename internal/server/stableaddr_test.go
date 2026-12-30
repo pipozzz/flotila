@@ -131,10 +131,30 @@ func TestSetStableAddress(t *testing.T) {
 	if p, _ := set(s, d, old); p == 0 {
 		t.Fatal("a restarting change gave it no port")
 	}
-	// Without replicas it goes again.
+	// Without replicas it stays.
+	was := d.MemberPort
 	d.Replicas = 0
-	if p, _ := set(s, d, old); p != 0 {
-		t.Fatalf("no replicas: port %d", p)
+	if p, changed := set(s, d, old); p != was || changed {
+		t.Fatalf("no replicas: port %d, was %d", p, was)
+	}
+	// One server gets it too, a kind without one address does not.
+	n.volumes["shop--production--cache-data"], n.volumes["shop--production--bus-data"] = "a", "a"
+	cache, bus := db("shop--production--cache"), db("shop--production--bus")
+	cache.Kind, cache.Replicas, bus.Kind, bus.Replicas = "redis", 0, "nats", 0
+	if p, changed := set(s, cache, nil); p == 0 || !changed {
+		t.Fatalf("redis: port %d changed %v", p, changed)
+	}
+	if p, _ := set(s, bus, nil); p != 0 {
+		t.Fatalf("nats: port %d", p)
+	}
+	// Two that took the same port at the same moment: one moves on.
+	twin := db("shop--production--cache2")
+	twin.Kind, twin.Replicas, twin.MemberPort = "redis", 0, cache.MemberPort
+	if err := s.store.PutDB(twin); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.takeMemberPort(twin); err != nil || twin.MemberPort == 0 || twin.MemberPort == cache.MemberPort {
+		t.Fatalf("the same port twice: %d %v", twin.MemberPort, err)
 	}
 	// Not while a node's containers cannot resolve it.
 	n.dns["c"] = false
@@ -151,6 +171,7 @@ func TestSetLinkPorts(t *testing.T) {
 	for _, d := range []*app.Database{
 		{ID: "shop--production--main", Kind: "postgres", Replicas: 1, MemberPort: 11010},
 		{ID: "shop--production--one", Kind: "postgres"},
+		{ID: "shop--production--cache", Kind: "redis", MemberPort: 11016},
 		{ID: "shop--production--docs", Kind: "mongodb", Replicas: 2, MemberPort: 11013},
 	} {
 		if err := s.store.PutDB(d); err != nil {
@@ -158,14 +179,14 @@ func TestSetLinkPorts(t *testing.T) {
 		}
 	}
 	link := func(name, kind string) app.DBLink { return app.DBLink{DB: "shop--production--" + name, Kind: kind} }
-	a := &app.App{Databases: []app.DBLink{link("main", "postgres"), link("one", "postgres"), link("docs", "mongodb"), link("gone", "mysql")},
+	a := &app.App{Databases: []app.DBLink{link("main", "postgres"), link("one", "postgres"), link("docs", "mongodb"), link("gone", "mysql"), link("cache", "redis")},
 		Resolved: &app.ResolvedEnv{Links: []app.DBLink{link("main", "postgres")},
 			Services: map[string]*app.ServiceResolvedEnv{"web": {Links: []app.DBLink{link("main", "postgres")}}}},
 		FilesResolved: &app.ResolvedFiles{Services: map[string][]app.ResolvedFile{"web": {{DBs: []app.FileDBRef{{Link: link("main", "postgres")}, {Addr: &app.AddrRef{}}}}}}}}
 	if err := s.setLinkPorts(a); err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []int{11010, 0, 0, 0} {
+	for i, want := range []int{11010, 0, 0, 0, 11016} {
 		if a.Databases[i].Port != want {
 			t.Errorf("%s: %d", a.Databases[i].DB, a.Databases[i].Port)
 		}

@@ -38,6 +38,8 @@ func DBJob(d *app.Database) *api.Job {
 		job.TaskGroups = []*api.TaskGroup{dbGroup(d, "db", d.VolumeName())}
 		if d.MongoSet() {
 			mongoMember(d, job.TaskGroups[0], 0)
+		} else if d.Stable() {
+			fixedPort(job.TaskGroups[0], "db", d.MemberPort, app.Kinds[d.Kind].Port)
 		}
 	}
 	if d.Kind == "postgres" && d.Pooler != nil {

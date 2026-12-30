@@ -399,19 +399,54 @@ func (s *Server) assignMemberPort(d *app.Database) error {
 	return err
 }
 
+// replicatedPorts are the blocks of fixed ports kept for databases with
+// replicas (MongoDB's cannot run without).
+const replicatedPorts = 60
+
 // freeMemberPort is the first of a block of fixed ports no database has.
 func (s *Server) freeMemberPort() (int, error) {
-	names, err := s.store.ListDBs()
+	used, err := s.memberPorts("", false)
 	if err != nil {
 		return 0, err
 	}
+	if free := freeMemberPorts(used); len(free) > 0 {
+		return free[0], nil
+	}
+	return 0, fmt.Errorf("no free ports for the members (%d-%d)", app.MemberPortMin, app.MemberPortMax)
+}
+
+// freeMemberPorts are the first ports of the blocks not in used.
+func freeMemberPorts(used map[int]bool) []int {
+	var out []int
+	for p := app.MemberPortMin; p+app.MaxReplicas <= app.MemberPortMax; p += app.MaxReplicas + 1 {
+		if !used[p] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// memberPorts are the fixed ports of the databases other than except,
+// fresh: read from the leader.
+func (s *Server) memberPorts(except string, fresh bool) (map[int]bool, error) {
+	list, get := s.store.ListDBs, s.store.GetDB
+	if fresh {
+		list, get = s.store.ListDBsFresh, s.store.GetDBFresh
+	}
+	names, err := list()
+	if err != nil {
+		return nil, err
+	}
 	used := map[int]bool{}
 	for _, n := range names {
-		o, err := s.store.GetDB(n)
+		if n == except {
+			continue
+		}
+		o, err := get(n)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		} else if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if o.MemberPort > 0 {
 			used[o.MemberPort] = true
@@ -419,19 +454,14 @@ func (s *Server) freeMemberPort() (int, error) {
 	}
 	trash, err := s.store.ListTrash("") // comes back with its ports
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	for _, e := range trash {
 		if o, err := e.DB(); err == nil && o != nil {
 			used[o.MemberPort] = true
 		}
 	}
-	for p := app.MemberPortMin; p+app.MaxReplicas <= app.MemberPortMax; p += app.MaxReplicas + 1 {
-		if !used[p] {
-			return p, nil
-		}
-	}
-	return 0, fmt.Errorf("no free ports for the members (%d-%d)", app.MemberPortMin, app.MemberPortMax)
+	return used, nil
 }
 
 // mongoNotReady is why the next member must not be stopped yet, "" when it

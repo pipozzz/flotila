@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Changed
+
+- **Databases without replicas keep one address too** (PostgreSQL, MySQL,
+  MariaDB, and now Redis and Valkey): a change of memory or parameters, a
+  version update or a move to another server no longer restarts the apps,
+  they reconnect. An existing database gets its address with the next saved
+  change that restarts it anyway; its apps are then redeployed once.
+
 ### Fixed
 
 - **Edge DNS** in the UI takes wildcard names like `*.apps.example.com`, as
