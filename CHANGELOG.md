@@ -13,6 +13,11 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Edge DNS** in the UI takes wildcard names like `*.apps.example.com`, as
+  the API does, and offers the apps domain's one.
+
 ## [0.86.0] - 2026-12-30
 
 Search for templates.

@@ -12,6 +12,7 @@
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { sys } from '../lib/system.svelte.js'
 
   let d = $state(undefined) // undefined: loading, null: not set up
   let loadError = $state('')
@@ -42,7 +43,7 @@
   let ed = $state(null)
   let tried = $state(false)
   let saving = $state(false)
-  const hostRe = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+  const hostRe = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
   const errs = $derived(!ed ? {} : {
     ...(!ed.names.length ? { names: 'At least one name, e.g. edge.example.com.' } : {}),
     ...(!keepsToken && !ed.token ? { token: 'Required.' } : {}),
@@ -52,7 +53,7 @@
 
   function openEdit() {
     ed = d ? { provider: d.provider || 'cloudflare', key_id: d.key_id ?? '', names: [...d.names], ttl: d.ttl, enabled: d.enabled, token: '' }
-      : { provider: 'cloudflare', key_id: '', names: [], ttl: 60, enabled: true, token: '' }
+      : { provider: 'cloudflare', key_id: '', names: sys.info?.apps_domain ? [`*.${sys.info.apps_domain}`] : [], ttl: 60, enabled: true, token: '' }
     tried = false; open = true
   }
   async function save(e) {
@@ -162,7 +163,7 @@
             {#each Object.entries(providers) as [k, v] (k)}<option value={k}>{v.title}</option>{/each}
           </select>
         </Field>
-        <Field label="Names" id="edns-names" error={tried ? errs.names : ''} hint="Host names flotila owns the A records of, e.g. edge.example.com (CNAME app domains to it) or an apex like example.com. Their zones must be in {providers[ed.provider].title}.">
+        <Field label="Names" id="edns-names" error={tried ? errs.names : ''} hint="Host names flotila owns the A records of, e.g. edge.example.com (CNAME app domains to it), an apex like example.com, or *.example.com for every name without a record of its own. Their zones must be in {providers[ed.provider].title}.">
           <TagInput id="edns-names" bind:values={ed.names} placeholder="edge.example.com" mono max={10} validate={(v) => (hostRe.test(v) ? '' : 'Not a host name.')} />
         </Field>
         {#if ed.provider === 'route53'}
