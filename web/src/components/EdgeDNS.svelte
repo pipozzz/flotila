@@ -105,7 +105,7 @@
   {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if d === null}
-    <p class="card mt-4 px-5 py-8 text-center text-[13px] text-faint">Not set up. Without it, point your domains at the edge nodes yourself (a floating IP or a load balancer).</p>
+    <p class="card mt-4 px-5 py-8 text-center text-[13px] text-faint">Not set up. A machine that dies stays in DNS and some visitors are still sent to it, unless a floating IP or a load balancer is in front of the edge nodes.</p>
   {:else if d}
     {#if st?.error}
       <p class="mt-4 flex items-start gap-2 rounded-xl border {st.kept ? 'border-bad/30 bg-bad/5 text-bad' : 'border-warn/40 bg-warn/5 text-ink'} px-4 py-3 text-[13px]"><Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span>{st.error}</span></p>
