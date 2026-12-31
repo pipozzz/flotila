@@ -5471,7 +5471,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			write("index.json.sig", string(sig))
 		}
 		write("templates/itecho/template.yaml", echo)
-		write("templates/ghost/template.yaml", strings.Replace(string(ghostSrc), `version: "1.0.0"`, `version: "9.0.0"`, 1))
+		write("templates/ghost/template.yaml", strings.Replace(string(ghostSrc), `version: "1.1.0"`, `version: "9.0.0"`, 1))
 		publish()
 		regSrv := httptest.NewServer(http.FileServer(http.Dir(repo)))
 		defer regSrv.Close()

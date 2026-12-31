@@ -344,12 +344,17 @@ func (s *Server) stopRun(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// removeRun purges a run's job and its variables.
+// removeRun stops a run and removes its variables, then its job: while the
+// job is there, a removal that failed halfway is repeated (reconcileRuns), so
+// no env stays behind.
 func (s *Server) removeRun(id string) error {
-	if err := s.purgeJob(id, nil); err != nil {
+	if _, _, err := s.nomad.Jobs().Deregister(id, false, nil); err != nil && !isNotFound(err) {
 		return err
 	}
-	return s.removeRunVars(id)
+	if err := s.removeRunVars(id); err != nil {
+		return err
+	}
+	return s.purgeJob(id, nil)
 }
 
 func (s *Server) removeRunVars(id string) error {

@@ -45,6 +45,8 @@ type Template struct {
 	ShadowedBy string `json:"shadowed_by,omitempty"`
 	// Upstream: what the registry says about the template's project.
 	Upstream *Upstream `json:"upstream,omitempty"`
+	// MemoryMB: what it reserves with default params (ReservedMB).
+	MemoryMB int `json:"memory_mb,omitempty"`
 }
 
 type Param struct {
@@ -97,7 +99,7 @@ func Parse(b []byte) (*Template, error) {
 	if err := json.Unmarshal(js, &t); err != nil {
 		return nil, err
 	}
-	t.Builtin, t.Source, t.Ref, t.ShadowedBy, t.Upstream = false, "", "", "", nil
+	t.Builtin, t.Source, t.Ref, t.ShadowedBy, t.Upstream, t.MemoryMB = false, "", "", "", nil, 0
 	if t.Version != "" && !versionRe.MatchString(t.Version) {
 		return nil, fmt.Errorf("version %q: letters, digits and . _ - +, at most 40 characters", t.Version)
 	}

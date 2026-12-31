@@ -34,6 +34,33 @@ the full text with links to the docs.
   volumes** on the app's page and `flotila apps move-volumes` copy existing
   ones there or back
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
+- **Memory a template needs.** Each card in the template gallery says how much
+  memory the template reserves with its default settings, add-ons included.
+
+### Changed
+
+- **The Ghost template deploys Ghost 6.** It also turns off the code Ghost mails
+  when staff sign in on a new device, which locked admins out on a site without
+  mail. Ghost sites you already run stay as they are; template updates offer
+  them the change, back up first.
+
+## [0.90.2] - 2026-12-31
+
+Edge DNS fails over as fast for names you had before, and CrowdSec leaves people signed in with a token alone.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
+### Fixed
+
+- With CrowdSec on, opening **Templates** while signed in with the install or
+  an API token still got the address blocked: the logos are asked for without
+  the token. Only refused sign-in attempts count now.
+- **Edge DNS kept the old TTL of records you had made by hand** (often 5
+  minutes or more), so visitors were sent to a dead node that much longer. At
+  Cloudflare such records now get edge DNS's TTL and become DNS only.
+- CrowdSec's agents no longer restart each time flotila's replicas change.
 
 ## [0.90.1] - 2026-12-31
 
