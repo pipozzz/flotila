@@ -76,6 +76,8 @@ type capSnapshot struct {
 	Jobs map[string][]capAlloc
 	// Pools: every pool with a node, ready or not.
 	Pools map[string]int
+	// NodePools: node ID → pool, every node.
+	NodePools map[string]string
 	// Grows: pool → an enabled autoscaling group below its max.
 	Grows map[string]string
 	// Groups: pool → its autoscaling groups.
@@ -129,7 +131,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("nomad allocations: %w", err)
 	}
-	snap := &capSnapshot{Jobs: map[string][]capAlloc{}, Pools: map[string]int{}, Grows: map[string]string{}, Groups: map[string][]string{},
+	snap := &capSnapshot{Jobs: map[string][]capAlloc{}, Pools: map[string]int{}, NodePools: map[string]string{}, Grows: map[string]string{}, Groups: map[string][]string{},
 		Biggest: map[string][2]int64{}, at: time.Now()}
 	used := map[string]*capAlloc{} // per node
 	for _, a := range allocs {
@@ -169,6 +171,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 	for _, st := range stubs {
 		pool := cmp.Or(st.NodePool, app.DefaultPool)
 		snap.Pools[pool] += 0
+		snap.NodePools[st.ID] = pool
 		if st.Status != "ready" || st.SchedulingEligibility != "eligible" || st.Drain || st.NodeResources == nil {
 			continue
 		}
@@ -506,7 +509,7 @@ func (s *Server) fitAppRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"fits": res.Fits, "groups": res.Groups, "warnings": orEmpty(v.Warn), "deny": orEmpty(v.Deny)})
 }
 
-// ---------- the Cluster page's Capacity card ----------
+// ---------- the Cluster page's Node pools card ----------
 
 type poolCapacity struct {
 	Pool          string  `json:"pool"`
@@ -531,6 +534,8 @@ type poolCapacity struct {
 	// (nil: not growing, or not enough history).
 	FullInDays *int   `json:"full_in_days,omitempty"`
 	FullOf     string `json:"full_of,omitempty"` // cpu | memory
+	// UsedBy: the apps and databases of the pool (pooluse.go).
+	UsedBy []poolUse `json:"used_by,omitempty"`
 }
 
 // Reserved is the higher of the CPU and memory reservation (percent).
@@ -580,6 +585,12 @@ func poolCapacities(snap *capSnapshot) []poolCapacity {
 		pc.Grows = snap.Grows[pc.Pool]
 		out = append(out, *pc)
 	}
+	sortPools(out)
+	return out
+}
+
+// sortPools: the default pool first, then by name.
+func sortPools(out []poolCapacity) {
 	slices.SortFunc(out, func(a, b poolCapacity) int {
 		if (a.Pool == app.DefaultPool) != (b.Pool == app.DefaultPool) {
 			if a.Pool == app.DefaultPool {
@@ -589,7 +600,6 @@ func poolCapacities(snap *capSnapshot) []poolCapacity {
 		}
 		return cmp.Compare(a.Pool, b.Pool)
 	})
-	return out
 }
 
 // capacityTrendQueries: reserved CPU and memory per pool (percent), from
@@ -656,7 +666,17 @@ func (s *Server) getCapacity(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	pools := poolCapacities(snap)
+	ids, err := s.store.List()
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	dbs, err := s.store.ListDBs()
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	pools := addPoolUse(poolCapacities(snap), snap, s.store.GetSpecs(ids), s.store.GetDBs(dbs))
 	if r.URL.Query().Get("trend") != "false" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()

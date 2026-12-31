@@ -1,6 +1,7 @@
 package server
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -108,5 +109,36 @@ func TestPoolCapacities(t *testing.T) {
 	}
 	if pools[1].Grows != "wg" || pools[1].Reserved() != 0 {
 		t.Fatalf("workers: %+v", pools[1])
+	}
+}
+
+func TestAddPoolUse(t *testing.T) {
+	snap := testCapSnapshot()
+	snap.NodePools = map[string]string{"a": "default", "b": "default", "c": "workers"}
+	snap.Jobs["p--e--jobs"] = []capAlloc{{Node: "a", Group: "worker"}, {Node: "c", Group: "worker"}}
+	apps := []*app.App{
+		{ID: "p--e--web", Services: []app.Service{{Name: "web"}}},
+		// Preferred: some of it runs in the default pool.
+		{ID: "p--e--jobs", Services: []app.Service{{Name: "worker", Placement: &app.Placement{Pool: "workers", Prefer: true}}}},
+		nil,
+	}
+	dbs := []*app.Database{{ID: "p--e--pg", Placement: &app.Placement{Pool: "gone"}}}
+	pools := addPoolUse(poolCapacities(snap), snap, apps, dbs)
+	got := map[string][]poolUse{}
+	var names []string
+	for _, p := range pools {
+		got[p.Pool], names = p.UsedBy, append(names, p.Pool)
+	}
+	if strings.Join(names, " ") != "default gone workers" {
+		t.Fatalf("pools: %v", names)
+	}
+	want := map[string][]poolUse{
+		"default": {{Kind: "app", ID: "p--e--jobs", Instances: 1}, {Kind: "app", ID: "p--e--web", Instances: 2}},
+		"workers": {{Kind: "app", ID: "p--e--jobs", Instances: 1}},
+		// Required, but no node has it.
+		"gone": {{Kind: "database", ID: "p--e--pg", Requires: true}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("used by:\n got %+v\nwant %+v", got, want)
 	}
 }

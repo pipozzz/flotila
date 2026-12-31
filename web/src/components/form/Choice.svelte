@@ -27,7 +27,7 @@
         <span class="block text-[14px] font-medium">{o.title}</span>
         {#if o.sub}<span class="mt-0.5 block text-[12px] leading-snug text-muted">{o.sub}</span>{/if}
       </span>
-      <span class="absolute right-3 top-3 flex size-4 items-center justify-center rounded-full border {on ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}" aria-hidden="true">
+      <span class="absolute right-2 top-2 flex size-4 items-center justify-center rounded-full border {on ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}" aria-hidden="true">
         {#if on}<Icon name="check" class="size-2.5" />{/if}
       </span>
     </button>

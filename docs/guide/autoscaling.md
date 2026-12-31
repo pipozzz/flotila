@@ -151,8 +151,8 @@ Every 30 seconds one control-plane replica checks each group:
    server is still joining, nothing else happens.
 2. **Load moves desired, at desired only.** CPU or memory *reserved* by
    allocations on all of the pool's ready nodes, yours too (not live usage) at the up
-   threshold, or any evaluation blocked for lack of room in the pool,
-   raises `desired` by one. Both under the down thresholds lowers it, if
+   threshold, or any evaluation blocked for lack of room in the pool
+   (not of a job that runs once on every node), raises `desired` by one. Both under the down thresholds lowers it, if
    the load would still fit under the up thresholds on one node less.
 3. **One change per cooldown**, except getting up to `min`.
 

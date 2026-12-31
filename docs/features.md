@@ -147,7 +147,7 @@ import { data as releases } from './changelog.data.mts'
 <p>A project&#x27;s own grid of panels: metrics history, custom app metrics, checks, SLOs, log counts and live usage, arranged by dragging.</p>
 </article>
 <article class="feat">
-<a class="feat-shot" href="/guide/logs#error-tracking"><img class="shot-light wide" src="/screenshots/features/errors-light.webp" width="964" height="240" alt="Error tracking" loading="lazy"><img class="shot-dark wide" src="/screenshots/features/errors-dark.webp" width="964" height="240" alt="Error tracking" loading="lazy"></a>
+<a class="feat-shot" href="/guide/logs#error-tracking"><img class="shot-light wide" src="/screenshots/features/errors-light.webp" width="964" height="300" alt="Error tracking" loading="lazy"><img class="shot-dark wide" src="/screenshots/features/errors-dark.webp" width="964" height="300" alt="Error tracking" loading="lazy"></a>
 <h3><a href="/guide/logs#error-tracking">Error tracking</a></h3>
 <p>Error lines and stack traces grouped by exception and top frames, with hourly counts, the version that introduced them and an alert for new ones and regressions.</p>
 </article>
@@ -268,9 +268,9 @@ import { data as releases } from './changelog.data.mts'
 <p>Nodes, Raft servers and the platform&#x27;s health checks (certificates, disks, backups, components), each with what to do about it.</p>
 </article>
 <article class="feat">
-<a class="feat-shot" href="/guide/cluster#capacity"><img class="shot-light wide" src="/screenshots/features/capacity-light.webp" width="972" height="354" alt="Capacity" loading="lazy"><img class="shot-dark wide" src="/screenshots/features/capacity-dark.webp" width="972" height="354" alt="Capacity" loading="lazy"></a>
-<h3><a href="/guide/cluster#capacity">Capacity</a></h3>
-<p>What each node pool has left, its largest free node and when it fills at the current growth. A save warns before a deploy that will not fit.</p>
+<a class="feat-shot" href="/guide/cluster#capacity"><img class="shot-light wide" src="/screenshots/features/capacity-light.webp" width="972" height="560" alt="Node pools" loading="lazy"><img class="shot-dark wide" src="/screenshots/features/capacity-dark.webp" width="972" height="560" alt="Node pools" loading="lazy"></a>
+<h3><a href="/guide/cluster#node-pools">Node pools</a></h3>
+<p>What each node pool has left, what runs in it and when it fills at the current growth. A save warns before a deploy that will not fit.</p>
 </article>
 <article class="feat">
 <a class="feat-shot" href="/guide/autoscaling"><img class="shot-light wide" src="/screenshots/features/autoscaling-light.webp" width="964" height="560" alt="Cluster autoscaling" loading="lazy"><img class="shot-dark wide" src="/screenshots/features/autoscaling-dark.webp" width="964" height="560" alt="Cluster autoscaling" loading="lazy"></a>
