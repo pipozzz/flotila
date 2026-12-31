@@ -2756,7 +2756,12 @@ instances (a service's `concurrent_volumes`, all its volumes on shared storage:
 database's `volumes.many` one way, a row per node in `holders`, `wants` the
 asking ones, `Store.Several` asked at each grant, a lost node fenced before a
 neighbour is granted; `sharedfs/many.go`, *Allow and scale to 2* in
-`Scale.svelte`, `detach?node=ID`; `sharedfs/juicefs_test.go` by hand), files purged an hour after the delete, `DELETE .../volumes/{name}` for one no
+`Scale.svelte`, `detach?node=ID`; `sharedfs/juicefs_test.go` by hand),
+monitoring (`storagemonitor.go`: `sharedView`'s fail/warn take a key, "" = a
+state of the setup, else an alert `storage_down`/`storage_degraded` per problem;
+the probe of a commit and the bucket every 25 s; the lease holder exports
+`flotila_shared_storage_*`, `GET /api/shared-storage/metrics`, Monitoring on the
+page), files purged an hour after the delete, `DELETE .../volumes/{name}` for one no
 app has; `app/volumestorage.go`, `render/sharedvolume.go`,
 `server/volumemove.go`; the files copied hourly to the backup bucket (`backup.files`, job
 `flotila-storage-copy` = rclone sync into `<path>-files/<setup>/current`, what

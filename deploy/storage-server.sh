@@ -420,10 +420,20 @@ backups() {
 	systemctl start --no-block flotila-storage-backup
 }
 
+# CPU use since the last report, in percent.
+CPU_BUSY=0 CPU_ALL=0
+load() {
+	c=$(awk '/^cpu /{print $2+$3+$4+$7+$8+$9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
+	CPU=$(((${c% *} - CPU_BUSY) * 100 / (${c#* } - CPU_ALL + 1)))
+	CPU_BUSY=${c% *} CPU_ALL=${c#* }
+}
+
 report() {
+	load
 	jq -n --arg state "$1" --arg message "$2" --arg role "$ROLE" --arg postgres "$(pkg postgresql-$PG)" --arg patroni "$(pkg patroni)" \
 		--arg consul "$(pkg consul)" --arg version "$(cat $ETC/version 2>/dev/null)" --arg backup "$BACKUP_LAST" --arg backup_error "$BACKUP_NOTE" \
 		--arg disk_free "$(df --output=avail -B1 $DATA | tail -n 1 | tr -d ' ')" --arg disk_size "$(df --output=size -B1 $DATA | tail -n 1 | tr -d ' ')" \
+		--arg cpu "$CPU" --arg memory_free "$(awk '/^MemAvailable/{print $2 * 1024}' /proc/meminfo)" --arg memory_size "$(awk '/^MemTotal/{print $2 * 1024}' /proc/meminfo)" \
 		--arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' >$ETC/report.json
 	napi "/v1/var/flotila/cluster/storage/reports/$(item name)" -X PUT --data-binary @$ETC/report.json || true
 }

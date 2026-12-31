@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +46,28 @@ func Check(ctx context.Context, c Config, prefix string, hc *http.Client) error 
 		return fmt.Errorf("delete: %w", err)
 	}
 	return nil
+}
+
+// Ping asks the bucket for an object that need not exist: nil when the
+// storage answers for this bucket and these keys.
+func Ping(ctx context.Context, c Config, hc *http.Client) error {
+	err := do(ctx, hc, c, http.MethodGet, ".flotila-ping", nil, http.StatusOK)
+	var e *statusError
+	// AccessDenied: a missing object, to keys that may not list the bucket.
+	if errors.As(err, &e) && (e.code == "NoSuchKey" || e.code == "AccessDenied") {
+		return nil
+	}
+	return err
+}
+
+// statusError is an answer of the storage that is not a success.
+type statusError struct{ status, code, message string }
+
+func (e *statusError) Error() string {
+	if e.code == "" {
+		return e.status
+	}
+	return e.status + ": " + e.code + " " + e.message
 }
 
 func objectURL(c Config, key string) (*url.URL, error) {
@@ -90,8 +113,8 @@ func do(ctx context.Context, hc *http.Client, c Config, method, key string, body
 		Code    string `xml:"Code"`
 		Message string `xml:"Message"`
 	}
-	if xml.Unmarshal(b, &e) == nil && e.Code != "" {
-		return fmt.Errorf("%s: %s %s", res.Status, e.Code, e.Message)
+	if xml.Unmarshal(b, &e) != nil {
+		e.Code = ""
 	}
-	return fmt.Errorf("%s", res.Status)
+	return &statusError{res.Status, e.Code, e.Message}
 }

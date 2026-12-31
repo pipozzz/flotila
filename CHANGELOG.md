@@ -13,6 +13,27 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-12-31
+
+flotila tells you when something is wrong with shared storage.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. A notification channel set to chosen events
+  needs *Shared storage down* and *Shared storage degraded* ticked.
+
+### Added
+
+- **Monitoring of shared storage**: alerts within minutes when the metadata
+  database or the S3 bucket does not answer (`storage_down`), and when the
+  standby, a server, a node, the disk space or a backup needs attention
+  (`storage_degraded`). Before, only an hourly check looked, and it stayed
+  silent about a lost standby
+  ([docs](https://flotila.dev/guide/shared-storage#monitoring)).
+- Charts on the Shared storage page: response time of the database and the
+  bucket, how far the standby is behind, size of the volumes, CPU, memory and
+  disk of the database servers.
+
 ## [0.98.0] - 2026-12-31
 
 A service with volumes on shared storage can run as several instances.

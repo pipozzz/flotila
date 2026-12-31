@@ -305,6 +305,13 @@ func (s *Server) retireStorageServer(name string) error {
 	return errors.Join(s.store.PutStorageServer(name, map[string]string{"name": name, "removed": "true"}, index), s.store.DeleteStorageReport(name))
 }
 
+// storageLoad is what a database server says of itself every minute.
+type storageLoad struct {
+	CPUPercent int64 `json:"cpu_percent"`
+	MemoryFree int64 `json:"memory_free"`
+	MemorySize int64 `json:"memory_size"`
+}
+
 // ---------- what they say ----------
 
 type storageHostView struct {
@@ -320,9 +327,11 @@ type storageHostView struct {
 	BackupError string    `json:"backup_error,omitempty"`
 	DiskFree    int64     `json:"disk_free,omitempty"`
 	DiskSize    int64     `json:"disk_size,omitempty"`
+	// Load is missing from an older release's script.
+	Load *storageLoad `json:"load,omitempty"`
 }
 
-func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string, now time.Time, fail, warn func(string, ...any)) []storageHostView {
+func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string, now time.Time, fail, warn problemFunc) []storageHostView {
 	out := []storageHostView{}
 	var last time.Time
 	running := 0
@@ -332,12 +341,12 @@ func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string
 		if r == nil {
 			switch m := h.Machine; {
 			case m == nil:
-				warn("database server %s (%s) is not installed yet: run its command there", h.Name, h.Address)
+				warn("", "database server %s (%s) is not installed yet: run its command there", h.Name, h.Address)
 			case now.Sub(h.AddedAt) < storageInstallFor:
 				v.State = "installing"
-				warn("database server %s is being installed", h.Name)
+				warn("", "database server %s is being installed", h.Name)
 			default:
-				warn("database server %s has not reported since it was made: its log is /var/log/flotila-storage.log on %s; run its command there, or remove it and add another", h.Name, m.Name)
+				warn("", "database server %s has not reported since it was made: its log is /var/log/flotila-storage.log on %s; run its command there, or remove it and add another", h.Name, m.Name)
 			}
 			out = append(out, v)
 			continue
@@ -353,35 +362,42 @@ func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string
 		}
 		switch {
 		case now.Sub(v.Seen) > storageReportStale:
-			warn("database server %s has not reported since %s", h.Name, v.Seen.Format(time.RFC3339))
+			warn("server/"+h.Name, "database server %s has not reported since %s", h.Name, v.Seen.Format(time.RFC3339))
 		case v.State == "error":
-			warn("database server %s: %s", h.Name, v.Message)
+			warn("server/"+h.Name, "database server %s: %s", h.Name, v.Message)
 		case v.State != "running" && v.State != "streaming":
-			warn("database server %s: its database is %s", h.Name, v.State)
+			warn("server/"+h.Name, "database server %s: its database is %s", h.Name, v.State)
 		default:
 			running++
 		}
 		if v.DiskSize > 0 && v.DiskFree*100 < v.DiskSize*15 {
-			fail("database server %s has %d%% of its disk free", h.Name, v.DiskFree*100/v.DiskSize)
+			report := warn
+			if v.DiskFree*100 < v.DiskSize*5 { // full: the database stops writing
+				report = fail
+			}
+			report("disk/"+h.Name, "database server %s has %d%% of its disk free", h.Name, v.DiskFree*100/v.DiskSize)
+		}
+		if r["memory_size"] != "" {
+			v.Load = &storageLoad{CPUPercent: num("cpu"), MemoryFree: num("memory_free"), MemorySize: num("memory_size")}
 		}
 		if v.BackupError != "" && rec.Backup != nil {
-			warn("backup of the metadata on %s: %s", h.Name, v.BackupError)
+			warn("backup", "backup of the metadata on %s: %s", h.Name, v.BackupError)
 		}
 		out = append(out, v)
 	}
 	switch {
 	case len(rec.Hosts) == 0:
-		fail("no database server yet: add two")
+		fail("", "no database server yet: add two")
 	case len(rec.Hosts) == 1:
-		warn("one database server: losing it stops every shared volume; add a second")
+		warn("", "one database server: losing it stops every shared volume; add a second")
 	}
 	switch {
 	case rec.Backup == nil:
-		warn("the metadata is not backed up: losing the database servers loses every shared volume")
+		warn("", "the metadata is not backed up: losing the database servers loses every shared volume")
 	case running > 0 && last.IsZero():
-		warn("the metadata has no backup yet")
+		warn("", "the metadata has no backup yet")
 	case !last.IsZero() && now.Sub(last) > 26*time.Hour:
-		warn("the last backup of the metadata is from %s", last.Format(time.RFC3339))
+		warn("backup", "the last backup of the metadata is from %s", last.Format(time.RFC3339))
 	}
 	return out
 }

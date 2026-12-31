@@ -185,6 +185,7 @@ var routeScopes = map[string]string{
 	"GET /api/cluster/nodes/{id}/meta":                  scopeRead,
 	"GET /api/cluster/upgrade":                          scopeRead,
 	"GET /api/cluster/network-isolation":                scopeRead,
+	"GET /api/shared-storage/metrics":                   scopeRead,
 	"GET /api/shared-storage":                           scopeRead,
 	"GET /api/components":                               scopeRead,
 	"GET /api/components/{key}":                         scopeRead,

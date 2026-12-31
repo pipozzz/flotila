@@ -10,6 +10,7 @@
   import EmptyState from '../components/EmptyState.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
+  import History from '../components/History.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
   import VolumeMoveDialog from '../components/VolumeMoveDialog.svelte'
@@ -57,6 +58,7 @@
   const role = (h) => h.role === 'primary' ? 'Primary' : h.sync?.role === 'sync_standby' ? 'Synchronous copy' : h.role === 'replica' ? 'Copy' : '—'
   const tone = { ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', fail: 'bg-bad/10 text-bad' }
   const statusLabel = { ok: 'Healthy', warn: 'Needs attention', fail: 'Not working' }
+  const ms = (v) => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms'
   const exact = (t) => (t ? new Date(t).toLocaleString() : '')
 
   // Set up, or change the keys and the backup.
@@ -257,7 +259,7 @@
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[13px]">
           <thead class="bg-surface-2 text-[11.5px] uppercase tracking-wide text-faint">
-            <tr><th class="px-5 py-2 font-medium">Server</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Role</th><th class="px-3 py-2 font-medium">Version</th><th class="px-3 py-2 font-medium">Disk free</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
+            <tr><th class="px-5 py-2 font-medium">Server</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Role</th><th class="px-3 py-2 font-medium">Version</th><th class="px-3 py-2 font-medium">Load</th><th class="px-3 py-2 font-medium">Disk free</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
           </thead>
           <tbody class="divide-y divide-line">
             {#each servers as h (h.name)}
@@ -272,6 +274,7 @@
                 </td>
                 <td class="px-3 py-2.5 text-muted">{role(h)}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if h.load}{h.load.cpu_percent}% CPU<span class="block">{Math.round(100 - (100 * h.load.memory_free) / h.load.memory_size)}% memory</span>{:else}—{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
                   {#if s.managed}<div class="flex justify-end gap-1">
@@ -281,7 +284,7 @@
                 </td>
               </tr>
             {:else}
-              <tr><td colspan="6" class="px-5 py-6 text-center text-muted">No server yet: add the first one, then a second that takes over when it is lost.</td></tr>
+              <tr><td colspan="7" class="px-5 py-6 text-center text-muted">No server yet: add the first one, then a second that takes over when it is lost.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -387,6 +390,19 @@
         {:else}<li class="px-5 py-6 text-center text-muted">No nodes yet: they are set up once a database server runs.</li>{/each}
       </ul>
     </section>
+
+    {#if servers.length}
+      <section class="mt-8" aria-labelledby="h-sm">
+        <div class="mb-3 flex flex-wrap items-center gap-3">
+          <div class="mr-auto min-w-0 flex-1 basis-72">
+            <h2 id="h-sm" class="text-[15px] font-semibold">Monitoring</h2>
+            <p class="text-[12.5px] text-muted">{#if s.database_ms}The database commits in {ms(s.database_ms)}{#if s.s3_ms}, the bucket answers in {ms(s.s3_ms)}{/if}. {/if}Problems are sent to your notification channels within minutes.</p>
+          </div>
+          <a class="btn-ghost" href="#/notifications/alerts">Alert rules</a>
+        </div>
+        <History kind="storage" />
+      </section>
+    {/if}
   {/if}
 </div>
 

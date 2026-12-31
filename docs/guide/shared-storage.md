@@ -272,9 +272,23 @@ If Nomad still calls a node ready but it does not let go of a volume, take
 it by hand with **Take from node**. The instance there gets I/O errors at once
 and does not recover by itself: restart the app afterwards.
 
-The **Shared storage** [health check](/guide/cluster#health-checks) reports
-a server out of sync, nodes where volumes do not mount and volumes that
-wait.
+## Monitoring {#monitoring}
+
+flotila looks at shared storage twice a minute and sends what is wrong to your
+[notification channels](/guide/notifications):
+
+| Alert | When |
+| --- | --- |
+| `storage_down` | apps cannot read or save files: no primary database, the bucket does not answer, a database server's disk is over 95 % full; for 1 minute |
+| `storage_degraded` | it works, with less behind it: no standby database, a server that does not report or has under 15 % of its disk free, a node where volumes do not mount, a volume that waits for another node, a late backup or copy of the files; for 5 minutes |
+
+Each problem is an alert of its own and is resolved when it is over. A channel
+that was set to chosen events needs these two ticked.
+
+The page lists the same problems and draws the response time of the database
+and the bucket, how far the standby is behind, the size of the volumes, and the
+CPU, memory and disk of the database servers. The charts need the
+[autoscaler and metrics](/guide/app-autoscaling) component; the alerts do not.
 
 ## Remove it
 

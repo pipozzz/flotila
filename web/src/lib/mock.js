@@ -2703,7 +2703,7 @@ function sharedStorageMock(method, p, body) {
   if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()
   const last = shared.backed && shared.backup ? new Date(shared.backed).toISOString() : undefined
   const installed = shared.hosts.map((h) => ({ name: h.name, address: h.address, machine: h.machine, ...(age(h) < 6000 ? { state: h.machine ? 'installing' : 'waiting' }
-    : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9 }) }))
+    : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9, load: { cpu_percent: h === up[0] ? 9 : 5, memory_free: 2.9e9, memory_size: 4.1e9 } }) }))
   const problems = []
   if (!up.length) problems.push(shared.hosts.length ? 'the metadata database: no primary database server; mounted volumes cannot write until it is back' : 'no database server yet: add two')
   for (const h of installed) if (h.state === 'waiting') problems.push(`database server ${h.name} (${h.address}) is not installed yet: run its command there`)
@@ -2716,6 +2716,7 @@ function sharedStorageMock(method, p, body) {
   return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, volumes: shared.volumes, installed, problems,
     status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
     members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
+    database_ms: up.length ? 2.4 : undefined, s3_ms: 21,
     nodes: shared.hosts.length ? ['node-1', 'node-2', 'node-3'].map((n, i) => ({ id: 'n' + (i + 1), name: n, status: 'ready', sign_in: true, ready: !!up.length, agent: up.length ? 'running' : 'installing' })) : [] })
 }
 function backupRepoMock(method, p, body) {
@@ -3412,6 +3413,16 @@ function history(kind, id, range) {
       ch('edge_requests', 'Edge requests', 'per_second', [['5xx', wave(9, 0.3, 0.2, 0.3)], ['all', wave(8, 120, 80, 30)]]),
       ch('edge_traffic', 'Edge traffic', 'bytes_per_second', [['in', wave(4, 2e5, 1e5, 5e4)], ['out', wave(6, 4e6, 3e6, 1e6)]]),
     ]
+  } else if (kind === 'storage') {
+    const hosts = (shared?.hosts ?? []).map((h) => h.name)
+    charts = [
+      ch('storage_latency', 'Response time', 'seconds', [['S3', wave(2, 0.022, 0.004, 0.008)], ['database commit', wave(1, 0.0025, 0.0005, 0.0008)]]),
+      ch('storage_bytes', 'Size of the volumes', 'bytes', [['all volumes', wave(3, 7.9e9, 2e7, 1e7)]]),
+      ch('storage_lag', 'Standby behind the primary', 'bytes', hosts.slice(1).map((h, i) => [h, wave(i, 0, 0, 0)])),
+      ch('storage_cpu', 'CPU of the database servers', 'percent', hosts.map((h, i) => [h, wave(i, 9 - 4 * i, 3, 2)])),
+      ch('storage_memory', 'Memory of the database servers', 'percent', hosts.map((h, i) => [h, wave(i + 3, 30 - 3 * i, 1, 0.5)])),
+      ch('storage_disk', 'Disk of the database servers', 'percent', hosts.map((h, i) => [h, wave(i + 5, 24, 0.2, 0.1)])),
+    ]
   } else {
     const svcs = kind === 'addons' ? [{ name: 'db' }] : (apps.find((a) => a.id === id)?.services ?? [{ name: 'web', domains: ['x'] }])
     const web = svcs.filter((v) => v.domains?.length)
@@ -3777,6 +3788,8 @@ const alertKinds = [
   { kind: 'backup_check_failed', title: 'Backup repository check failed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: false, metrics: false, help: 'The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds).' },
   { kind: 'dns_record_failed', title: 'DNS record failed', unit: '', default_threshold: 0, default_for_seconds: 600, scoped: true, metrics: false, help: 'A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule\'s time (app is the domain\'s app; resolved when the name is in sync or no longer managed).' },
   { kind: 'capacity_low', title: 'Pool capacity low', unit: 'percent', default_threshold: 85, default_for_seconds: 900, scoped: false, metrics: false, help: "How much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes; new deploys stop fitting near 100%. A pool an autoscaling group can still grow is left out." },
+  { kind: 'storage_down', title: 'Shared storage down', default_for_seconds: 60, scoped: false, metrics: false, help: "Apps cannot read or save files in their shared volumes: the metadata database has no primary, the S3 bucket does not answer, or a database server's disk is full." },
+  { kind: 'storage_degraded', title: 'Shared storage degraded', default_for_seconds: 300, scoped: false, metrics: false, help: "Shared storage works with less behind it: the standby database is missing, a database server does not report or its disk fills up, a node cannot mount volumes, a volume waits for another node, or the backup or the copy of the files is late." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -6227,6 +6240,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) secretStores.push(s); else secretStores[i] = s
     return { store: view(s), rollout: '' }
   }
+  if (p.startsWith('/api/shared-storage/metrics')) return history('storage', '', url.searchParams.get('range'))
   if (p.startsWith('/api/shared-storage')) return sharedStorageMock(method, p, body)
   if (p.startsWith('/api/backups/repository')) return backupRepoMock(method, p, body)
   if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }

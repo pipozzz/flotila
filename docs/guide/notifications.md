@@ -68,7 +68,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
 ([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `cost_anomaly`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `backup_anomaly`, `dns_record_failed`, `job_drift`, `domain_expiring`, `domain_status`, `capacity_low`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `cost_anomaly`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `backup_anomaly`, `dns_record_failed`, `job_drift`, `domain_expiring`, `domain_status`, `capacity_low`, `storage_down`, `storage_degraded`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -107,7 +107,7 @@ curl -X PUT $FLOTILA/api/notifications/ops-mail -H "Authorization: Bearer $TOKEN
 
 **ntfy** publishes to a topic on ntfy.sh or your own server, with an
 access token for protected topics. On ntfy.sh anyone who knows a topic can
-read it: pick a long, random name. Priority: `node_down`, `service_down`,
+read it: pick a long, random name. Priority: `node_down`, `storage_down`, `service_down`,
 `check_down` and `db_failover` are urgent (5); other alerts, failures and
 `vulnerabilities_found` high (4); successes, sleep and wake low (2).
 
@@ -121,7 +121,7 @@ https.
 application's token in `X-Gotify-Key`). The server must be https, or plain
 http on a private address: a private, loopback, link-local or CGNAT
 (Tailscale) IP, or a name such as `gotify`, `gotify.lan`, `*.internal`,
-`*.local` or `*.consul`. Priority: `node_down`, `service_down`, `check_down`
+`*.local` or `*.consul`. Priority: `node_down`, `storage_down`, `service_down`, `check_down`
 and `db_failover` 9, failures 7, other alerts, `update_available` and
 `vulnerabilities_found` 5,
 successes, sleep and wake 2; a test 5.
@@ -132,7 +132,7 @@ curl -X PUT $FLOTILA/api/notifications/homelab -H "Authorization: Bearer $TOKEN"
 ```
 
 **Pushover** sends with an application's API token to a user or group key.
-`node_down`, `service_down` and `check_down` page with emergency priority
+`node_down`, `storage_down`, `service_down` and `check_down` page with emergency priority
 (2): Pushover repeats them every `retry` seconds (default 60, at least 30)
 until someone acknowledges them in the app or `expire` seconds pass
 (default 3600, at most 10800); when the alert clears, flotila cancels the
@@ -183,7 +183,7 @@ the account's `region` (`us`: api.opsgenie.com, `eu`: api.eu.opsgenie.com).
 Like PagerDuty, an alert creates an Opsgenie alert whose alias is the
 condition (`flotila:service_down:shop--production--web:web`), so the same
 alert firing again is deduplicated, and closes it when the condition
-clears. Priority: `node_down`, `service_down`, `check_down` and
+clears. Priority: `node_down`, `storage_down`, `service_down`, `check_down` and
 `db_failover` P1, failures P2, other alerts, `update_available` and
 `vulnerabilities_found` P3. Failure events create one alert each, which
 you close in Opsgenie. Successes, sleep, wake and Send test create a P5
@@ -563,6 +563,8 @@ alerts.
 | `domain_expiring` | the [registration of a domain](/guide/domains#registration-expiry) flotila serves runs out: once at each of the cluster's warning days (30, 14, 7 and 1 by default) and once expired, resolved when it is renewed; scoped to the projects using it, the cluster for the apps domain and flotila's own (no threshold in the rule) | at once |
 | `domain_status` | the registry shows a hold or redemption status (`clientHold`, `serverHold`, `redemptionPeriod`, `pendingDelete`, `pendingRestore`) for a domain flotila serves | at once |
 | `capacity_low` | how much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes ([capacity](/guide/cluster#capacity)); a pool an autoscaling group can still grow is left out | 85% for 15 minutes |
+| `storage_down` | [shared storage](/guide/shared-storage#monitoring) cannot be read or written: no primary database, the bucket does not answer or a database server's disk is full | for 1 minute |
+| `storage_degraded` | shared storage lost its standby, a server, a node that mounts, or its backup or copy is late; an alert per problem | for 5 minutes |
 | `dns_record_failed` | a domain with [managed DNS records](/guide/domains#managed-dns-records) has A records flotila did not create, or the provider refuses changes (resolved when the name is in sync or no longer managed) | 10 min |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 | `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |

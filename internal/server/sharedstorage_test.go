@@ -397,9 +397,29 @@ func TestSharedStorage(t *testing.T) {
 		t.Fatal("taken from a node that is ready")
 	}
 	v := get()
-	if v.Status != "warn" || !strings.Contains(strings.Join(v.Problems, "|"), "in use on name-a; name-b waits") || !strings.Contains(strings.Join(v.Problems, "|"), "do not mount on: name-b") {
+	if v.Status != "warn" || !strings.Contains(strings.Join(v.Problems, "|"), "in use on name-a; name-b waits") || !strings.Contains(strings.Join(v.Problems, "|"), "do not mount on name-b") {
 		t.Errorf("problems %q", v.Problems)
 	}
+	if v.DatabaseMS <= 0 || v.S3MS <= 0 || v.S3Error != "" {
+		t.Errorf("probe %+v", v.storageProbe)
+	}
+	keys := func() string {
+		x.sharedSeen.at = time.Time{}
+		obs, unknown := x.storageObservations()
+		out := unknown
+		for _, o := range obs {
+			out = append(out, o.kind+"/"+o.target)
+		}
+		return strings.Join(out, " ")
+	}
+	if k := keys(); !strings.Contains(k, "storage_degraded/mount/b") || !strings.Contains(k, "storage_degraded/volume/"+vol) || strings.Contains(k, "storage_down") {
+		t.Errorf("alerts %q", k)
+	}
+	x.sharedConn.last.S3Error = "403 Forbidden"
+	if k := keys(); !strings.Contains(k, "storage_down/s3") {
+		t.Errorf("alerts %q", k)
+	}
+	x.sharedConn.last.S3Error = ""
 	if v.Primary != "127.0.0.1" || len(v.Members) != 2 || len(v.Volumes) != 1 || v.CAExpires.IsZero() {
 		t.Errorf("view %+v", v)
 	}
@@ -762,5 +782,26 @@ func TestFilesMissing(t *testing.T) {
 	}
 	if cr.Restore = (&store.CopyRun{Finished: now.Add(time.Minute)}); filesMissing(cr, 1<<30) {
 		t.Error("restored since")
+	}
+}
+
+func TestStorageSamples(t *testing.T) {
+	now := time.Now()
+	v := &sharedStorageView{Members: []sharedfs.Member{{Name: "s1", Role: "leader", Lag: 0.0}, {Name: "s2", Role: "sync_standby", Lag: 2048.0}},
+		Installed: []storageHostView{{StorageHost: store.StorageHost{Name: "s1"}, State: "running", Seen: now, DiskFree: 25, DiskSize: 100, Load: &storageLoad{CPUPercent: 7, MemoryFree: 1, MemorySize: 4}},
+			{StorageHost: store.StorageHost{Name: "s2"}, State: "streaming", Seen: now.Add(-time.Hour)}},
+		Volumes: []sharedVolumeView{{Bytes: 3}, {Bytes: 4}}}
+	v.S3MS = 20
+	got := map[string]float64{}
+	for _, x := range storageSamples(v) {
+		if storageGauges[x.name] == nil {
+			t.Errorf("no gauge %s", x.name)
+		}
+		got[strings.Join(append([]string{x.name}, x.labels...), "/")] = x.value
+	}
+	want := map[string]float64{"up": 1, "s3_latency_seconds": 0.02, "server_up/s1": 1, "server_up/s2": 0, "server_disk_percent/s1": 75, "server_cpu_percent/s1": 7,
+		"server_memory_percent/s1": 75, "replica_lag_bytes/s2": 2048, "volumes": 2, "bytes": 7}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }

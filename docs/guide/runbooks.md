@@ -340,6 +340,37 @@ bigger reservations stop fitting ([capacity](/guide/cluster#capacity)).
   ([right-sizing](/guide/rightsizing)), pause idle apps
   ([idle apps](/guide/costs#idle-apps)).
 
+## Shared storage down {#storage-down}
+
+Apps cannot read or save files in their volumes on
+[shared storage](/guide/shared-storage). The alert says what does not answer;
+the **Shared storage** page shows the rest.
+
+- **The metadata database**: are both database servers running at your
+  provider? Start them; the database comes back by itself. On a server,
+  `systemctl status flotila-patroni` and `journalctl -u flotila-patroni -n 50`
+  say what it waits for.
+- **The bucket**: check the provider's status page and that the keys still
+  work and were not removed. New keys go into **Settings**.
+- **A full disk**: enlarge the server's disk, or free space outside
+  `/var/lib/flotila-storage`. Never delete files in there.
+- Once it is back, restart apps that still report I/O errors.
+
+## Shared storage degraded {#storage-degraded}
+
+Shared storage works, but the next failure would hurt more.
+
+- **No standby, or a server that does not report**: start the server at your
+  provider. If it is lost for good, remove it on the **Shared storage** page
+  and add another; it copies the data by itself.
+- **A disk filling up**: enlarge it.
+- **Volumes do not mount on a node**: the message says why. Run the release's
+  `bootstrap.sh` again on that node if it does not go away.
+- **A volume waits for another node**: an instance still runs where the volume
+  is. If that node hangs, **Take from node** and restart the app.
+- **A late backup or copy**: check the backup bucket's keys and space, then
+  press **Back up now** or **Copy now**.
+
 ## New error {#error-new}
 
 An app printed an error never seen before, or one resolved on its
