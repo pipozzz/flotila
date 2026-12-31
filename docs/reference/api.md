@@ -393,6 +393,14 @@ PUT    /api/cluster/scheduler    {"algorithm":"binpack|spread"} (admin): fill on
                                  GET /api/cluster has "algorithm", "can_switch", "pending" (asked for)
                                  and "failed" (the command, when it was not applied); event
                                  scheduler_changed; see [Fill or spread](/guide/cluster#fill-or-spread)
+GET    /api/cluster/rebalance    the moves that would even out the nodes (admin): spread (Nomad spreads
+                                 new instances; needed to start), nodes (now, after: % reserved of CPU
+                                 or memory, the higher), moves (id, label, app, from, to, how:
+                                 redeploy, stop, data), notes, run (the one under way or the last)
+POST   /api/cluster/rebalance    {"moves":[ids]} as shown by GET: carry them out one by one; 202 with
+                                 the run, 409 when the plan changed or one is running; event
+                                 cluster_rebalanced; see [Rebalance](/guide/cluster#rebalance)
+DELETE /api/cluster/rebalance    stop after the move under way
 PUT    /api/cluster/database-pool  {"pool":"db"} (admin): the pool of new databases that name none
                                  ("default" turns it off; existing ones stay); 422 for a pool
                                  without a node; event database_pool_changed; see

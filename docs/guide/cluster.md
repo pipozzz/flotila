@@ -172,8 +172,38 @@ volume stays on the node that has it.
 
 The flotila agent on the first node makes the change within a minute: the
 control plane itself has no right to touch Nomad's scheduler. Without that
-agent, or with one from before 0.93.0, the page shows the command to run
+agent, or with one from before 0.94.0, the page shows the command to run
 there instead.
+
+### Rebalance
+
+Nomad never moves an instance that runs, so a node that was alone for a
+while stays full when others join. **Rebalance…** under the pools shows the
+moves that would even out the nodes, with the load of each before and after.
+**Move** carries them out one after the other and stops at the first failure
+(`GET`, `POST` and `DELETE /api/cluster/rebalance`, admin). It needs *spread
+over the nodes*: Nomad would otherwise fill the fullest node again.
+
+| What | How it moves |
+| --- | --- |
+| A service with one instance | a redeploy: the new instance runs before the old one stops |
+| A service with more instances | one instance at a time; the others serve meanwhile |
+| Central logs, metrics, tracing, profiling, CrowdSec | the service pauses while Nomad copies its data to the other node |
+
+Databases, services with volumes, canary and blue-green services, paused
+apps and the build registry stay where they are. An app in a [deploy
+freeze](/guide/freezes) stays too. While an instance moves, its old node
+takes no new instances for a few seconds. Nomad picks the new node, so it can
+differ from the one shown.
+
+::: warning Clusters set up before 0.95.0
+The certificate of Nomad on the server nodes lacked a name that other nodes
+ask for when they copy data, so logs, metrics and other data on a node's disk
+were lost when their service left the node (also with a drain or
+[maintenance](#scheduled-maintenance)). Upgrading flotila on every node
+(*Upgrades → flotila*) fixes it; until then those services stay where they
+are and the health checks name the nodes.
+:::
 
 ## Control plane metrics
 

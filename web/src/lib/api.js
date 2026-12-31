@@ -578,6 +578,9 @@ export const api = {
   trustRoot: (refresh) => req('GET', `/api/signatures/trust-root${refresh ? '?refresh=true' : ''}`),
   // Node pools with their ready nodes (placement pickers).
   pools: () => req('GET', '/api/pools'),
+  rebalance: () => req('GET', '/api/cluster/rebalance'),
+  startRebalance: (moves) => req('POST', '/api/cluster/rebalance', { moves }),
+  stopRebalance: () => req('DELETE', '/api/cluster/rebalance'),
   putScheduler: (algorithm) => req('PUT', '/api/cluster/scheduler', { algorithm }),
   putDatabasePool: (pool) => req('PUT', '/api/cluster/database-pool', { pool }),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),

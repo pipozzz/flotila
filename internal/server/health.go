@@ -132,6 +132,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return s.checkRaft(cl, clErr) },
 		func() []healthCheck { return []healthCheck{checkVersions(cl, clErr)} },
 		func() []healthCheck { return []healthCheck{checkNodes(cl, clErr)} },
+		func() []healthCheck { return checkMovesData(cl, clErr) },
 		func() []healthCheck { return s.checkNodeResources(ctx, cl, clErr) },
 		func() []healthCheck { return s.checkEdge(ctx) },
 		func() []healthCheck { return []healthCheck{s.checkAppsDomainHealth(ctx)} },
@@ -258,6 +259,27 @@ func checkVersions(cl clusterView, err error) healthCheck {
 		c.Finding = "no nodes"
 	}
 	return c
+}
+
+// checkMovesData: nodes whose instances leave their local disk behind when
+// they move (Nomad's certificate there lacks a name; bootstrap.sh
+// server_cert). Silent while all is well.
+func checkMovesData(cl clusterView, err error) []healthCheck {
+	if err != nil {
+		return nil // the nodes' check says so
+	}
+	var bad []string
+	for _, n := range cl.Nodes {
+		if n.Agent != nil && n.Agent.MovesData == "no" && !nodeDown(n.Status) {
+			bad = append(bad, n.Name)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return []healthCheck{{ID: "moves_data", Category: "cluster", Title: "Data of moved instances", Status: "warn", Docs: "/guide/cluster#rebalance", Items: bad,
+		Finding: "logs, metrics and other data on a node's local disk are lost when their service leaves " + strings.Join(bad, ", "),
+		Hint:    "upgrade flotila on every node (Cluster page, Upgrades), or run bootstrap.sh there after the first node"}}
 }
 
 func checkNodes(cl clusterView, err error) healthCheck {

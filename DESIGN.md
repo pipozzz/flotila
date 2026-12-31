@@ -2395,6 +2395,18 @@ setting needs, also saves snapshots and reads the keyring, so it would hand
 every secret to whoever takes over a replica. The agent accepts only the two
 values and applies a request once, so a later change by hand lasts.
 
+A rebalance (`server/rebalance.go`) moves what already runs. The plan is a
+greedy one over reserved CPU and memory per pool, shown before anything
+happens and compared again at the start. Nomad has no "move there": the old
+node is made ineligible until the replacement is placed, so nothing goes back
+to it (a sticky disk always would), and Nomad picks the node. The closed node
+is in the record before it is closed, so a replica that dies in between leaves
+the opening to the next one. The disk of a moved instance is fetched by the
+new node's Nomad client from the old one's over HTTPS under the name
+`client.global.nomad`; server nodes use their server certificate there, which
+therefore carries both names (`server_cert` in `deploy/bootstrap.sh` signs
+older ones again with the same key).
+
 ### Rolling upgrades
 `server/upgrades.go`, the agent in `deploy/bootstrap.sh`. A node agent
 (`flotila-agent`, systemd) polls `flotila/cluster/ops/<node id>` every

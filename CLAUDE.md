@@ -2140,8 +2140,15 @@ the pool's biggest node), a guardrail policy's `capacity: true` refuses
 pools; Node pools card on the Cluster page (nodes, groups, `used_by`:
 apps and databases per pool, `server/pooluse.go`; New instances: binpack or
 spread, `PUT /api/cluster/scheduler`, a request in `flotila/cluster/scheduler`
-that the first node's agent applies (`sched_step`, agent version 4),
-`server/schedulermode.go`), policy form toggle, Terraform
+that the first node's agent applies (`sched_step`, agent version 5),
+`server/schedulermode.go`), rebalance (`GET/POST/DELETE
+/api/cluster/rebalance` admin, needs `spread`: a greedy plan per pool, then
+one move at a time under a lease with the old node ineligible until the new
+instance is placed: redeploy (one instance), alloc stop (more), or flotila's
+own sticky-disk services, only from nodes whose agent (version 6) reports
+`moves_data` = the server certificate names `client.global.nomad`,
+bootstrap.sh `server_cert`; `server/rebalance.go`, `store/rebalance.go`,
+`Rebalance.svelte`), policy form toggle, Terraform
 `policies.capacity`; `app/capacity.go`, `server/capacity.go`,
 `ClusterCapacity.svelte`, docs/guide/cluster.md#capacity).
 contextual help (#798: a "?" `HelpLink.svelte` beside page titles, card

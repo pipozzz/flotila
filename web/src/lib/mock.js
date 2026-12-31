@@ -5635,6 +5635,12 @@ const cluster = {
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
   scheduler: { algorithm: 'binpack', can_switch: true, memory_oversubscription: mockOversub, preemption: true, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
+let rebalanceRun = null
+const rebalanceMoves = () => [
+  { id: 'mv-1', job: 'flotila-logs', label: 'Central logs', from: 'fsn1-3', to: 'fsn1-2', how: 'data', status: 'pending' },
+  { id: 'mv-2', job: 'shop--production--api', app: 'shop--production--api', label: 'shop--production--api', from: 'fsn1-3', to: 'fsn1-2', how: 'redeploy', status: 'pending' },
+  { id: 'mv-3', job: 'shop--production--web', app: 'shop--production--web', label: 'shop--production--web', from: 'fsn1-3', to: 'gpu-l4-1', how: 'stop', status: 'pending' },
+]
 // A new cluster is one machine (?mock&fresh).
 if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')) Object.assign(cluster, { nodes: cluster.nodes.slice(0, 1), servers: cluster.servers.slice(0, 1), quorum: 1, failure_tolerance: 0, pools: ['default'] })
 // Capacity per pool (Cluster page) from the ready, eligible nodes, with a
@@ -6371,6 +6377,25 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     ;(by[dbPoolMock] ??= { name: dbPoolMock, nodes: 0, ready: 0 }).databases = true
     return Object.values(by)
+  }
+  if (p === '/api/cluster/rebalance') {
+    if (method === 'POST') {
+      if (cluster.scheduler.algorithm !== 'spread') fail(409, 'Nomad fills one node after the other: switch new instances to spread over the nodes first')
+      rebalanceRun = { by: me.name, started: new Date().toISOString(), status: 'running', steps: rebalanceMoves() }
+      const next = () => {
+        const r = rebalanceRun, was = r.steps.find((x) => x.status === 'moving')
+        if (was) was.status = 'done'
+        const s = r.stopping ? null : r.steps.find((x) => x.status === 'pending')
+        if (s) { s.status = 'moving'; setTimeout(next, 5000) } else r.status = r.stopping ? 'stopped' : 'done'
+      }
+      next()
+      return structuredClone(rebalanceRun)
+    }
+    if (method === 'DELETE') { rebalanceRun.stopping = true; return structuredClone(rebalanceRun) }
+    const done = rebalanceRun?.status === 'done'
+    const nodes = cluster.nodes.filter((n) => n.status === 'ready' && n.eligible).map((n) => ({ id: n.id, name: n.name, pool: n.pool, now: (n.memory_used_mb / n.memory_mb) * 100 }))
+    for (const n of nodes) { n.after = n.name === 'fsn1-3' ? 71 : n.name === 'fsn1-2' ? 52 : n.now; if (done) n.now = n.after }
+    return { spread: cluster.scheduler.algorithm === 'spread', nodes, moves: done || nodes.length < 2 ? [] : rebalanceMoves(), notes: [], run: rebalanceRun && structuredClone(rebalanceRun) }
   }
   if (p === '/api/cluster/scheduler') {
     // The agent on the first node applies it within a minute.

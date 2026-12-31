@@ -136,21 +136,24 @@ func (s *Store) DeleteNodeOp(node string) error {
 
 // Agent is what a node agent last reported.
 type Agent struct {
-	Node    string    `json:"-"`
-	Version string    `json:"version"`        // of the agent
-	Mode    string    `json:"mode,omitempty"` // init: the first node; join
-	Op      string    `json:"op,omitempty"`   // the last operation it worked on
-	Kind    string    `json:"kind,omitempty"`
-	State   string    `json:"state,omitempty"` // idle, running, done, failed
-	Message string    `json:"message,omitempty"`
-	Nomad   string    `json:"nomad,omitempty"` // installed versions
-	Consul  string    `json:"consul,omitempty"`
-	Time    time.Time `json:"time,omitzero"`
+	Node    string `json:"-"`
+	Version string `json:"version"`        // of the agent
+	Mode    string `json:"mode,omitempty"` // init: the first node; join
+	Op      string `json:"op,omitempty"`   // the last operation it worked on
+	Kind    string `json:"kind,omitempty"`
+	State   string `json:"state,omitempty"` // idle, running, done, failed
+	Message string `json:"message,omitempty"`
+	Nomad   string `json:"nomad,omitempty"` // installed versions
+	Consul  string `json:"consul,omitempty"`
+	// MovesData: "yes" when other nodes can copy the local disk of an instance
+	// that moves away from here, "no" when they cannot ("": an older agent).
+	MovesData string    `json:"moves_data,omitempty"`
+	Time      time.Time `json:"time,omitzero"`
 }
 
 func agentFrom(node string, it api.VariableItems) *Agent {
 	a := &Agent{Node: node, Version: it["agent"], Mode: it["mode"], Op: it["op"], Kind: it["kind"],
-		State: it["state"], Message: it["message"], Nomad: it["nomad"], Consul: it["consul"]}
+		State: it["state"], Message: it["message"], Nomad: it["nomad"], Consul: it["consul"], MovesData: it["moves_data"]}
 	a.Time, _ = time.Parse(time.RFC3339, it["time"])
 	return a
 }
