@@ -4278,6 +4278,41 @@ and `credentials = false` keeps a password out of the state entirely.
   **Hide**: platform health findings are shown next to it but do not keep
   it open, since a real cluster always has some warning.
 
+### Shared storage (preview)
+
+App volumes on host volumes tie an app to one node. Shared volumes are
+JuiceFS file systems: data in S3, metadata in Postgres, attached through
+CSI. `internal/sharedfs` is the mechanism, `server/sharedstorage.go` the
+control plane's part, `flotila storage-node` the daemon on each node (#995).
+
+- **Metadata outside Nomad**: two Postgres servers under Patroni with the
+  cluster's Consul as its store. In a Nomad job, storage would need Nomad
+  to start and Nomad's jobs would need storage.
+- **One holder per volume, fenced in the database.** Nomad may start an
+  instance elsewhere while the old node, cut off, still writes. So each
+  volume has a record with its holder and each attachment its own database
+  role. Taking a volume over marks it `fencing` (check-and-set), closes the
+  old role and ends its sessions, and only then makes a role for the new
+  node: the old mount cannot commit metadata any more, whatever it does.
+- **A volume is taken only when Nomad says the holder is down**, or gone,
+  read from the leader; an error takes nothing. An admin can detach one by
+  hand (`POST .../detach`).
+- **Two loops.** Grants run every second on *every* replica without a lease:
+  an app waits for them, a lease would add its expiry to each failover, and
+  the record's check-and-set makes two replicas at once harmless. The
+  plugin job, node sign-ins and the servers learnt from Patroni are synced
+  every 30 s under a lease.
+- **Nodes have little to steal**: a node signs in with its own role, which
+  can only call security-definer functions about its own mounts; its
+  password is in `flotila/cluster/storage/nodes/<id>`. The variable is
+  written as not ready before the database knows the role, and as ready
+  after, so an interrupted sync repeats with the same password.
+- **The mounts belong to a daemon outside Nomad**; the CSI plugin job only
+  passes calls to its socket. Updating or losing the plugin's container
+  does not touch a mount, and the job needs no privileges.
+- **The bucket and its keys are fixed while volumes exist**: JuiceFS keeps
+  them in each volume's metadata. Rotating them is not solved yet.
+
 ### Network isolation between projects
 
 Opt-in (`flotila/network-isolation`, mode `off`/`audit`/`enforce`,

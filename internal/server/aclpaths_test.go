@@ -103,3 +103,16 @@ func TestControlPlanePolicyVariablePaths(t *testing.T) {
 		}
 	}
 }
+
+// Nomad refuses a job with a csi_plugin block without this capability.
+func TestControlPlanePolicyRegistersCSIPlugin(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/acl/flotila-cp.hcl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sys, _ := strings.Cut(string(b), `namespace "flotila-system"`)
+	sys, _, _ = strings.Cut(sys, "variables {")
+	if !strings.Contains(sys, `"csi-register-plugin"`) || !strings.Contains(string(b), `host_volume "`+render.StorageVolume+`"`) || !strings.Contains(string(b), "plugin {") {
+		t.Error("flotila-cp.hcl: the shared storage plugin job needs csi-register-plugin, its host volume and plugin read")
+	}
+}

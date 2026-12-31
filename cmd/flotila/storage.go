@@ -42,7 +42,6 @@ type storageConfig struct {
 	NodeID   string   `json:"node_id"`
 	Servers  []string `json:"servers"` // the Postgres servers' addresses
 	CA       string   `json:"ca"`      // file
-	Database string   `json:"database"`
 	Role     string   `json:"role"`
 	Password string   `json:"password"`
 	Socket   string   `json:"socket"`    // for the plugin task
@@ -54,7 +53,7 @@ type storageConfig struct {
 }
 
 func readStorageConfig(path string) (c storageConfig, err error) {
-	c = storageConfig{CA: "/etc/flotila/storage/ca.pem", Database: "shared", Socket: "/run/flotila-storage/csi/node.sock",
+	c = storageConfig{CA: "/etc/flotila/storage/ca.pem", Socket: "/run/flotila-storage/csi/node.sock",
 		HostDir: "/opt/nomad/data/client/csi/node/flotila-shared", StateDir: "/var/lib/flotila-storage", RunDir: "/run/flotila-storage/mounts",
 		JuiceFS: "/usr/local/lib/flotila/juicefs", Local: "127.0.0.1:6432"}
 	b, err := os.ReadFile(path)

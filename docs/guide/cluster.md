@@ -44,6 +44,7 @@ and says what to do about each:
 | Restore drills | none run (once a database exists), or the last older than 45 days | the last drill failed |
 | Pool capacity | a node pool's instances reserve 85% of its CPU or memory ([capacity](#capacity)) | 95% |
 | Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |
+| Shared storage (once it is [set up](/guide/shared-storage)) | a database server missing or not in sync, a node where shared volumes do not mount, a volume that waits for a node still ready, the CA expiring | no primary database server answers, or signing in fails |
 | Transaction ID wraparound | a postgres database past 50% of the way to wraparound ([maintenance](/guide/database-insights#maintenance)) | past 75% |
 | Components | degraded, or older than this release | down |
 | Platform jobs | the backup, drill and WAL jobs not yet [re-rendered](/guide/upgrading#platform-jobs) for this version (a cluster without apps or databases has none), or some could not be | |

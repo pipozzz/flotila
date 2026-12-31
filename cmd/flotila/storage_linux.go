@@ -5,13 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pipozzz/flotila/internal/sharedfs"
 )
 
@@ -37,14 +34,7 @@ func storageNode(ctx context.Context, path string) error {
 	fail := make(chan error, 2)
 	go func() { fail <- p.Serve(local) }()
 
-	cf, err := pgxpool.ParseConfig("postgres://localhost/" + url.PathEscape(c.Database) + "?sslmode=disable&pool_max_conns=8")
-	if err != nil {
-		return err
-	}
-	cf.ConnConfig.User, cf.ConnConfig.Password = c.Role, c.Password
-	cf.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec // no statements of an old primary
-	cf.ConnConfig.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return p.Dial(ctx) }
-	db, err := pgxpool.NewWithConfig(ctx, cf)
+	db, err := sharedfs.Open(ctx, p, c.Role, c.Password, 8)
 	if err != nil {
 		return err
 	}

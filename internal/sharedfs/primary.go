@@ -51,7 +51,7 @@ func (p *Primary) Await(ctx context.Context) error {
 	for p.Address() == "" {
 		select {
 		case <-ctx.Done():
-			return errors.New("no primary database server")
+			return errNoPrimary
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -64,6 +64,39 @@ func (p *Primary) Address() string {
 	defer p.mu.Unlock()
 	return p.cur
 }
+
+// Servers are the addresses known now.
+func (p *Primary) Servers() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.servers)
+}
+
+// Member is a database server as Patroni sees it.
+type Member struct {
+	Name string `json:"name"`
+	Host string `json:"host"`
+	Role string `json:"role"` // leader, sync_standby, replica, ...
+	// State: running (the primary), streaming (a standby that follows),
+	// or what is wrong.
+	State string `json:"state"`
+	Lag   any    `json:"lag,omitempty"` // bytes, or "unknown"
+}
+
+// Members asks the primary's Patroni for the servers.
+func (p *Primary) Members(ctx context.Context) ([]Member, error) {
+	host := p.Address()
+	if host == "" {
+		return nil, errNoPrimary
+	}
+	var c struct{ Members []Member }
+	if !p.get(ctx, host, "/cluster", &c) {
+		return nil, errors.New("Patroni on " + host + " does not answer")
+	}
+	return c.Members, nil
+}
+
+var errNoPrimary = errors.New("no primary database server")
 
 // Run follows the primary until ctx ends.
 func (p *Primary) Run(ctx context.Context) {
@@ -192,7 +225,7 @@ func (p *Primary) Dial(ctx context.Context) (net.Conn, error) {
 	defer cancel()
 	host := p.Address()
 	if host == "" {
-		return nil, errors.New("no primary database server")
+		return nil, errNoPrimary
 	}
 	c, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(host, p.PGPort))
 	if err != nil {

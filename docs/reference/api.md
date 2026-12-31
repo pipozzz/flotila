@@ -477,6 +477,23 @@ GET    /api/cluster/network-isolation   mode (off, audit, enforce), trusted_jobs
 PUT    /api/cluster/network-isolation   {"mode":"audit","trusted_jobs":["monitoring/prom*"]}: an
                                  omitted field stays; network_isolation_changed event;
                                  answers like GET (admin)
+GET    /api/shared-storage       configured, servers, user, endpoint, region, bucket (never the
+                                 passwords and keys), ca_expires, status (ok, warn, fail),
+                                 problems, primary, members (the database servers with role,
+                                 state, lag), nodes (sign_in, ready), volumes (state, the node
+                                 that holds it, the node that waits) (admin); see
+                                 [Shared storage](/guide/shared-storage)
+PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","password","ca":"<PEM>",
+                                 "endpoint","region","bucket","access_key","secret_key"}: signs in
+                                 and writes a test object before saving (422); omitted secrets and
+                                 CA are kept; 409 for another bucket or keys while there are
+                                 volumes (admin)
+DELETE /api/shared-storage       409 while there are volumes, or while it is not known whether
+                                 there are (?force=true removes it then); the servers and the
+                                 bucket stay (admin)
+POST   /api/shared-storage/volumes/{name}/detach   take a volume from the node that holds it
+                                 although Nomad calls the node ready → 204; its instance there
+                                 gets I/O errors (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the

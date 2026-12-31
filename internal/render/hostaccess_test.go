@@ -348,6 +348,10 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 	} {
 		checkHostAccess(t, n, j, none)
 	}
+	// Shared storage's CSI plugin passes Nomad's calls to the storage daemon
+	// on the node; the daemon, not the task, makes the mounts.
+	checkHostAccess(t, "storage csi", StorageCSI("flotila:1"),
+		hostAllow{volumes: map[string]string{StorageVolume: "the storage daemon's socket"}})
 	// CrowdSec's agents read the edge's access log from Docker (edge
 	// nodes only; installed by a global admin from the Edge page): the host
 	// volume flotila-docker, or a bind of the socket on older nodes.

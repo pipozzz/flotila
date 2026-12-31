@@ -148,6 +148,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Cluster', link: '/guide/cluster' },
+          { text: 'Shared storage', link: '/guide/shared-storage' },
           { text: 'Components', link: '/guide/components' },
           { text: 'Placement', link: '/guide/placement' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },

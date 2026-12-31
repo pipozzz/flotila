@@ -1,0 +1,138 @@
+package store
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+// Shared storage (server/sharedstorage.go, internal/sharedfs):
+//
+//	flotila/shared-storage               the database servers and the bucket
+//	flotila/cluster/storage/nodes/<id>   what the daemon on a node signs in with
+//	flotila/cluster/storage/lease        the loop that keeps the nodes in line
+const (
+	sharedStoragePath     = "flotila/shared-storage"
+	sharedStorageNodes    = "flotila/cluster/storage/nodes/"
+	sharedStorageSecrets  = "secrets"
+	sharedStorageSettings = "settings"
+)
+
+// SharedStorage is the component's record.
+type SharedStorage struct {
+	Servers  []string `json:"servers"` // IP addresses of the Postgres servers
+	User     string   `json:"user"`    // owner of the holder records
+	CA       string   `json:"ca"`      // PEM; the servers' certificates are checked against it
+	Endpoint string   `json:"endpoint,omitempty"`
+	Region   string   `json:"region,omitempty"`
+	Bucket   string   `json:"bucket"`
+
+	ChangedBy string    `json:"changed_by,omitempty"`
+	ChangedAt time.Time `json:"changed_at,omitzero"`
+
+	SharedStorageSecrets `json:"-"`
+	Index                uint64 `json:"-"`
+}
+
+// SharedStorageSecrets are never answered by the API.
+type SharedStorageSecrets struct {
+	Password  string `json:"password"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
+
+// GetSharedStorage reads the record (nil when it is not set up). q: Stale
+// where an old answer does no harm, nil for the leader's.
+func (s *Store) GetSharedStorage(q *api.QueryOptions) (*SharedStorage, error) {
+	v, _, err := s.c.Variables().Peek(sharedStoragePath, q)
+	if err != nil || v == nil {
+		return nil, err
+	}
+	r := &SharedStorage{Index: v.ModifyIndex}
+	if err := json.Unmarshal([]byte(v.Items[sharedStorageSettings]), r); err != nil {
+		return nil, err
+	}
+	return r, json.Unmarshal([]byte(v.Items[sharedStorageSecrets]), &r.SharedStorageSecrets)
+}
+
+// PutSharedStorage writes the record check-and-set on the index it was read
+// at (0: it must not exist).
+func (s *Store) PutSharedStorage(r *SharedStorage) error {
+	set, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	sec, err := json.Marshal(r.SharedStorageSecrets)
+	if err != nil {
+		return err
+	}
+	return s.checkedPut(&api.Variable{Path: sharedStoragePath, ModifyIndex: r.Index,
+		Items: api.VariableItems{sharedStorageSettings: string(set), sharedStorageSecrets: string(sec)}})
+}
+
+// DeleteSharedStorage forgets the record, unless it changed since index.
+func (s *Store) DeleteSharedStorage(index uint64) error {
+	_, err := s.c.Variables().CheckedDelete(sharedStoragePath, index, nil)
+	return err
+}
+
+// StorageNode is what the node agent gives the daemon on a node.
+type StorageNode struct {
+	NodeID   string   `json:"node_id"`
+	Servers  []string `json:"servers"`
+	Role     string   `json:"role"`
+	Password string   `json:"password"`
+	CA       string   `json:"-"`
+	// Ready: the database knows the role and password.
+	Ready bool   `json:"-"`
+	Index uint64 `json:"-"`
+}
+
+// GetStorageNode reads a node's sign-in (nil when it has none).
+func (s *Store) GetStorageNode(id string) (*StorageNode, error) {
+	v, _, err := s.c.Variables().Peek(sharedStorageNodes+id, nil)
+	if err != nil || v == nil {
+		return nil, err
+	}
+	n := &StorageNode{CA: v.Items["ca"], Ready: v.Items["ready"] == "true", Index: v.ModifyIndex}
+	return n, json.Unmarshal([]byte(v.Items["config"]), n)
+}
+
+// PutStorageNode writes it check-and-set.
+func (s *Store) PutStorageNode(n *StorageNode) error {
+	b, err := json.Marshal(n)
+	if err != nil {
+		return err
+	}
+	items := api.VariableItems{"config": string(b), "ca": n.CA}
+	if n.Ready {
+		items["ready"] = "true"
+	}
+	return s.checkedPut(&api.Variable{Path: sharedStorageNodes + n.NodeID, ModifyIndex: n.Index, Items: items})
+}
+
+// ListStorageNodes returns the IDs of the nodes that have a sign-in.
+func (s *Store) ListStorageNodes() ([]string, error) {
+	metas, _, err := s.c.Variables().PrefixList(sharedStorageNodes, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, m := range metas {
+		out = append(out, strings.TrimPrefix(m.Path, sharedStorageNodes))
+	}
+	return out, nil
+}
+
+// DeleteStorageNode forgets a node's sign-in.
+func (s *Store) DeleteStorageNode(id string) error {
+	_, err := s.c.Variables().Delete(sharedStorageNodes+id, nil)
+	return err
+}
+
+// TakeSharedStorageLease: one replica at a time looks after the nodes.
+func (s *Store) TakeSharedStorageLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/cluster/storage/lease", owner, now, until)
+}

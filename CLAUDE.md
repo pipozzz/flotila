@@ -2695,6 +2695,21 @@ POST; Move… in the database's ⋯ menu and `DbMove.svelte`, `flotila addon
 move`, `db_moved`/`db_move_failed`; `app/dbmove.go`, `server/dbmove.go`,
 docs/guide/placement.md#move-a-database).
 
+shared storage, preview (#995: JuiceFS volumes not tied to a node: S3 +
+metadata in a Postgres pair outside Nomad under Patroni; `internal/sharedfs`
+holder records, roles per attachment and the fence, `flotila storage-node`
+the daemon that mounts, `flotila storage-csi` the CSI plugin's proxy (job
+`flotila-storage-csi`, `render/sharedstorage.go`); `GET/PUT/DELETE
+/api/shared-storage`, `POST .../volumes/{name}/detach` admin; settings and
+secrets in `flotila/shared-storage`, a node's sign-in in
+`flotila/cluster/storage/nodes/<id>` (written not ready, then the role, then
+ready); grants every second on every replica without a lease (check-and-set;
+only from a node Nomad calls down), a 30 s sync under one; health check
+`shared_storage`; the bucket and keys fixed while volumes exist; not yet:
+installing servers and daemons, UI, app volumes; `server/sharedstorage.go`,
+`store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
+docs/guide/shared-storage.md).
+
 What is planned next: the open GitHub issues.
 
 ## Build and test

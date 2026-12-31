@@ -167,6 +167,7 @@ func main() {
 	go srv.NodeMaintenance(ctx, 30*time.Second)
 	go srv.NetworkIsolation(ctx, 5*time.Second)
 	go srv.GeoDB(ctx, time.Hour)
+	go srv.SharedStorage(ctx, time.Second)
 	go srv.ScheduledDeploys(ctx, 30*time.Second)
 	go srv.CronRunsRecord(ctx, 30*time.Second)
 	go srv.BackupStatsRecord(ctx, time.Minute)

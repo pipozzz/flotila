@@ -13,8 +13,9 @@ namespace "default" {
 namespace "flotila-system" {
   policy = "write"
   # aliases of service volumes for their backups, restores and volume
-  # usage (plugin flotila-alias, render/volumealias.go)
-  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read"]
+  # usage (plugin flotila-alias, render/volumealias.go); the job of shared
+  # storage's CSI plugin (render/sharedstorage.go)
+  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read", "csi-register-plugin"]
   variables {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
@@ -91,5 +92,13 @@ host_volume "flotila-volumes-*" {
   policy = "write"
 }
 host_volume "flotila-docker" {
+  policy = "read"
+}
+# Shared storage: the socket of the node's storage daemon for the CSI plugin
+# job, and which nodes the plugin answers on (server/sharedstorage.go).
+host_volume "flotila-storage" {
+  policy = "write"
+}
+plugin {
   policy = "read"
 }

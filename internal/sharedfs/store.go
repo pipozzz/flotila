@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"regexp"
 	"sync"
 	"time"
@@ -63,23 +64,122 @@ func random() string {
 	return hex.EncodeToString(b)
 }
 
+// Database is the component's database on the Postgres servers.
+const Database = "shared"
+
+// Open connects to the primary that p follows, over its TLS connections.
+func Open(ctx context.Context, p *Primary, user, password string, conns int32) (*pgxpool.Pool, error) {
+	cf, err := pgxpool.ParseConfig("postgres://primary/" + Database + "?sslmode=disable")
+	if err != nil {
+		return nil, err
+	}
+	cf.MaxConns = conns
+	cf.ConnConfig.User, cf.ConnConfig.Password = user, password
+	cf.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec                                                       // no statements of an old primary
+	cf.ConnConfig.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil } // a name for errors
+	cf.ConnConfig.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return p.Dial(ctx) }
+	return pgxpool.NewWithConfig(ctx, cf)
+}
+
 func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
 
-// Init makes or updates the records' schema.
+// schemaVersion goes up with every change of schema.sql, so that a replica of
+// an older release does not put its functions back during an upgrade.
+const schemaVersion = 1
+
+// Init makes or updates the records' schema and where the data goes.
 func (s *Store) Init(ctx context.Context, data S3) error {
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		// Two replicas may start at once.
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(7261001)"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, schema); err != nil {
+		var there bool
+		version := 0
+		if err := tx.QueryRow(ctx, "select to_regclass('flotila.settings') is not null").Scan(&there); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `insert into flotila.settings(bucket, access_key, secret_key) values ($1, $2, $3)
-			on conflict (one) do update set bucket = excluded.bucket, access_key = excluded.access_key, secret_key = excluded.secret_key`,
-			data.Bucket, data.AccessKey, data.SecretKey)
+		if there {
+			if err := tx.QueryRow(ctx, "select coalesce(max(version), 0) from flotila.settings").Scan(&version); err != nil {
+				return err
+			}
+		}
+		if version < schemaVersion {
+			if _, err := tx.Exec(ctx, schema); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `insert into flotila.settings as s (version, bucket, access_key, secret_key) values ($1, $2, $3, $4)
+			on conflict (one) do update set version = greatest(s.version, excluded.version), bucket = excluded.bucket,
+				access_key = excluded.access_key, secret_key = excluded.secret_key
+			where s.version < excluded.version or (s.bucket, s.access_key, s.secret_key) is distinct from (excluded.bucket, excluded.access_key, excluded.secret_key)`,
+			schemaVersion, data.Bucket, data.AccessKey, data.SecretKey)
 		return err
 	})
+}
+
+// Nodes lists the nodes with access: node -> role.
+func (s *Store) Nodes(ctx context.Context) (map[string]string, error) {
+	rows, err := s.DB.Query(ctx, "select node, role::text from flotila.nodes")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	var node, role string
+	_, err = pgx.ForEachRow(rows, []any{&node, &role}, func() error { out[node] = role; return nil })
+	return out, err
+}
+
+// Volume is a volume's record without its secrets.
+type Volume struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // free, held, idle, dirty, fencing
+	Node  string `json:"node,omitempty"`
+	// WaitingNode asked for the volume and has not got it yet.
+	WaitingNode  string    `json:"waiting_node,omitempty"`
+	WaitingSince time.Time `json:"waiting_since,omitzero"`
+}
+
+// Volumes lists the volumes by name.
+func (s *Store) Volumes(ctx context.Context) ([]Volume, error) {
+	rows, err := s.DB.Query(ctx, `select name, state, node, case when w then want_node else '' end, case when w then want_at end
+		from (select *, want_node <> '' and want_at > now() - make_interval(secs => $1) as w from flotila.volumes) v order by name`, wantTTL.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (v Volume, err error) {
+		var at *time.Time
+		if err = r.Scan(&v.Name, &v.State, &v.Node, &v.WaitingNode, &at); at != nil {
+			v.WaitingSince = at.UTC()
+		}
+		return
+	})
+}
+
+// ErrNoVolume: there is no volume of that name.
+var ErrNoVolume = errors.New("no such shared volume")
+
+// Detach takes a volume from the node that holds it whether or not Nomad
+// calls the node lost (its daemon hangs, say): the mount there fails from now
+// on, and the next node that asks gets the volume.
+func (s *Store) Detach(ctx context.Context, name string) error {
+	v := record{name: name}
+	err := s.DB.QueryRow(ctx, "select state, role from flotila.volumes where name = $1", name).Scan(&v.state, &v.role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoVolume
+	}
+	if err != nil || v.state == "free" {
+		return err
+	}
+	// Of the role seen: a node that got the volume meanwhile keeps it.
+	tag, err := s.DB.Exec(ctx, "update flotila.volumes set state = 'fencing', rev = rev + 1 where name = $1 and role = $2 and state <> 'free'", name, v.role)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errChanged
+	}
+	return s.cutOff(ctx, v)
 }
 
 // AddNode lets a node sign in as role with the password.

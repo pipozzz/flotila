@@ -1,6 +1,7 @@
 -- Who holds which shared volume. Changed by the control plane (the owner)
 -- and, for its own volumes only, by a node through the functions below:
--- a node's role has no rights on the tables.
+-- a node's role has no rights on the tables. A change here needs a higher
+-- schemaVersion (store.go) and must work on a database that has the old one.
 --
 --   free -> held -> idle (unmounted cleanly: the same node may take it back)
 --                -> dirty (the mount died: locks may remain, fence first)
@@ -10,6 +11,7 @@ revoke all on schema flotila from public;
 
 create table if not exists flotila.settings (
   one boolean primary key default true check (one),
+  version int not null,
   bucket text not null,
   access_key text not null,
   secret_key text not null
@@ -84,7 +86,7 @@ end $$;
 
 do $$ begin
   create role flotila_nodes nologin;
-exception when duplicate_object then null; end $$;
+exception when duplicate_object or unique_violation then null; end $$;
 revoke all on all functions in schema flotila from public;
 grant usage on schema flotila to flotila_nodes;
 grant execute on function flotila.me(), flotila.mine(), flotila.take(text),

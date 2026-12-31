@@ -61,7 +61,7 @@ func (j *JuiceFS) Staged() map[string]string {
 }
 
 func (j *JuiceFS) url(a Attachment) string {
-	return "postgres://" + a.Role + "@" + j.Meta + "/shared?sslmode=disable&connect_timeout=3&search_path=" + a.Name
+	return "postgres://" + a.Role + "@" + j.Meta + "/" + Database + "?sslmode=disable&connect_timeout=3&search_path=" + a.Name
 }
 
 // env: no secret is in the arguments, which every user of the machine sees.
