@@ -283,7 +283,10 @@ func (s *Server) putAppsDomain(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if dom != "" {
+	// The domain that is set already may cover flotila's own (bootstrap.sh
+	// allows admin.<domain>): saving it again, to give edge DNS its
+	// wildcard, takes no name from anybody.
+	if dom != "" && dom != old.Domain {
 		if err := s.appsDomainClaimConflict(dom); err != nil {
 			httpErr(w, 409, err)
 			return

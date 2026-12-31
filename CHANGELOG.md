@@ -13,6 +13,26 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.90.1] - 2026-12-31
+
+CrowdSec no longer blocks an admin for using flotila's own UI.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. Clusters with CrowdSec on should not wait:
+  with v0.90.0, opening **Templates** could get your address blocked. If you
+  are locked out, it ends by itself after 4 hours, or open the UI from another
+  address and unblock yours under **Edge → CrowdSec**.
+
+### Fixed
+
+- **CrowdSec blocked admins who browsed the UI.** A page asks the API for many
+  paths, the template gallery's logos over a hundred, which read as an
+  aggressive crawl. The UI's own requests do not count any more; refused
+  sign-ins still do.
+- Turning on *Let edge DNS keep \*.…* for an apps domain that also covers
+  flotila's own (`admin.` under it, as bootstrap.sh sets it up) was refused.
+
 ## [0.90.0] - 2026-12-31
 
 Autoscaling groups count only the servers they make, so a group beside your own nodes reacts to load.
