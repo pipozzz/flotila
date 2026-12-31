@@ -136,8 +136,11 @@ labels:
 // Nor do the requests of flotila's own UI count: one page asks for dozens of
 // different API paths (the template gallery for a hundred logos), which reads
 // as an aggressive crawl, and banned the admin who opened it from every
-// domain of the cluster. A 401 still counts, so guessing passwords does too,
-// and so does everything outside /api/ and /assets/.
+// domain of the cluster. A refused POST (401) still counts, so guessing
+// passwords does too, and so does everything outside /api/ and /assets/. A
+// refused GET does not: images carry no token, so for someone signed in with
+// the install token every logo answers 401. One instance's tags are enough:
+// a line per replica would restart the agents on every upgrade.
 const crowdsecRegistry = `name: flotila/registry-whitelist
 description: "Docker clients of flotila's build registry, and flotila's own UI"
 filter: "evt.Meta.service == 'http'"
@@ -148,8 +151,8 @@ whitelist:
 {{- range service "flotila-registry|any" }}{{ range .Tags }}{{ if . | contains "flotila.domain=" }}
     - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}'"
 {{- end }}{{ end }}{{ end }}
-{{- range service "flotila|any" }}{{ range .Tags }}{{ if . | contains "flotila.domain=" }}
-    - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}' && evt.Meta.http_status != '401' && (evt.Meta.http_path startsWith '/api/' || evt.Meta.http_path startsWith '/assets/')"
+{{- with service "flotila|any" }}{{ range (index . 0).Tags }}{{ if . | contains "flotila.domain=" }}
+    - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}' && !(evt.Meta.http_status == '401' && evt.Meta.http_verb == 'POST') && (evt.Meta.http_path startsWith '/api/' || evt.Meta.http_path startsWith '/assets/')"
 {{- end }}{{ end }}{{ end }}
 `
 
