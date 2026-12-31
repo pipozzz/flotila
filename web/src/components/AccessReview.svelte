@@ -5,6 +5,7 @@
   // to filter on, revoking selected rows through their own routes after one
   // confirmation, a CSV export and a "reviewed" mark with an optional
   // reminder interval (GET/POST/PUT /api/projects/{p}/access-review…).
+  import { plural } from '../lib/plural.js'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -123,7 +124,7 @@
       <span class={rev.overdue ? 'font-medium text-warn' : 'text-muted'}>
         {#if rev.last_review}Last reviewed {ago(rev.last_review.at)} by <span class="font-medium text-ink">{rev.last_review.by}</span>{#if rev.last_review.note}{' '}<span class="text-faint">({rev.last_review.note})</span>{/if}{:else}Never reviewed{/if}{#if rev.overdue}: review overdue{:else if rev.due_at}; next due {date(rev.due_at)}{/if}
       </span>
-      <span class="text-muted">{rev.rows.length} principals, {flagged} flagged</span>
+      <span class="text-muted">{plural(rev.rows.length, 'entry', 'entries')}, {flagged} flagged</span>
       <span class="ml-auto flex flex-wrap gap-2">
         <button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={exportCSV}><Icon name="download" class="size-3.5" />Export CSV</button>
         {#if editable}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => (attestOpen = true)}><Icon name="stamp" class="size-3.5" />Mark as reviewed</button>{/if}
@@ -252,7 +253,7 @@
 <Modal bind:open={attestOpen} title="Mark as reviewed">
   {#snippet children()}
     <div class="grid gap-3 text-ink">
-      <p class="text-[13px] text-muted">Records that you reviewed this project's access now ({rev?.rows.length ?? 0} principals, {flagged} flagged). The last 20 reviews are kept.</p>
+      <p class="text-[13px] text-muted">Records that you reviewed this project's access now ({plural(rev?.rows.length ?? 0, 'entry', 'entries')}, {flagged} flagged). The last 20 reviews are kept.</p>
       <label class="grid gap-1 text-[12px] text-muted" for="ar-note">Note (optional)
         <textarea id="ar-note" class="input min-h-20 py-2 text-[13px]" maxlength="1000" bind:value={note} placeholder="What was checked or removed"></textarea>
       </label>

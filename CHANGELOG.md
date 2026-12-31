@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Changed
+
+- The short form of a new app no longer asks for secret and not secret keys;
+  they are under *Show all settings*. A new add-on shows the CPU it reserves
+  instead of 0.
+- The screenshots on flotila.dev show today's tabs.
+
 ## [0.91.0] - 2026-12-31
 
 The Cluster page shows what runs in each node pool, and an outage no longer makes an autoscaling group add a server.

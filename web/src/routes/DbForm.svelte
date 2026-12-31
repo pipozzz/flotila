@@ -64,7 +64,7 @@
   const linkChosen = $derived(Object.entries(linkPicks).filter(([, p]) => p.on))
   let version = $state('')
   let memory = $state(512)
-  let cpu = $state(0)
+  let cpu = $state(500) // what an unset one gets
   // Size presets (#834): a pick sets CPU and memory (the record keeps numbers).
   let sizeInfo = $state({ presets: defaultPresets, currency: '' })
   loadPresets(where.project ?? '').then((r) => { sizeInfo = r })
@@ -197,7 +197,7 @@
     loading = true; loadError = null
     api.db(id).then(({ addon: db, etag: et }) => {
       etag = et ?? ''
-      name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
+      name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu || 500
       ext0 = ext = db.extensions?.[0] ?? ''
       pgExt = [...(db.pg_extensions ?? [])]; pgExt0 = [...pgExt]
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
@@ -481,7 +481,7 @@
       <div class="sm:col-span-2">
         <SizePresetPicker id="d-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={cpu || 500} mem={memory} onpick={(p) => { cpu = p.cpu; memory = p.memory_mb }} label="{dbNoun(kind) === 'service' ? 'Service' : 'Database'} size" />
       </div>
-      <Field label="CPU" id="d-cpu" optional hint="MHz reserved; empty = 500."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
+      <Field label="CPU" id="d-cpu" hint="Reserved."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
     </div>
   </section>
