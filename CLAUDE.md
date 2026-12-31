@@ -2758,6 +2758,14 @@ leaves the bucket 35 days in `deleted/<day>`), `POST .../copy[/restore]` (no cop
 during a restore or after a failed one), record `flotila/shared-storage-copy`,
 `server/storagecopy.go`, `render/storagecopy.go`; not yet: metadata restore,
 another bucket or keys while there are volumes;
+a database server either on a given address (the command) or made in a cloud
+account (`POST .../servers {cloud, location, type}`, `GET
+.../clouds/{name}` the offer: the network holding the cluster's servers,
+sizes >= 2 CPU/4 GB, label `flotila-storage`, join command as user data,
+`StorageHost.Machine`, deleted only while its database never reported;
+`server/storagecloud.go`, `autoscale/private.go`,
+`StorageServerCloud.svelte`); `test/bootstrap/storage.sh` runs the command on
+a bare machine;
 `server/sharedstorage.go`, `server/storageservers.go`,
 `store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
 docs/guide/shared-storage.md).

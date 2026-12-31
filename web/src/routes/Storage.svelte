@@ -11,11 +11,15 @@
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import CloudAccountModal from '../components/CloudAccountModal.svelte'
+  import StorageServerCloud from '../components/StorageServerCloud.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago, bytes } from '../lib/format.js'
   import { plural } from '../lib/plural.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { providers } from '../lib/autoscaling.js'
 
   let s = $state(null)
   let error = $state(null)
@@ -34,6 +38,10 @@
   const good = (h) => ['running', 'streaming'].includes(h.state)
   const nodes = $derived(s?.nodes ?? [])
   const volumes = $derived(s?.volumes ?? [])
+  // Apps whose volumes are still on a node's disk: they stay there until moved.
+  let apps = $state([])
+  $effect(() => { if (s?.configured) api.apps().then((l) => (apps = l)).catch(() => {}) })
+  const onNodes = $derived(apps.filter((a) => a.services?.some((x) => x.volumes) && !volumes.some((v) => v.app === a.id)))
   const lastBackup = $derived((s?.installed ?? []).map((h) => h.last_backup).filter(Boolean).sort().at(-1))
   const role = (h) => h.role === 'primary' ? 'Primary' : h.sync?.role === 'sync_standby' ? 'Synchronous copy' : h.role === 'replica' ? 'Copy' : '—'
   const tone = { ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', fail: 'bg-bad/10 text-bad' }
@@ -82,18 +90,32 @@
     } catch (x) { saveError = x.message } finally { saving = false }
   }
 
-  // Add a database server: its address, then the command to run on it.
+  // Add a database server: flotila makes it in a cloud account, or the
+  // address of one's own machine and then the command to run on it.
+  let how = $state('own')
+  let accounts = $state(null)
+  let accountOpen = $state(false)
+  let pick = $state(null) // {cloud, location, type}, null until complete
+  let pickPrice = $state('')
   let addOpen = $state(false)
   let address = $state('')
   let addError = $state('')
   let adding = $state(false)
   let cmd = $state(null)
-  function openAdd() { address = ''; addError = ''; cmd = null; addOpen = true }
-  async function add(a) {
-    adding = true; addError = ''
-    try { cmd = await api.addStorageServer(a.trim()); load() } catch (e) { addError = e.message } finally { adding = false }
+  async function openAdd() {
+    address = ''; addError = ''; cmd = null; pick = null
+    try { accounts = await api.clouds() } catch { accounts = [] }
+    how = accounts.length ? 'cloud' : 'own'
+    addOpen = true
   }
-  function command(h) { address = h.address; addError = ''; cmd = null; addOpen = true; add(h.address) }
+  async function add(body) {
+    adding = true; addError = ''
+    try { cmd = await api.addStorageServer(body); load() } catch (e) { addError = e.message } finally { adding = false }
+  }
+  function submitAdd(e) { e.preventDefault(); if (how === 'own') add({ address: address.trim() }); else if (pick) add(pick) }
+  function command(h) { how = 'own'; address = h.address; addError = ''; cmd = null; addOpen = true; add({ address: h.address }) }
+  // The dialog of the account takes the place of this one and gives it back.
+  function connect() { addOpen = false; accountOpen = true }
   const added = $derived(cmd && servers.find((h) => h.name === cmd.name))
 
   // Confirmations. The API answers 409 with "?force=true" where going on
@@ -114,7 +136,8 @@
       else { askOpen = false; toast(e.message, 'bad', 8000) }
     } finally { busy = false }
   }
-  const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
+  const machineAt = (h) => `${h.machine.name} in ${providers[h.machine.provider]?.name ?? h.machine.provider} (${h.machine.cloud})`
+  const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: h.machine && ['waiting', 'installing'].includes(h.state) ? `It has not started yet, so its machine ${machineAt(h)} is deleted, too.` : `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}${h.machine ? ` The machine ${machineAt(h)} keeps costing money until you delete it there.` : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
   const detach = (v) => confirm({ title: `Take ${v.name} from ${v.node_name}?`, text: `Only when ${v.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${v.node_name}`, run: () => api.detachSharedVolume(v.name) })
   const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
   const removeAll = () => confirm({ title: 'Remove shared storage?', text: s.managed ? 'The database servers stop and the nodes no longer mount volumes. The data stays on the servers and in the buckets, but setting it up again starts empty.' : 'The nodes no longer mount volumes. Your database servers and the bucket stay as they are.', button: 'Remove', done: 'Shared storage removed', run: (f) => api.deleteSharedStorage(f) })
@@ -164,7 +187,7 @@
   {:else if !s.configured}
     <EmptyState icon="layers" title="Not set up" class="mt-6">
       <ul class="mt-3 grid max-w-lg gap-1.5 text-left text-[13px] text-muted">
-        <li class="flex gap-2"><Icon name="server" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">Two machines outside the cluster</b> with Debian or Ubuntu in its private network. flotila installs the database on them with one command each.</span></li>
+        <li class="flex gap-2"><Icon name="server" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">Two machines outside the cluster</b> in its private network, for the database. flotila creates them at Hetzner or DigitalOcean, or gives you a command for each of your own.</span></li>
         <li class="flex gap-2"><Icon name="layers" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">An S3 bucket</b> for the files.</span></li>
         <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata and a copy of the files, best at another provider.</span></li>
       </ul>
@@ -192,7 +215,7 @@
           <h2 id="h-ss" class="text-[15px] font-semibold">Database servers</h2>
           <p class="text-[12.5px] text-muted">{s.managed ? 'Postgres under Patroni on machines outside the cluster. The second one has every change before it counts and takes over by itself.' : 'Your own Postgres servers under Patroni.'}</p>
         </div>
-        {#if s.managed && servers.length < 3}<button type="button" class={servers.length < 2 ? 'btn-primary' : 'btn-outline'} onclick={openAdd}><Icon name="plus" class="size-3.5" />Add server</button>{/if}
+        {#if s.managed && servers.length < 3}<button type="button" id="add-server" class={servers.length < 2 ? 'btn-primary' : 'btn-outline'} onclick={openAdd}><Icon name="plus" class="size-3.5" />Add server</button>{/if}
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[13px]">
@@ -202,9 +225,10 @@
           <tbody class="divide-y divide-line">
             {#each servers as h (h.name)}
               <tr>
-                <td class="px-5 py-2.5"><span class="font-medium">{h.name}</span>{#if h.address !== h.name}<span class="mono block text-[12px] text-faint">{h.address}</span>{/if}</td>
+                <td class="px-5 py-2.5"><span class="font-medium">{h.name}</span>{#if h.address !== h.name}<span class="mono block text-[12px] text-faint">{h.address}</span>{/if}{#if h.machine}<span class="block text-[12px] text-faint">{h.machine.name} · {h.machine.type} · {h.machine.location}</span>{/if}</td>
                 <td class="px-3 py-2.5">
                   {#if h.state === 'waiting'}{@render chip('Waiting for its command', 'bg-info/10 text-info')}
+                  {:else if h.state === 'installing'}{@render chip('Installing', 'bg-info/10 text-info')}
                   {:else if good(h)}{@render chip('Running', tone.ok)}
                   {:else}{@render chip(h.state === 'error' ? 'Error' : h.state, tone.warn)}{/if}
                   {#if h.message}<span class="mt-1 block max-w-sm break-words text-[12px] text-bad">{h.message}</span>{/if}
@@ -214,7 +238,7 @@
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
                   {#if s.managed}<div class="flex justify-end gap-1">
-                    <button type="button" class="{h.state === 'waiting' ? 'btn-outline' : 'btn-ghost'} h-8 px-2.5 text-[12.5px]" onclick={() => command(h)} aria-label="Install command of {h.name}">Command</button>
+                    {#if h.state !== 'installing'}<button type="button" class="{h.state === 'waiting' ? 'btn-outline' : 'btn-ghost'} h-8 px-2.5 text-[12.5px]" onclick={() => command(h)} aria-label="Install command of {h.name}">Command</button>{/if}
                     <button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] text-bad" onclick={() => removeServer(h)} aria-label="Remove {h.name}">Remove</button>
                   </div>{/if}
                 </td>
@@ -290,6 +314,9 @@
           </tbody>
         </table>
       </div>
+      {#if onNodes.length}
+        <p class="border-t border-line px-5 py-3 text-[12.5px] text-muted">Still on a node's disk: {#each onNodes as a, i (a.id)}{i ? ', ' : ''}<a class="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink" href={href.app(a.id)}>{a.id.replaceAll('--', '/')}</a>{/each}. To move them here, choose <b class="font-medium text-ink">Move volumes…</b> on the app's page.</p>
+      {/if}
     </section>
 
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-sn">
@@ -349,31 +376,49 @@
 
 <Modal bind:open={addOpen} wide title={cmd ? `Install ${cmd.name}` : 'Add a database server'}>
   {#if cmd}
+    {#if cmd.machine}<p class="text-[13px]"><span class="mono">{cmd.machine.name}</span> is created and installs Postgres, Patroni and a firewall by itself in about three minutes. You can close this.</p>
+    {:else}
     <p class="text-[13px]">Run this as root on <span class="mono">{cmd.address}</span>. It installs Postgres, Patroni and a firewall in about two minutes; running it again repairs an installation.</p>
     <div class="mt-3 flex items-start gap-1 rounded-lg border border-line bg-surface-2 p-2.5">
       <pre class="mono min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all text-[12px]">{cmd.command}</pre><Copy text={cmd.command} label="Copy the command" />
     </div>
     <p class="mt-2 text-[12px] text-faint">The command holds a token for this server only, valid until {exact(cmd.expires)}.</p>
+    {/if}
     <p class="mt-3 text-[13px]" role="status">
       {#if added && good(added)}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />{added.name} is running</span>
-      {:else if added && added.state !== 'waiting'}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{added.message ? `${added.name}: ${added.message}` : `${added.name} is starting…`}</span>
+      {:else if added && !['waiting', 'installing'].includes(added.state)}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{added.message ? `${added.name}: ${added.message}` : `${added.name} is starting…`}</span>
       {:else}<span class="inline-flex items-center gap-1.5 text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Waiting for the server…</span>{/if}
     </p>
   {:else}
-    <form id="ss-add" onsubmit={(e) => { e.preventDefault(); add(address) }}>
-      <Field label="Private IP address" id="ss-ad" error={addError} hint="A machine with Debian or Ubuntu in the cluster's private network that is not a node of it.">
-        <input id="ss-ad" class="input mono" bind:value={address} placeholder="10.0.0.31" autocomplete="off" />
-      </Field>
+    <form id="ss-add" class="grid gap-4" onsubmit={submitAdd}>
+      <Choice bind:value={how} label="Where the server comes from" disabled={adding} options={[
+        { value: 'cloud', title: 'Create it for me', sub: 'At Hetzner or DigitalOcean, installed by itself', icon: 'cloud' },
+        { value: 'own', title: 'My own machine', sub: 'One command to run on it', icon: 'server' }]} />
+      {#if how === 'own'}
+        <Field label="Private IP address" id="ss-ad" error={addError} hint="A machine with Debian or Ubuntu in the cluster's private network that is not a node of it.">
+          <input id="ss-ad" class="input mono" bind:value={address} placeholder="10.0.0.31" autocomplete="off" />
+        </Field>
+      {:else if !accounts?.length}
+        <div class="rounded-lg border border-line bg-surface-2 p-4 text-[13px]">
+          <p class="text-muted">flotila needs an API token of the cloud your cluster runs in.</p>
+          <button type="button" class="btn-outline mt-3" onclick={connect}><Icon name="plus" class="size-3.5" />Add a cloud account</button>
+        </div>
+      {:else}
+        <StorageServerCloud {accounts} disabled={adding} bind:pick bind:price={pickPrice} />
+        {#if addError}<p role="alert" class="text-[12.5px] text-bad">{addError}</p>{/if}
+      {/if}
     </form>
   {/if}
   {#snippet footer()}
     {#if cmd}<button type="button" class="btn-primary" onclick={() => (addOpen = false)}>Done</button>
     {:else}
       <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
-      <button type="submit" form="ss-add" class="btn-primary" disabled={adding || !address.trim()}>{adding ? 'Adding…' : 'Add'}</button>
+      <button type="submit" form="ss-add" class="btn-primary" disabled={adding || (how === 'own' ? !address.trim() : !pick)}>{how === 'own' ? (adding ? 'Adding…' : 'Add') : adding ? 'Creating the server…' : `Create server${pickPrice ? ` · ${pickPrice}/month` : ''}`}</button>
     {/if}
   {/snippet}
 </Modal>
+
+<CloudAccountModal bind:open={accountOpen} onsaved={openAdd} />
 
 <Modal bind:open={askOpen} title={ask?.title}>
   <p class="text-[13px]">{ask?.text}</p>

@@ -13,6 +13,31 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-31
+
+flotila creates the database servers of shared storage by itself.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. An autoscaling group can no longer be named
+  `flotila-storage`.
+
+### Added
+
+- **Shared storage: *Add server* creates the machine for you.** Choose a location
+  and a size; flotila creates the server at Hetzner or DigitalOcean in the
+  cluster's private network and it installs itself at its first boot. The
+  command for a machine of your own stays as the other choice
+  ([docs](https://flotila.dev/guide/shared-storage#servers-flotila-creates)).
+- The Shared storage page lists apps whose volumes are still on a node's disk.
+
+### Fixed
+
+- Shared storage could take more than a quarter of an hour to mount after it was
+  set up: its plugin gave up before the nodes had installed what it needs.
+- A volume made while shared storage was still being set up went to a node's disk
+  without a word; the deploy now says so.
+
 ## [0.95.0] - 2026-12-31
 
 Even out the nodes with one button, and moved services keep their data.

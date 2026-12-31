@@ -53,6 +53,17 @@ func (s *Server) sharedUsable() bool {
 	return false
 }
 
+// sharedNow is sharedUsable for new volumes; late: it is set up, but no node
+// mounts it yet.
+func (s *Server) sharedNow(late *bool) bool {
+	ok := s.sharedUsable()
+	if !ok {
+		rec, _, _ := s.shared(false)
+		*late = rec != nil
+	}
+	return ok
+}
+
 // sharedReady is the connection to the metadata database, once it answers.
 func (s *Server) sharedReady(ctx context.Context) (*store.SharedStorage, *sharedConn, error) {
 	rec, c, err := s.shared(false)

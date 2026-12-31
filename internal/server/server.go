@@ -509,6 +509,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/shared-storage", s.need(A, s.putSharedStorage))
 	mux.HandleFunc("DELETE /api/shared-storage", s.need(A, s.deleteSharedStorage))
 	mux.HandleFunc("POST /api/shared-storage/servers", s.need(A, s.addStorageServer))                 // the command that installs a database server
+	mux.HandleFunc("GET /api/shared-storage/clouds/{name}", s.need(A, s.storageCloudOffer))           // what a cloud account has for a new one
 	mux.HandleFunc("DELETE /api/shared-storage/servers/{name}", s.need(A, s.removeStorageServer))     // ?force=true
 	mux.HandleFunc("POST /api/shared-storage/backup", s.need(A, s.backupSharedStorage))               // of the metadata, now
 	mux.HandleFunc("POST /api/shared-storage/copy", s.need(A, s.copySharedStorage))                   // the files to the second bucket, now
@@ -1439,7 +1440,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	// container.no_new_privileges: on for new services, kept when left out.
 	a.DefaultNoNewPrivileges(old)
 	// volumes' storage: kept, and shared storage for a new service's.
-	a.DefaultVolumeStorage(old, s.sharedUsable)
+	onNode := false
+	a.DefaultVolumeStorage(old, func() bool { return s.sharedNow(&onNode) })
 	if code, err := s.checkVolumeStorage(&a, old); err != nil {
 		httpErr(w, code, err)
 		return
@@ -1508,6 +1510,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol := appViolations(ps, &a)
+	if onNode {
+		viol.Warn = append(viol.Warn, "volumes: shared storage is not ready yet, so the new volumes are on a node's disk; Move volumes on the app's page takes them there later")
+	}
 	lic, noSBOM, err := s.checkLicenses(ps, &a, old)
 	if err != nil {
 		httpErr(w, 502, err)

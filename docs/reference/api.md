@@ -514,9 +514,18 @@ PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","pa
                                  passwords itself (admin)
 POST   /api/shared-storage/servers   {"address":"10.0.0.31"} → {name, address, command, expires}:
                                  a database server; run the command on it as root within a
-                                 day. The same address again: a new command (admin)
-DELETE /api/shared-storage/servers/{name}   its database stops, its data stays; 409 while no
-                                 other server is known to have all the data (?force=true) (admin)
+                                 day. The same address again: a new command.
+                                 {"cloud","location","type"}: flotila creates the machine in
+                                 the cloud account and it installs itself → {name, address,
+                                 machine}; answers when it has its private address, up to two
+                                 minutes (admin)
+GET    /api/shared-storage/clouds/{name}   what the cloud account has for one: network,
+                                 locations, types with prices, SSH keys; 422 when the
+                                 cluster is not in one of its networks (admin)
+DELETE /api/shared-storage/servers/{name}   its database stops, its data stays (a machine
+                                 flotila created whose database never started is deleted);
+                                 409 while no other server is known to have all the data
+                                 (?force=true) (admin)
 POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
 POST   /api/shared-storage/copy     copy the files to the second bucket now → 202 (admin)
 POST   /api/shared-storage/copy/restore   bring files missing in the bucket back from the copy

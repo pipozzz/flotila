@@ -109,6 +109,10 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if name == storageCloudGroup {
+		httpErr(w, 422, fmt.Errorf("autoscaling group: %s is the label of shared storage's database servers", name))
+		return
+	}
 	g.Name, g.CountsOwn = name, true
 	if err := groupDefaults(&g); err != nil {
 		httpErr(w, 422, err)

@@ -1110,7 +1110,9 @@ export const api = {
   sharedStorage: () => req('GET', '/api/shared-storage'),
   putSharedStorage: (body) => req('PUT', '/api/shared-storage', body),
   deleteSharedStorage: (force) => req('DELETE', `/api/shared-storage${force ? '?force=true' : ''}`),
-  addStorageServer: (address) => req('POST', '/api/shared-storage/servers', { address }),
+  addStorageServer: (body) => req('POST', '/api/shared-storage/servers', body), // {address} or {cloud, location, type}
+  // What a cloud account has for one: {provider, network, locations, location, types, ssh_keys}.
+  storageCloud: (name) => req('GET', `/api/shared-storage/clouds/${enc(name)}`),
   removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
   backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
   // Delete a shared volume no app has: its files go an hour later.

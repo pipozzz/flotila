@@ -4353,6 +4353,13 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   bootstrap.sh. Names are never used twice, and each setup has an ID in the
   Patroni scope and the backup path, so an old server or an earlier setup's
   data cannot mix with a new one.
+- **A machine in a cloud account is the same server.** flotila creates it with
+  the join command as user data, repeated until its document is there, since the
+  document needs the private address the provider gives it. It asks for nothing
+  the account can answer: the network is the one with the cluster's servers in
+  its range. The machines carry the label `flotila-storage`, a name no
+  autoscaling group may have, so the autoscaler never lists or deletes them.
+  flotila deletes one only when its database never reported.
 - **Mounts reach Postgres through the daemon, which speaks its protocol**
   (`sharedfs/proxy.go`). JuiceFS hands a lost connection to the app as an I/O
   error and repeats a transaction only for "bad connection". The proxy

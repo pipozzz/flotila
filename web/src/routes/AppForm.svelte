@@ -1147,7 +1147,7 @@
       draft.clear()
       const msg = r?.waiting === 'deploy_key' ? 'Saved: add the deploy key to the repository, then press Deploy' : r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
-      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of r?.warnings ?? []) toast(/^(backups|env|volumes): /.test(w) ? w.replace(/^\w+: /, '') : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id || r?.waiting === 'deploy_key' ? 'builds' : 'overview'))
     } catch (e) {
@@ -1175,7 +1175,7 @@
         window.scrollTo({ top: 0, behavior: smooth() })
         return false
       }
-      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(/^(backups|env|volumes): /.test(w) ? w.replace(/^\w+: /, '') : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       toast(`Created ${nd.name}; saving the app…`)
       await refresh()
       links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', database: '', more: [], ro: { on: false, env: replicaEnv(nd.env.trim()) } }

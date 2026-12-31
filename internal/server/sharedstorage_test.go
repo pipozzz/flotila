@@ -505,7 +505,11 @@ func TestAppSharedVolumes(t *testing.T) {
 	if !x.sharedUsable() {
 		t.Fatal("not usable")
 	}
-	a.DefaultVolumeStorage(nil, x.sharedUsable)
+	late := false
+	a.DefaultVolumeStorage(nil, func() bool { return x.sharedNow(&late) })
+	if late {
+		t.Error("late, but usable")
+	}
 	if err := x.ensureAppVolumes(a); err != nil {
 		t.Fatal(err)
 	}
