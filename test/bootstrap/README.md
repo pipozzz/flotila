@@ -15,6 +15,7 @@ test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against 
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/netiso.sh             # after up.sh (NODES=3): network isolation off/audit/enforce between two projects
+test/bootstrap/storage.sh            # alone, without up.sh: the join command of a shared storage database server on a bare machine
 test/bootstrap/security.sh           # after up.sh (NODES=1 is enough): outbound guard, capped tokens,
                                      # SQL console client commands, cp uploads, terminal recording
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades

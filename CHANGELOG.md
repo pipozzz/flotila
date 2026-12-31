@@ -38,6 +38,8 @@ Even out the nodes with one button, and moved services keep their data.
   they moved to another node: Nomad refused the copy because the server nodes'
   certificate lacked the name `client.global.nomad`. A health check names nodes
   that still have the old certificate.
+- The command for a database server of shared storage stopped on a new machine
+  with `install: invalid user: 'postgres'`.
 
 ## [0.94.0] - 2026-12-31
 

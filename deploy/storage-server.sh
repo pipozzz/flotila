@@ -555,7 +555,7 @@ join() {
 		mv $DATA/pg$PG "$aside"
 		log "the database of an earlier setup is in $aside now; delete it when nobody needs it"
 	fi
-	install -d -o postgres -g postgres -m 0700 $DATA
+	mkdir -p $DATA # apply gives it to postgres, a user the packages make
 	item setup >$DATA/setup
 	apply 1
 	systemctl restart flotila-storage-agent
