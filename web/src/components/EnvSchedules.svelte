@@ -89,9 +89,9 @@
 </script>
 
 <section class="card mt-6 p-5" aria-labelledby="h-envsched">
-  <div class="flex items-start gap-4">
+  <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="clock" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-envsched" class="text-[15px] font-semibold">Environment schedules</h2>
       <p class="mt-0.5 text-[13px] text-muted">Pause a whole environment at set times, e.g. staging off at night and over the weekend, and resume it in the morning. Every app of the environment is paused, apps added later included; a scheduled resume never resumes an app someone paused by hand. Resuming one app or the whole environment by hand lasts until the next entry. Freezes do not hold a schedule; protected environments cannot have one.</p>
     </div>

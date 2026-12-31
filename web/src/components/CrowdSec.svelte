@@ -92,7 +92,7 @@
 
 <section class="mt-10" aria-labelledby="h-cs">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-cs" class="flex items-center gap-2 text-[18px] font-semibold tracking-tight">CrowdSec
         {#if c}<span class="rounded-full px-2 py-0.5 text-[12px] font-medium {c.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{c.enabled ? 'On' : 'Off'}</span>{/if}
       </h2>

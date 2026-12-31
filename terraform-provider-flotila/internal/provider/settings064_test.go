@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -129,5 +130,17 @@ func TestCostsState(t *testing.T) {
 	}
 	if got := costsState(nil, &costsModel{}); got == nil || got.Anomalies != nil {
 		t.Fatal("costs {}")
+	}
+}
+
+func TestDigestState(t *testing.T) {
+	prior := &digestModel{Frequency: types.StringValue("weekly"), Day: types.StringNull(), Hour: types.Int64Value(8), TimeZone: types.StringNull(),
+		Channels: listOf([]string{"team"}, types.ListNull(types.StringType)), CostReport: types.BoolNull()}
+	b := digestBody(prior, []string{"team"})
+	if got := digestState(b, prior); !reflect.DeepEqual(got, prior) {
+		t.Fatalf("%+v, want %+v", got, prior)
+	}
+	if digestState(b, nil) != nil || digestState(nil, prior) != nil {
+		t.Fatal("not managed here / removed")
 	}
 }

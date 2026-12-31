@@ -37,7 +37,7 @@
 
 <section class="card mb-4 p-4" aria-labelledby="h-diag" aria-busy={busy}>
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-diag" class="text-[15px] font-semibold">Diagnose</h2>
       <p class="mt-0.5 text-[12.5px] text-muted">What is wrong with this app and what to do, read now from its instances, last deploy, health, the edge, databases, env, volumes, alerts and logs.</p>
     </div>

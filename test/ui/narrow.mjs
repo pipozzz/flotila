@@ -194,6 +194,20 @@ const probe = `(() => {
     bad: bad.slice(0, 5).map((el) => { const i = inner(el); return where(el) + (i !== el ? ' ← ' + where(i) : '') }) }
 })()`
 
+// Text squeezed into a sliver beside buttons or columns: 40 characters or
+// more in six lines or more of under 150 px. Its row should wrap instead
+// (class "row-text" on the text beside buttons).
+const slivers = `(() => {
+  const out = []
+  for (const el of document.querySelectorAll('main *')) {
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()
+    if (text.length < 40) continue
+    const r = el.getBoundingClientRect(), lh = parseFloat(getComputedStyle(el).lineHeight) || 18
+    if (r.width && r.width < 150 && r.height >= 6 * lh - 1) out.push(Math.round(r.width) + ' px: "' + text.slice(0, 50) + '…"')
+  }
+  return out
+})()`
+
 // Touch targets: visible controls smaller than 44 × 44 px (inline links in
 // running text are exempt, as WCAG 2.5.5 allows).
 const targets = `(() => {
@@ -272,7 +286,11 @@ try {
     const r = await js(probe)
     if (r.scroll > r.width + 1 || r.bad.length) {
       fail(pg.name, `page ${r.scroll} px wide at ${r.width}: ${r.bad.join('; ') || '(no element found)'}`)
-    } else console.log(`ok   ${pg.name}`)
+    } else {
+      const thin = await js(slivers)
+      if (thin.length) fail(pg.name, `squeezed text: ${thin.slice(0, 4).join('; ')}`)
+      else console.log(`ok   ${pg.name}`)
+    }
     if (opt.shots) {
       mkdirSync(opt.shots, { recursive: true })
       const { data } = await s('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })

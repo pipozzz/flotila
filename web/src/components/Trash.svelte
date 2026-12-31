@@ -61,7 +61,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-trash">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-bad/10 text-bad"><Icon name="rotate" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <div>
         <h2 id="h-trash" class="inline text-[15px] font-semibold">Trash</h2>
         <HelpLink class="ml-1" key="card.trash" />
@@ -82,7 +82,7 @@
       {#each list as e (e.id)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
           <span class="flex size-8 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name={e.kind === 'addon' ? 'db' : 'box'} class="size-4" /></span>
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="truncate text-[13.5px]"><span class="mono font-medium">{e.environment}/{e.name}</span> <span class="text-faint">· {what(e)}</span>
               {#if e.status === 'failed'}<span class="ml-1 rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad" title={e.error}>purge failed</span>{:else if e.status !== 'trashed'}<span class="ml-1 rounded-md bg-warn/10 px-1.5 py-0.5 text-[11px] font-semibold text-warn">{e.status}…</span>{/if}
             </p>

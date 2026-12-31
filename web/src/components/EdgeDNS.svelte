@@ -88,7 +88,7 @@
 
 <section class="mt-10" aria-labelledby="h-edns">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-edns" class="flex items-center gap-2 text-[18px] font-semibold tracking-tight">Edge DNS
         {#if d}<span class="rounded-full px-2 py-0.5 text-[12px] font-medium {d.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{d.enabled ? 'On' : 'Paused'}</span>{/if}
       </h2>

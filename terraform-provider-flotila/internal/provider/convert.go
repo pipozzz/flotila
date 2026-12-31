@@ -35,6 +35,23 @@ func listOf(vals []string, prior types.List) types.List {
 	return types.ListValueMust(types.StringType, el)
 }
 
+// domainsOf is listOf for a service's domains: "auto" stays as written where
+// the server answers with the name it gave (a name under the apps domain), or
+// every plan would show a change.
+func domainsOf(vals []string, prior types.List) types.List {
+	out := listOf(vals, prior)
+	if prior.IsNull() || prior.IsUnknown() || len(prior.Elements()) != len(vals) {
+		return out
+	}
+	el := out.Elements()
+	for i, p := range prior.Elements() {
+		if s, ok := p.(types.String); ok && s.ValueString() == "auto" {
+			el[i] = s
+		}
+	}
+	return types.ListValueMust(types.StringType, el)
+}
+
 func strMap(ctx context.Context, m types.Map) map[string]string {
 	if m.IsNull() || m.IsUnknown() {
 		return nil

@@ -85,7 +85,7 @@
       {#each list as f, i (i)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
           <Icon name={f.cron ? 'rotate' : 'clock'} class="size-4 text-muted" />
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="text-[13.5px] font-medium">{windowText(f)}</p>
             <p class="text-[12.5px] text-muted">
               {#if f.environments?.length}{#each f.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if}{#if f.reason}{' '}· {f.reason}{/if}

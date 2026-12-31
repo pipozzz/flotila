@@ -95,6 +95,13 @@ environments:
 - `idle_days`: the window of the [idle app report](/guide/costs#idle-apps)
   (0-90, default 14, 0: no `app_idle` events or digest section; left out:
   kept; admins only).
+- `signatures` ([image signatures](/guide/signatures)), `access`
+  ([just-in-time access](/guide/access)), `digest`
+  ([digest](/guide/notifications#digests)), `pipeline`
+  ([release pipeline](/guide/promote#release-pipelines)), `costs`
+  ([cost anomalies](/guide/costs#cost-anomalies)), `backups` and `secrets`
+  ([stale secrets](/guide/env#stale-secrets)) take what the project's PUT
+  takes (left out: kept; `{}` removes them; admins only).
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
   (`cpu`, `memory_mb`, `apps`, `addons`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).
@@ -296,20 +303,76 @@ projects, databases, apps, env groups and image watches (`flotila_project`,
 waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
 ground without Terraform; use one of the two per project.
 
-The provider is published to the Terraform Registry as
-[`pipozzz/flotila`](https://registry.terraform.io/providers/pipozzz/flotila/latest)
-(its own versions, `terraform-provider/v*` tags), with the reference for
-each resource there:
+The provider is not in the Terraform Registry yet: build it (Go needed) and
+point Terraform or OpenTofu at the binary. The reference of every resource is
+in [its docs](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila/docs).
+
+```sh
+go install github.com/pipozzz/flotila/terraform-provider-flotila@main
+cat >> ~/.terraformrc <<EOF
+provider_installation {
+  dev_overrides { "pipozzz/flotila" = "$(go env GOPATH)/bin" }
+  direct {}
+}
+EOF
+```
+
+With the override there is no `terraform init` for this provider; run
+`terraform plan` right away.
 
 ```hcl
 terraform {
   required_providers {
-    flotila = { source = "pipozzz/flotila", version = "~> 0.1" }
+    flotila = { source = "pipozzz/flotila" }
   }
 }
 
 provider "flotila" {}   # FLOTILA_URL and FLOTILA_TOKEN (an API token)
 ```
+
+### Pulumi
+
+Pulumi uses the same provider: `pulumi package add` makes an SDK of it in
+the language of your project (TypeScript, Python, Go, C#, Java) from the
+binary installed above:
+
+```sh
+export FLOTILA_URL=https://flotila.example.com FLOTILA_TOKEN=flt_…
+pulumi package add terraform-provider "$(go env GOPATH)/bin/terraform-provider-flotila"
+pulumi up
+```
+
+A program in YAML; the resources and their settings are Terraform's, in
+camel case:
+
+```yaml
+name: shop
+runtime: yaml
+packages:
+  flotila:
+    source: terraform-provider
+    parameters: [/home/me/go/bin/terraform-provider-flotila]
+resources:
+  shop:
+    type: flotila:Project
+    properties: { name: shop, environments: [production] }
+  cache:
+    type: flotila:Addon
+    properties: { project: "${shop.name}", environment: production, name: cache, kind: redis }
+  api:
+    type: flotila:App
+    properties:
+      project: ${shop.name}
+      environment: production
+      name: api
+      image: traefik/whoami:v1.12.0
+      addons: [{ addon: "${cache.id}" }]
+      services: [{ name: web, port: 80, domains: [auto] }]
+```
+
+`pulumi destroy` deletes what it made. Apps and databases of a project that
+stays go to its [trash](/guide/trash); a destroyed project takes everything
+with it.
 
 ### Data sources
 

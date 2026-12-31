@@ -117,7 +117,7 @@
   <ul class="card mt-2 divide-y divide-line overflow-hidden" aria-busy={list === null}>
     {#each waiting as a (a.id)}
       <li class="flex flex-wrap items-start gap-3 px-4 py-3.5">
-        <div class="min-w-0 flex-1">
+        <div class="row-text">
           <p class="text-[14px] font-medium"><span class="text-ink">{a.user}</span> {@render asks(a, true)}</p>
           <p class="mt-0.5 text-[13px]">{a.reason}</p>
           <p class="mt-0.5 text-[12px] text-muted">asked <time datetime={a.created} title={time(a.created)}>{ago(a.created)}</time></p>
@@ -142,7 +142,7 @@
     {#each active as a (a.id)}
       <li class="flex flex-wrap items-center gap-3 px-4 py-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {a.break_glass ? 'bg-bad/10 text-bad' : 'bg-ok/10 text-ok'}"><Icon name="key" class="size-4" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="row-text">
           <p class="text-[13.5px] font-medium">{a.user} {@render asks(a, false)}{#if a.break_glass}<span class="chip ml-2 !text-[10.5px] text-bad">break glass</span>{/if}</p>
           <p class="text-[12px] text-muted">until {time(a.until)}{#if !a.break_glass}{' '}· approved by {a.decided_by}{/if} · {a.reason}</p>
         </div>

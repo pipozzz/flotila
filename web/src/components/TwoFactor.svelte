@@ -80,7 +80,7 @@
 
 <section class="card mt-6 p-6" aria-labelledby="h-2fa">
   <div class="flex flex-wrap items-start gap-4">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-2fa" class="flex items-center gap-2 text-[15px] font-semibold">
         Two-factor sign-in
         {#if status?.enabled}<span class="chip !text-[11px] text-ok"><Icon name="shield" class="size-3" />On</span>{/if}

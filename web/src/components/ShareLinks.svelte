@@ -47,7 +47,7 @@
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each data.shares as s (s.id)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="truncate text-[13px] font-medium">{s.title}</p>
             <p class="text-[12px] text-muted">
               {kinds[s.kind] ?? s.kind}{#if !project} · {s.project}{/if} · {s.public ? 'anyone with the link' : 'members'} ·

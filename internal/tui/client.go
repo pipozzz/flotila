@@ -97,7 +97,7 @@ type Usage struct {
 type UsageRow struct {
 	Kind, ID, Project, Environment, Name string
 	Service, AddonKind, Status           string
-	Running, Desired                     int
+	Running, Desired, Unhealthy          int  // Unhealthy of the running
 	CPU, MemoryMB                        *int // used now; nil: unknown
 	CPUReserved, MemoryReservedMB        int
 	Restarts                             int

@@ -116,7 +116,7 @@
 
 <section class="mt-10" aria-labelledby="h-sso">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-sso" class="text-[18px] font-semibold tracking-tight">Single sign-on</h2>
       <p class="mt-1 text-[13px] text-muted">Sign in with Google, Microsoft, GitLab, Keycloak or any OpenID Connect provider, GitHub, or a SAML 2.0 identity provider (Okta, Entra ID…). Two-factor sign-in is then up to the provider. SCIM lets the provider create and deactivate accounts and sync groups to teams.</p>
     </div>

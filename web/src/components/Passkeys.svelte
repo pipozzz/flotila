@@ -67,7 +67,7 @@
 
 <section class="card mt-6 p-6" aria-labelledby="h-pk">
   <div class="flex flex-wrap items-start gap-4">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-pk" class="flex items-center gap-2 text-[15px] font-semibold">
         Passkeys
         {#if list?.length}<span class="chip !text-[11px] text-ok"><Icon name="fingerprint" class="size-3" />{list.length}</span>{/if}
@@ -85,7 +85,7 @@
       {#each list as p (p.id)}
         <li class="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
           <Icon name="fingerprint" class="size-4 text-muted" />
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="flex items-center gap-2 text-[13.5px] font-medium">{p.name}{#if p.synced}<span class="chip !text-[10.5px]" title="Synced across your devices by your password manager or platform">synced</span>{/if}</p>
             <p class="text-[12px] text-faint">Added {ago(p.created)}{p.last_used ? ` · used ${ago(p.last_used)}` : ' · never used'}</p>
           </div>

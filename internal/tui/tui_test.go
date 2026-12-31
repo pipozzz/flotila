@@ -310,6 +310,8 @@ func TestFrames(t *testing.T) {
 		check(d, "question")
 		d.keys("n?")
 		check(d, "help")
+		d.keys("qa")
+		check(d, "alerts")
 		d.keys("q<down><enter>")
 		d.sees("LAST DEPLOYS")
 		d.sees("jana")

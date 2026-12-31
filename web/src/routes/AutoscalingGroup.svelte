@@ -73,7 +73,7 @@
     <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h1 class="flex items-center gap-2.5 text-[26px] font-semibold tracking-tight">{g.name}
           <span class="rounded-full px-2 py-0.5 text-[12px] font-medium {g.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{g.enabled ? 'On' : 'Off'}</span></h1>
         {#if g.digitalocean}

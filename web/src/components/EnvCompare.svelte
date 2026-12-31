@@ -82,7 +82,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-cmp">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="layers" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <div>
         <h2 id="h-cmp" class="inline text-[15px] font-semibold">Compare and promote</h2>
         <HelpLink class="ml-1" key="card.compare" />
@@ -168,7 +168,7 @@
                 {#each [d.from, d.to] as side, i (i)}
                   <td class="px-3 py-2">{#if side}<a href={href.db(side.id)} class="hover:text-accent">{side.kind} {side.version}</a>{:else}<span class="text-faint">—</span>{/if}</td>
                 {/each}
-                <td class="px-3 py-2 text-[12px] text-muted">{(d.changes ?? []).map((ch) => `${ch.path}: ${change(ch)}`).join(' · ')}</td>
+                <td class="px-3 py-2 text-[12px] text-muted max-sm:min-w-52">{(d.changes ?? []).map((ch) => `${ch.path}: ${change(ch)}`).join(' · ')}</td>
               </tr>
             {/each}
           </tbody>

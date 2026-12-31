@@ -65,8 +65,8 @@
               <span class="text-[13.5px] font-medium">{name(s.schema, s.table)} <span class="text-muted">({s.columns.join(', ')})</span></span>
               <span class="text-[12.5px] text-muted">{num(s.rows)} rows · helps {s.queries.length} {s.queries.length === 1 ? 'query' : 'queries'} taking {ms(s.total_ms)} in total</span>
             </div>
-            <div class="mt-2 flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-1.5">
-              <code class="mono min-w-0 flex-1 break-all text-[12.5px]">{s.statement}</code>
+            <div class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 px-3 py-1.5">
+              <code class="mono row-text break-all text-[12.5px]">{s.statement}</code>
               <Copy text={s.statement} label="Copy the CREATE INDEX statement for {s.table}" />
               {#if admin}
                 {@const m = made[s.statement]}

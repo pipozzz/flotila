@@ -168,7 +168,7 @@
       {#each events as e (e.seq)}
         <li class="flex items-start gap-3 px-4 py-3 transition-colors max-sm:flex-wrap max-sm:gap-y-1 {fresh.has(e.seq) ? 'bg-accent/5' : ''}">
           <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg {eventTone(e.type, e)}"><Icon name={eventIcon(e.type)} class="size-3.5" /></span>
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13.5px]">
               {#if e.type === 'audit'}
                 <span class="font-medium">{e.user}</span>

@@ -71,7 +71,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-sizes-{project || 'cluster'}">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="cpu" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-sizes-{project || 'cluster'}" class="flex items-center gap-1 text-[15px] font-semibold">Size presets <HelpLink key="card.sizePresets" /></h2>
       <p class="mt-0.5 text-[12.5px] text-muted">{project ? 'The sizes the app and database forms offer in this project' : 'Named CPU and memory sizes the app and database forms offer'}; apps keep the numbers, so a change here changes nothing that runs.{#if r?.defaults} The built-in defaults until an admin saves a list.{/if}</p>
     </div>

@@ -913,7 +913,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
 			"entrypoint":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Replaces the image's ENTRYPOINT (the image's CMD is dropped too, so command is all its arguments), e.g. [\"sh\", \"-c\"]. Release, runs and cron entries take the first service's."},
 			"port":          schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
-			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType},
+			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains the edge routes to the service. auto: a name under the cluster's apps domain, made by flotila."},
 			"path":          schema.StringAttribute{Optional: true, Description: "A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second."},
 			"strip_prefix":  schema.BoolAttribute{Optional: true, Description: "Remove the path prefix before the request reaches the service (/api/users becomes /users; the prefix in X-Forwarded-Prefix)."},
 			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /); the short form of health. With health set it is ignored."},
@@ -1565,7 +1565,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Entrypoint: listOf(s.Entrypoint, p.Entrypoint), Port: optInt(s.Port, p.Port),
-			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
+			Domains: domainsOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort), UDPPort: optInt(s.UDPPort, p.UDPPort),
 			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),
 			DiskMB:       optInt(s.DiskMB, p.DiskMB),

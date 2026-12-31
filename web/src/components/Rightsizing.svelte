@@ -95,7 +95,7 @@
 <section class="card {project ? 'mt-6' : ''} p-5" aria-labelledby="h-rs-{id || project}">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="memory" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-rs-{id || project}" class="text-[15px] font-semibold">Right-sizing</h2>
       <p class="mt-0.5 text-[13px] text-muted">What each service reserves against what its busiest instance used: CPU at the 95th percentile, memory at its peak (a service with a memory limit: the reservation from typical use, the limit from the peak), plus headroom. Suggestions need a day of metrics history and speak up only when the change is worth a redeploy.</p>
     </div>
@@ -144,7 +144,7 @@
                   {#if s.verdict !== 'unknown'}<span class="block text-[11.5px] text-faint">busy {fmt(Math.round(x.busy), mem)} · peak {fmt(Math.round(x.peak), mem)}</span>{/if}
                 </td>
               {/each}
-              <td class="px-3 py-2">
+              <td class="max-sm:min-w-52 px-3 py-2">
                 <span class="chip {tone[s.verdict]}">{label[s.verdict]}</span>
                 {#if s.auto_size}
                   <span class="chip" title="flotila sets the size within these bounds">Automatic {autoSizeText(s.auto_size)}</span>

@@ -44,7 +44,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Autoscaling</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <div>
         <h1 class="inline text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
         <HelpLink class="ml-1" key="page.autoscaling" />
@@ -99,7 +99,7 @@
 
   <section class="mt-10" aria-labelledby="h-clouds">
     <div class="flex flex-wrap items-end gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h2 id="h-clouds" class="text-[17px] font-semibold">Cloud accounts</h2>
         <p class="mt-0.5 text-[13px] text-muted">API tokens of Hetzner Cloud projects and DigitalOcean teams. Groups make their servers in one, and their form lists what it offers: locations or regions, server types or sizes, networks or VPCs, firewalls, tags and SSH keys.</p>
       </div>
@@ -118,7 +118,7 @@
           {@const pr = providers[c.provider] ?? providers.hetzner}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
             <span class="flex size-8 items-center justify-center rounded-lg text-[11px] font-bold" style="background: color-mix(in srgb, {pr.color} 12%, transparent); color: {pr.color}" aria-hidden="true">{pr.short}</span>
-            <div class="min-w-0 flex-1">
+            <div class="row-text">
               <p class="truncate text-[14px] font-medium" title={c.name}>{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{pr.name}</span></p>
               <p class="text-[12px] text-faint">added {ago(c.created)}{c.created_by ? ` by ${c.created_by}` : ''}{c.updated ? ` · token replaced ${ago(c.updated)}` : ''} · {used.length ? `used by ${used.join(', ')}` : 'not used'}</p>
             </div>

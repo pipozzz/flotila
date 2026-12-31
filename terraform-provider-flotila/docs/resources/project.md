@@ -68,6 +68,7 @@ resource "flotila_project" "shop" {
 - `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
 - `costs` (Attributes) Cost settings (docs: Costs, Cost anomalies). Omitted keeps what the project has; {} removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--costs))
 - `description` (String)
+- `digest` (Attributes) The project's digest: deploys, alerts, uptime, cost and what expires, sent to notification channels (docs: Notifications, Digests). Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--digest))
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `idle_days` (Number) Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project.
 - `log_exclusions` (Attributes List) Log exclusion filters (up to 20): lines of the project's apps the log collector drops, or samples, before central logs and log drains. A rule matches a line when all of its fields do. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--log_exclusions))
@@ -136,6 +137,22 @@ Optional:
 - `enabled` (Boolean) Detect anomalies (default true).
 - `min_daily` (Number) The least daily increase a finding needs, in the pricing currency (default 1).
 
+
+
+<a id="nestedatt--digest"></a>
+### Nested Schema for `digest`
+
+Required:
+
+- `channels` (List of String) Names of notification channels (1-10).
+- `frequency` (String) `weekly` or `daily`.
+- `hour` (Number) The hour it is sent (0-23, in time_zone).
+
+Optional:
+
+- `cost_report` (Boolean) Also send each finished month's cost report to the channels, on the 1st.
+- `day` (String) Weekly: the day, `monday` to `sunday` (default monday).
+- `time_zone` (String) IANA time zone, e.g. `Europe/Bratislava` (default UTC).
 
 
 <a id="nestedatt--freezes"></a>

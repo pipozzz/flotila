@@ -171,7 +171,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Notifications</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <div>
         <h1 class="inline text-[26px] font-semibold tracking-tight">Notifications</h1>
         <HelpLink class="ml-1" key="page.notifications" />

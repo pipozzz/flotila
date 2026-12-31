@@ -59,7 +59,7 @@
         <span class="text-[18px] font-semibold leading-none">{r.grade}</span>
         <span class="mt-0.5 text-[10.5px] tabular-nums">{r.score}</span>
       </span>
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h2 id="h-appsec" class="text-[15px] font-semibold">Security checklist</h2>
         <p class="mt-0.5 text-[12.5px] text-muted">{r.pass} passed, {r.warn} to improve, {r.fail} failed. A pass counts fully, a warning half. Fixes that are safe as is apply in one click as an ordinary change (approvals, freezes and policies apply).</p>
       </div>

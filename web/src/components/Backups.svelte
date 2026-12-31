@@ -181,7 +181,7 @@
   <section class="card relative overflow-hidden p-5" aria-labelledby="h-bk-plan">
     <div class="flex flex-wrap items-start gap-4">
       <span class="flex size-10 shrink-0 items-center justify-center rounded-xl {o.backup ? 'bg-ok/10 text-ok' : 'bg-warn/10 text-warn'}"><Icon name={o.backup ? 'shield' : 'alert'} class="size-5" /></span>
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h2 id="h-bk-plan" class="text-[15px] font-semibold">{o.backup ? 'Backups are on' : 'Backups are off'}</h2>
         {#if o.backup}
           <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">

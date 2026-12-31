@@ -13,8 +13,41 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-31
+
+The UI on a phone, every project setting in `flotila.yaml`, and flotila from
+Pulumi.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
+### Added
+
+- **`flotila.yaml` holds every project setting**: `signatures`, `access`,
+  `digest`, `pipeline` and `costs` are exported, planned and applied too. A
+  setting the file leaves out stays as it is; `{}` removes it.
+- **Pulumi**: the Terraform provider works through `pulumi package add`; the
+  docs show how, with a program to start from.
+- Terraform provider: a project's `digest`.
+- `flotila ui`: `a` lists the firing alerts.
+
+### Changed
+
+- **On a phone** the text of cards, lists and tables keeps a readable width
+  instead of a column of three words beside the buttons.
+
 ### Fixed
 
+- `flotila ui`, `flotila top` and the *Live usage* card call an app *down* or
+  *degraded* when its instances run but fail their health check (`unhealthy`
+  in `GET /api/usage`), like the app's page.
+- Terraform: `domains = ["auto"]` no longer shows a change on every plan.
+- `budget: {}` and `terminal: {}` in `flotila.yaml` remove the setting; the
+  plan said so, but the apply kept it.
+- Error titles and their alerts have no terminal colour codes.
+- The docs said the Terraform provider is in the Terraform Registry. It is not
+  yet: they show how to build it.
 - After applying a file the Plan page leads on to the project.
 - The deploy panel no longer calls an ordinary deploy a "canary, % of traffic".
 

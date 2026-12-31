@@ -64,7 +64,7 @@
 {:else}
   <section class="card p-4">
     <div class="flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <p class="text-[12px] text-muted">Image</p>
         <p class="mono break-all text-[13.5px] font-medium">{scan.image}</p>
         <p class="mt-1 text-[12px] text-faint">

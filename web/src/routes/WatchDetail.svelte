@@ -71,7 +71,7 @@
     <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h1 class="text-[26px] font-semibold tracking-tight">{w.name}</h1>
         <p class="mt-1.5 flex flex-wrap items-center gap-1 text-[12.5px] text-faint">
           {#each selectorParts(w.selector) as s (s)}<span class="mono rounded-md border border-line bg-surface-2 px-1.5 text-[11.5px] text-muted">{s}</span>{/each}

@@ -215,7 +215,7 @@ func (s *Server) logErrorsOnce(addr string, st *store.ErrorTrackState, now time.
 		if _, ok := byApp[id]; !ok {
 			order = append(order, id)
 		}
-		byApp[id] = append(byApp[id], errtrack.Line{Time: t, Msg: m["_msg"], Stream: m["stream"], Level: m["level"],
+		byApp[id] = append(byApp[id], errtrack.Line{Time: t, Msg: ansiRe.ReplaceAllString(m["_msg"], ""), Stream: m["stream"], Level: m["level"],
 			Service: m["group"], Alloc: m["alloc"], Task: m["task"], TraceID: m["trace_id"]})
 	}
 	if len(rows) >= errBatch {

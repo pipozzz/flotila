@@ -166,7 +166,7 @@
 
 <section class="mt-10" aria-labelledby="h-alerts">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-alerts" class="text-[18px] font-semibold tracking-tight">Alerts</h2>
       <p class="mt-1 text-[13px] text-muted">Conditions sent once they last their time, and again when they clear: to the channels subscribed to the alert, or to the channels a rule names.</p>
     </div>

@@ -49,7 +49,7 @@
 
 <section class="mt-10" aria-labelledby="h-bcopy">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-bcopy" class="text-[18px] font-semibold tracking-tight">Second backup repository</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">A restic repository at another provider. Databases with <em>Copy to the second repository</em> store each backup there too, with their retention, so losing one provider loses no backups.</p>
     </div>

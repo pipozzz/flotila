@@ -90,7 +90,7 @@
 <section class="card mt-6 overflow-hidden" aria-labelledby="h-anom">
   <div class="flex flex-wrap items-start gap-4 border-b border-line p-5">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-bad/10 text-bad"><Icon name="alert" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-anom" class="text-[15px] font-semibold">Suspicious activity</h2>
       <p class="mt-0.5 text-[12.5px] text-muted">Detectors read the event log as it grows: many deletes or secret reads by one credential, a fresh token used from a new network, the root token outside break glass, role escalation, sign-ins from many networks, rate-limit storms. Findings go to admins' inbox and the channels that take <code class="mono">suspicious_activity</code>.</p>
       {#if data}

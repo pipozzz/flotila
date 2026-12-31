@@ -334,6 +334,7 @@ type projectModel struct {
 	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
 	IdleDays      types.Int64         `tfsdk:"idle_days"`
 	Costs         *costsModel         `tfsdk:"costs"`
+	Digest        *digestModel        `tfsdk:"digest"`
 	Archived      types.Bool          `tfsdk:"archived"`
 }
 
@@ -391,8 +392,9 @@ type apiProject struct {
 	Logs     *struct {
 		Exclude []apiLogExclusion `json:"exclude,omitempty"`
 	} `json:"logs,omitempty"`
-	IdleDays *int64    `json:"idle_days,omitempty"`
-	Costs    *apiCosts `json:"costs,omitempty"`
+	IdleDays *int64     `json:"idle_days,omitempty"`
+	Costs    *apiCosts  `json:"costs,omitempty"`
+	Digest   *apiDigest `json:"digest,omitempty"`
 	// Archived: set while the project is archived (only read).
 	Archived *struct {
 		At string `json:"at"`
@@ -521,7 +523,8 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				}},
 			"archived": schema.BoolAttribute{Optional: true,
 				Description: "Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project."},
-			"costs": costsSchema(),
+			"costs":  costsSchema(),
+			"digest": digestSchema(),
 			"idle_days": schema.Int64Attribute{Optional: true,
 				Description: "Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project."},
 			"budget": schema.SingleNestedAttribute{Optional: true,
@@ -723,6 +726,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if m.Costs != nil { // omitted keeps them
 		b["costs"] = costsBody(m.Costs)
+	}
+	if m.Digest != nil { // omitted keeps it
+		b["digest"] = digestBody(m.Digest, strList(ctx, m.Digest.Channels))
 	}
 	if sc := m.Secrets; sc != nil {
 		sb := map[string]any{"max_age_days": sc.MaxAgeDays.ValueInt64()}
@@ -1035,8 +1041,9 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if !m.Archived.IsNull() { // only when managed here
 		m.Archived = types.BoolValue(p.Archived != nil)
 	}
-	m.Costs = costsState(p.Costs, m.Costs) // only when managed here
-	if !m.IdleDays.IsNull() {              // only when managed here
+	m.Costs = costsState(p.Costs, m.Costs)     // only when managed here
+	m.Digest = digestState(p.Digest, m.Digest) // likewise
+	if !m.IdleDays.IsNull() {                  // only when managed here
 		days := int64(14) // stored as nothing: the default
 		if p.IdleDays != nil {
 			days = *p.IdleDays

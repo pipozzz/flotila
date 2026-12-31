@@ -1234,6 +1234,14 @@ type ProjectFile struct {
 	// Secrets: the stale secret policy and scheduled rotation
 	// (secrets.auto_rotate); omitted keeps it, {} removes it (admins only).
 	Secrets *SecretAge `json:"secrets,omitempty"`
+	// Signatures (image signing), Access (just-in-time access), Digest,
+	// Pipeline (release pipeline) and Costs (cost anomalies): omitted
+	// keeps them, {} removes them (admins only).
+	Signatures *SignaturePolicy `json:"signatures,omitempty"`
+	Access     *AccessPolicy    `json:"access,omitempty"`
+	Digest     *Digest          `json:"digest,omitempty"`
+	Pipeline   *Pipeline        `json:"pipeline,omitempty"`
+	Costs      *CostSettings    `json:"costs,omitempty"`
 	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
 	// with --prune a listed set removes the dashboards it leaves out.
 	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`

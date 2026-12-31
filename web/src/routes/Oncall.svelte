@@ -177,7 +177,7 @@
           <li class="px-5 py-3.5">
             <div class="flex flex-wrap items-start gap-3">
               <span class="mt-1 size-2.5 shrink-0 rounded-full {state === 'open' ? 'bg-bad animate-ping-soft' : state === 'acknowledged' ? 'bg-warn' : 'bg-ok'}" aria-hidden="true"></span>
-              <div class="min-w-0 flex-1">
+              <div class="row-text">
                 <p class="text-[13.5px] font-medium">{evTitle(inc.event)}{#if inc.name}<span class="mono font-normal text-muted"> · {inc.name.replaceAll('--', '/')}</span>{/if}</p>
                 <p class="mt-0.5 whitespace-pre-wrap text-[12.5px] text-muted">{inc.detail}</p>
                 <p class="mt-1 text-[12px] text-faint">
@@ -223,7 +223,7 @@
           {@const d = detail[sc.id]}
           <article class="card p-5">
             <div class="flex flex-wrap items-start gap-3">
-              <div class="min-w-0 flex-1">
+              <div class="row-text">
                 <p class="text-[14px] font-semibold"><span class="text-muted font-normal">{sc.project} /</span> {sc.name}</p>
                 <p class="mt-0.5 text-[12px] text-faint">{sc.layers.length} {sc.layers.length === 1 ? 'layer' : 'layers'} · {sc.time_zone || 'UTC'}{sc.used_by?.length ? ` · paged by ${sc.used_by.map((p) => p.split('--')[1]).join(', ')}` : ''}</p>
               </div>
@@ -293,7 +293,7 @@
       <ul class="card mt-3 divide-y divide-line">
         {#each policies as p (p.id)}
           <li class="flex flex-wrap items-start gap-3 px-5 py-3.5">
-            <div class="min-w-0 flex-1">
+            <div class="row-text">
               <p class="text-[13.5px] font-semibold"><span class="font-normal text-muted">{p.project} /</span> {p.name}</p>
               <ul class="mt-1 text-[12.5px] text-muted">{#each levelLines(p) as l, i (i)}<li>{l}</li>{/each}</ul>
               <p class="mt-1 text-[12px] text-faint">{p.repeat ? `starts over ${p.repeat}× · ` : ''}{p.rules?.length || p.endpoints?.length ? `used by ${[...(p.rules ?? []), ...(p.endpoints ?? []).map((e) => `endpoint ${e.replace(`${p.project}--`, '')}`)].join(', ')}` : 'no alert rule or endpoint uses it yet'}</p>

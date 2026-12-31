@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,6 +38,8 @@ func (m *Model) frame() string {
 	switch {
 	case m.help:
 		body = m.helpBody()
+	case m.firing:
+		body = m.alertsBody(h)
 	case m.view == screenLogs:
 		body = m.logBody(h)
 	case m.view == screenDetail:
@@ -149,7 +152,7 @@ func (m *Model) footer() string {
 		keys = [][2]string{{"esc", "cancel"}}
 	case m.ask != nil:
 		keys = [][2]string{{"y", "yes"}, {"n", "no"}}
-	case m.help:
+	case m.help, m.firing:
 		keys = [][2]string{{"q", "close"}}
 	case m.view == screenLogs && m.logs.typing, m.view == screenList && m.typing:
 		keys = [][2]string{{"enter", "keep"}, {"esc", "clear"}}
@@ -191,6 +194,7 @@ func (m *Model) helpBody() []string {
 		{"", "Everywhere"},
 		{"↑ ↓  k j", "move or scroll (also PgUp, PgDn, Home, End)"},
 		{"q  esc", "back; q quits from the list, Ctrl-C from anywhere"},
+		{"a", "the alerts that fire now"},
 		{"", "The list"},
 		{"tab  ← →", "switch between projects and apps"},
 		{"enter", "show the project or environment, or the app's details"},
@@ -209,6 +213,30 @@ func (m *Model) helpBody() []string {
 			continue
 		}
 		out = append(out, "   "+pad(k[0], 11)+k[1])
+	}
+	return out
+}
+
+// alertsBody lists every firing alert, the newest first, two lines each.
+func (m *Model) alertsBody(h int) []string {
+	switch {
+	case m.alertsNo:
+		return []string{"", faint.Styled("  Firing alerts are shown to cluster admins.")}
+	case len(m.alerts) == 0:
+		return []string{"", "  No alerts are firing."}
+	}
+	as := slices.Clone(m.alerts)
+	slices.SortStableFunc(as, func(a, b Alert) int { return b.Since.Compare(a.Since) })
+	var out []string
+	for i, a := range as {
+		if len(out)+3 > h && i < len(as)-1 {
+			return append(out, faint.Styled(fmt.Sprintf("  … %d more: flotila alerts", len(as)-i)))
+		}
+		head := red.Styled("! " + clean(a.Rule))
+		if a.Silenced {
+			head = faint.Styled("! " + clean(a.Rule) + " (silenced)")
+		}
+		out = append(out, "  "+head+"  "+bold.Styled(clean(a.Name))+"  "+faint.Styled(ago(a.Since, m.now())), "    "+clean(a.Detail))
 	}
 	return out
 }

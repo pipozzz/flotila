@@ -344,6 +344,7 @@ add-ons live in the terminal, and works on the selected one by a key.
 | `↑` `↓` or `k` `j`, PgUp, PgDn, Home, End | move or scroll |
 | `tab`, `←` `→` | switch between the projects and the apps |
 | `enter` | show a project or environment; an app's services, instances, last deploys and firing alerts |
+| `a` | list every firing alert (cluster admins) |
 | `l` | logs of the running instances, or of the instance selected on the details; `/` shows only lines with a text, `G` follows again |
 | `s` | a shell in the first running instance, or the selected one; the list is back when it ends |
 | `d` | deploy: build a git app, redeploy any other |

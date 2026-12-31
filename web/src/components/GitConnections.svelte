@@ -90,7 +90,7 @@
 
 <section class="mt-10" aria-labelledby="h-gitc">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-gitc" class="text-[18px] font-semibold tracking-tight">GitLab and Gitea</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">Connect an instance with an access token: app forms list its repositories and branches, saving an app adds the repository's webhook, pushes build, merge and pull requests get previews, and builds show on commits as statuses.</p>
     </div>

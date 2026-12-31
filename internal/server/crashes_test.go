@@ -21,6 +21,20 @@ func TestUsageJudge(t *testing.T) {
 	}
 }
 
+// Instances that run but fail their health check do not count.
+func TestUsageJudgeUnhealthy(t *testing.T) {
+	for _, c := range []struct {
+		running, unhealthy int
+		updating           bool
+		want               string
+	}{{2, 0, false, "running"}, {2, 1, false, "degraded"}, {2, 2, false, "down"}, {2, 2, true, "updating"}, {3, 1, false, "running"}} {
+		r := usageRow{Status: "running", Running: c.running, Unhealthy: c.unhealthy, Desired: 2}
+		if r.judge(c.updating); r.Status != c.want {
+			t.Errorf("%+v: %s", c, r.Status)
+		}
+	}
+}
+
 // While a deployment starts instances the app is updating, until one fails.
 func TestUpdating(t *testing.T) {
 	dep := func(job, status string, unhealthy int) *api.Deployment {

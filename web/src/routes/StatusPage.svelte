@@ -212,7 +212,7 @@
     <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-end gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h1 class="text-[26px] font-semibold tracking-tight">{page.title}{#if isPrivate(page)}<span class="ml-3 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 align-middle text-[12px] font-medium text-muted"><Icon name="lock" class="size-3" />{page.access === 'password' ? 'Password' : 'Project sign-in'}</span>{/if}</h1>
         <a href={publicURL} target="_blank" rel="noopener" class="mono mt-1 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-accent">{publicURL}<Icon name="external" class="size-3" /></a>
         {#if page.domain}<p class="text-[12px] text-faint">also at <span class="mono">{location.origin}/status/{page.name}</span></p>{/if}

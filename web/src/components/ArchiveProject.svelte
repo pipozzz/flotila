@@ -63,7 +63,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-archive">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="pause" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-archive" class="text-[15px] font-semibold">Archive project</h2>
       <p class="mt-0.5 text-[13px] text-muted">Parks the whole project: every app is paused, the databases stop after a final backup (their volumes and backups stay), previews, pipelines, schedules and GitOps wait, and the project turns read-only. Unarchive starts the databases first, then the apps with their counts.</p>
     </div>
