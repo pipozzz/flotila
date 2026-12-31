@@ -4339,6 +4339,14 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   changes the owner of its volume would trip over them.
 - **Backups read beside the app**: a read-only role per volume, outside the
   holder record, which cannot change metadata.
+- **The files are copied by rclone, not by JuiceFS.** A block never changes
+  once written and is written before the metadata that names it, so a copy
+  made after a point in time holds every block that point needs. What leaves the
+  bucket moves aside in the copy for 35 days, longer than the metadata's
+  oldest backup: an older restore finds its blocks, and a bucket somebody
+  emptied does not empty the copy an hour later. Copying stops during a
+  restore, and after one that failed, or it would take a half-filled bucket for
+  the truth.
 - **Moving is an action, never a side effect of a save.** An app's PUT that
   changes `storage` is refused, so a file applied from Git cannot stop a
   service for a copy. The copy runs with the service held, compares each

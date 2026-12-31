@@ -99,13 +99,16 @@ func (s *Server) nodeLost(ctx context.Context, id string) (bool, error) {
 	return n.Status == api.NodeStatusDown || n.Status == "disconnected", nil
 }
 
+func s3Endpoint(endpoint, region string) string {
+	if endpoint == "" {
+		return "https://s3." + cmpOrStr(region, "us-east-1") + ".amazonaws.com"
+	}
+	return strings.TrimSuffix(endpoint, "/")
+}
+
 // sharedS3 is the bucket as JuiceFS takes it.
 func sharedS3(r *store.SharedStorage) sharedfs.S3 {
-	ep := r.Endpoint
-	if ep == "" {
-		ep = "https://s3." + cmpOrStr(r.Region, "us-east-1") + ".amazonaws.com"
-	}
-	return sharedfs.S3{Bucket: strings.TrimSuffix(ep, "/") + "/" + r.Bucket, AccessKey: r.AccessKey, SecretKey: r.SecretKey}
+	return sharedfs.S3{Bucket: s3Endpoint(r.Endpoint, r.Region) + "/" + r.Bucket, AccessKey: r.AccessKey, SecretKey: r.SecretKey}
 }
 
 func sameSharedConn(a, b *store.SharedStorage) bool {
@@ -256,7 +259,7 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 			return nil // none installed yet
 		}
 	}
-	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), s.purgeSharedVolumes(ctx, rec, c))
+	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
 }
 
 func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage, c *sharedConn) error {
@@ -440,6 +443,7 @@ type sharedStorageView struct {
 	Installed []storageHostView  `json:"installed,omitempty"`
 	Nodes     []sharedNodeView   `json:"nodes,omitempty"`
 	Volumes   []sharedVolumeView `json:"volumes,omitempty"`
+	Copy      *storageCopyView   `json:"copy,omitempty"`
 }
 
 func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
@@ -527,6 +531,13 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 			}
 		}
 	}
+	var held int64
+	for _, x := range v.Volumes {
+		if x.State != "deleting" {
+			held += x.Bytes
+		}
+	}
+	v.Copy = s.storageCopyView(rec, held, warn)
 	if v.Problems = append(fails, warns...); len(fails) > 0 {
 		v.Status = "fail"
 	} else if len(warns) > 0 {
@@ -863,7 +874,7 @@ func (s *Server) deleteSharedStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.shared(true)
-	errs := []error{s.purgeJob(render.StorageCSIJob, sysNS)}
+	errs := []error{s.purgeJob(render.StorageCSIJob, sysNS), s.removeStorageCopy()}
 	ids, err := s.store.ListStorageNodes()
 	errs = append(errs, err)
 	for _, id := range ids {

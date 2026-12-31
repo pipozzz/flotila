@@ -2730,7 +2730,12 @@ move-volumes`, `VolumeMove.svelte`, `volume_moved`/`volume_move_failed`),
 `size_gb` (shared only: `Store.Limit` writes JuiceFS' `Capacity` in the 30 s
 sync), `read_only` on any volume (the app task's mount only), files purged an hour after the delete, `DELETE .../volumes/{name}` for one no
 app has; `app/volumestorage.go`, `render/sharedvolume.go`,
-`server/volumemove.go`; not yet: metadata restore, copies of the data bucket;
+`server/volumemove.go`; the files copied hourly to the backup bucket (`backup.files`, job
+`flotila-storage-copy` = rclone sync into `<path>-files/<setup>/current`, what
+leaves the bucket 35 days in `deleted/<day>`), `POST .../copy[/restore]` (no copy
+during a restore or after a failed one), record `flotila/shared-storage-copy`,
+`server/storagecopy.go`, `render/storagecopy.go`; not yet: metadata restore,
+another bucket or keys while there are volumes;
 `server/sharedstorage.go`, `server/storageservers.go`,
 `store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
 docs/guide/shared-storage.md).

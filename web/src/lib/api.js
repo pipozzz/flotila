@@ -1107,6 +1107,8 @@ export const api = {
   removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
   backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
   // Delete a shared volume no app has: its files go an hour later.
+  copySharedStorage: () => req('POST', '/api/shared-storage/copy'),
+  restoreSharedStorage: () => req('POST', '/api/shared-storage/copy/restore'),
   deleteSharedVolume: (name) => req('DELETE', `/api/shared-storage/volumes/${enc(name)}`),
   detachSharedVolume: (name) => req('POST', `/api/shared-storage/volumes/${enc(name)}/detach`),
   // The edge (admin): nodes, settings, routes, certificates (checked from

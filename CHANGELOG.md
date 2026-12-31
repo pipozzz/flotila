@@ -32,7 +32,8 @@ the full text with links to the docs.
   reports its node down. New services get their volumes there
   (`storage: shared` or `node`), backups and restores included; **Move
   volumes** on the app's page and `flotila apps move-volumes` copy existing
-  ones there or back
+  ones there or back. The files are copied to the second bucket every hour and
+  **Restore files** brings missing ones back
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
 - **Memory a template needs.** Each card in the template gallery says how much
   memory the template reserves with its default settings, add-ons included.

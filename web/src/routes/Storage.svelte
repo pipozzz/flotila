@@ -63,7 +63,7 @@
   function edit() {
     const b = s?.backup
     ed = { endpoint: s?.endpoint ?? '', region: s?.region ?? '', bucket: s?.bucket ?? '', access_key: '', secret_key: '',
-      backupOn: !s?.configured || !!b, b: { endpoint: b?.endpoint ?? '', region: b?.region ?? '', bucket: b?.bucket ?? '', path: b?.path ?? '', access_key: '', secret_key: '' } }
+      backupOn: !s?.configured || !!b, b: { endpoint: b?.endpoint ?? '', region: b?.region ?? '', bucket: b?.bucket ?? '', path: b?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files }
     tried = false; saveError = ''; setOpen = true
   }
   const filled = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
@@ -72,10 +72,10 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true; saveError = ''
-    const { b, backupOn, ...data } = ed
+    const { b, backupOn, files, ...data } = ed
     try {
       const first = !s?.configured
-      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupOn ? { backup: filled(b) } : {}) })
+      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupOn ? { backup: { ...filled(b), files } } : {}) })
       setOpen = false
       toast(first ? 'Shared storage set up · add its database servers' : 'Shared storage saved')
       await load()
@@ -119,6 +119,13 @@
   const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
   const removeAll = () => confirm({ title: 'Remove shared storage?', text: s.managed ? 'The database servers stop and the nodes no longer mount volumes. The data stays on the servers and in the buckets, but setting it up again starts empty.' : 'The nodes no longer mount volumes. Your database servers and the bucket stay as they are.', button: 'Remove', done: 'Shared storage removed', run: (f) => api.deleteSharedStorage(f) })
 
+  const restore = () => confirm({ title: 'Restore missing files?', text: `Files that are missing in ${s.bucket} are copied back from the second bucket. Files that are there stay as they are and apps may keep running. No copy is made meanwhile.`, button: 'Restore', done: 'Restore started: it shows here when it is done', run: () => api.restoreSharedStorage() })
+  let copying = $state(false)
+  async function copyNow() {
+    copying = true
+    try { await api.copySharedStorage(); toast('Copy started: it shows here when it is done'); await load() } catch (e) { toast(e.message, 'bad') } finally { copying = false }
+  }
+  const restoring = $derived(s?.copy?.restore?.status === 'running')
   let backing = $state(false)
   async function backup() {
     backing = true
@@ -159,7 +166,7 @@
       <ul class="mt-3 grid max-w-lg gap-1.5 text-left text-[13px] text-muted">
         <li class="flex gap-2"><Icon name="server" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">Two machines outside the cluster</b> with Debian or Ubuntu in its private network. flotila installs the database on them with one command each.</span></li>
         <li class="flex gap-2"><Icon name="layers" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">An S3 bucket</b> for the files.</span></li>
-        <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata, best at another provider.</span></li>
+        <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata and a copy of the files, best at another provider.</span></li>
       </ul>
       {#snippet action()}<button type="button" class="btn-primary" onclick={edit}><Icon name="plus" class="size-3.5" />Set up</button>{/snippet}
     </EmptyState>
@@ -225,10 +232,36 @@
         <div class="flex flex-wrap items-center gap-3">
           <div class="mr-auto min-w-0 flex-1 basis-72">
             <h2 id="h-sb" class="text-[15px] font-semibold">Backup of the metadata</h2>
-            {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono break-all">{s.backup.bucket}/{s.backup.path}</span> at {s.backup.endpoint || 'Amazon S3'}. The bucket with the files is not copied: turn on versioning at its provider.</p>
+            {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono break-all">{s.backup.bucket}/{s.backup.path}</span> at {s.backup.endpoint || 'Amazon S3'}.</p>
             {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{/if}
           </div>
           {#if s.backup}<button type="button" class="btn-outline" onclick={backup} disabled={backing || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
+          {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
+        </div>
+      </section>
+    {/if}
+
+    {#if s.managed || s.copy}
+      <section class="card mt-6 p-5" aria-labelledby="h-sc">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="mr-auto min-w-0 flex-1 basis-72">
+            <h2 id="h-sc" class="text-[15px] font-semibold">Copy of the files</h2>
+            {#if s.copy}
+              <p class="text-[12.5px] text-muted">New files every hour to <span class="mono break-all">{s.copy.bucket}</span>. A file deleted from the volumes stays there for {s.copy.keep_days} more days.</p>
+              <p class="mt-1.5 text-[12.5px]" role="status">
+                {#if restoring}<span class="text-info">Restoring missing files, started {ago(s.copy.restore.started)}</span>
+                {:else if s.copy.restore?.status === 'failed'}<span class="text-bad">The restore failed: {s.copy.restore.error}</span>
+                {:else if s.copy.running}<span class="text-info">Copying now…</span>
+                {:else if s.copy.last_run?.status === 'failed'}<span class="break-words text-bad">The last copy failed {ago(s.copy.last_run.finished)}: {s.copy.last_run.error}</span>
+                {:else if !s.copy.last_ok}<span class="text-muted">No copy yet: the first one starts within a minute.</span>{/if}
+                {#if s.copy.last_ok}<span class="text-muted" title={exact(s.copy.last_ok.finished)}>Last copy {ago(s.copy.last_ok.finished)}: {plural(s.copy.last_ok.files, 'object')}, {bytes(s.copy.last_ok.bytes)}.</span>{/if}
+                {#if s.copy.restore?.status === 'succeeded'}<span class="text-muted" title={exact(s.copy.restore.finished)}>Last restore {ago(s.copy.restore.finished)}.</span>{/if}
+              </p>
+            {:else}<p class="text-[12.5px] text-warn">Not copied: losing the bucket {s.bucket} loses the files of every shared volume.</p>{/if}
+          </div>
+          {#if s.copy}
+            <button type="button" class="btn-ghost" onclick={restore} disabled={restoring || !s.copy.last_ok || !volumes.length}>Restore files</button>
+            <button type="button" class="btn-outline" onclick={copyNow} disabled={copying || restoring || s.copy.running}><Icon name="download" class="size-3.5" />Copy now</button>
           {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
         </div>
       </section>
@@ -302,6 +335,7 @@
             <Field label="Backup secret key" id="ss-bsk" error={tried ? errs.b_secret_key : ''} hint={s?.backup ? 'Empty keeps it.' : ''}><input id="ss-bsk" type="password" class="input mono" bind:value={ed.b.secret_key} autocomplete="new-password" /></Field>
             <Field label="Backup region" id="ss-brg" optional><input id="ss-brg" class="input mono" bind:value={ed.b.region} placeholder="us-east-1" autocomplete="off" /></Field>
           </div>
+          <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.files} /><span>Copy the files there too, every hour<span class="block text-[12px] text-muted">It takes as much room again as the volumes, and somewhat more: deleted files stay for 35 days.</span></span></label>
         {/if}
       </fieldset>
       {#if saveError}<p role="alert" class="text-[12.5px] text-bad">{saveError}</p>{/if}

@@ -46,8 +46,10 @@ type sharedTest struct {
 	mu      sync.Mutex
 	nodes   map[string]string // ID -> status
 	jobs    map[string]*api.Job
-	csi     map[string]*api.CSIVolume // namespace/id
-	objects map[string]bool           // in the bucket
+	csi     map[string]*api.CSIVolume          // namespace/id
+	objects map[string]bool                    // in the bucket
+	allocs  map[string]*api.AllocationListStub // by job
+	forced  int                                // runs of periodic jobs asked for
 }
 
 func (x *sharedTest) node(id, status string) {
@@ -201,9 +203,27 @@ func newSharedTest(t *testing.T) *sharedTest {
 			default:
 				json.NewEncoder(w).Encode(x.csi[k])
 			}
+		case p == "/v1/jobs" && r.Method == "GET":
+			l := []*api.JobListStub{}
+			for id, j := range x.jobs {
+				if j.ParentID != nil && strings.HasPrefix(id, r.URL.Query().Get("prefix")) {
+					l = append(l, &api.JobListStub{ID: id, ParentID: *j.ParentID, Status: *j.Status, SubmitTime: *j.SubmitTime})
+				}
+			}
+			json.NewEncoder(w).Encode(l)
+		case strings.HasSuffix(p, "/periodic/force"):
+			x.forced++
+			io.WriteString(w, "{}")
+		case strings.HasSuffix(p, "/allocations"):
+			l := []*api.AllocationListStub{}
+			if a := x.allocs[strings.TrimSuffix(strings.TrimPrefix(p, "/v1/job/"), "/allocations")]; a != nil {
+				l = append(l, a)
+			}
+			json.NewEncoder(w).Encode(l)
 		case p == "/v1/jobs" && r.Method == "PUT":
 			var b api.JobRegisterRequest
 			json.NewDecoder(r.Body).Decode(&b)
+			b.Job.Version = new(uint64)
 			x.jobs[*b.Job.ID] = b.Job
 			io.WriteString(w, "{}")
 		case strings.HasPrefix(p, "/v1/job/") && r.Method == "DELETE":
@@ -563,5 +583,124 @@ func TestVolumeMoveRecord(t *testing.T) {
 	}
 	if code, err := s.checkVolumeStorage(withStorage(a, "web", "node"), a); code != 0 {
 		t.Error(code, err)
+	}
+}
+
+// The copy of the files: registered, its runs recorded, a restore that keeps
+// it off until one succeeds, and all of it gone when it is turned off.
+func TestStorageCopy(t *testing.T) {
+	x := newSharedTest(t)
+	x.allocs = map[string]*api.AllocationListStub{}
+	ctx := t.Context()
+	backup := func(files any) map[string]any {
+		b := x.body()
+		b["backup"] = map[string]any{"endpoint": x.s3, "bucket": "backups", "access_key": "AK2", "secret_key": "copy-secret", "files": files}
+		return b
+	}
+	if code, out := x.do(t, x.putSharedStorage, "PUT", "/api/shared-storage", backup(false)); code != 422 || !strings.Contains(out, "files") {
+		t.Fatalf("own servers, nothing to back up: %d %s", code, out)
+	}
+	if code, out := x.do(t, x.putSharedStorage, "PUT", "/api/shared-storage", backup(nil)); code != 200 {
+		t.Fatalf("PUT: %d %s", code, out)
+	}
+	x.node("a", "ready")
+	sync := func() *store.StorageCopy {
+		t.Helper()
+		if err := x.sharedSyncOnce(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		cr, err := x.store.GetStorageCopy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cr
+	}
+	run := func(id, status string, at time.Time) {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		dead, parent, ns := "dead", render.StorageCopyJob, at.UnixNano()
+		x.jobs[id] = &api.Job{ID: &id, ParentID: &parent, Status: &dead, SubmitTime: &ns}
+		x.allocs[id] = &api.AllocationListStub{ID: "al", ClientStatus: status, ModifyTime: ns}
+	}
+	if cr := sync(); cr.Since.IsZero() || x.jobs[render.StorageCopyJob] == nil || x.forced != 1 {
+		t.Fatalf("the copy did not start: %+v, %d", cr, x.forced)
+	}
+	env, err := x.store.GetVar(render.SystemNamespace, store.EnvPath(render.StorageCopyJob))
+	if err != nil || env["RCLONE_CONFIG_COPY_SECRET_ACCESS_KEY"] != "copy-secret" || env["BUCKET"] != "volumes" || !strings.HasPrefix(env["COPY"], "backups/flotila-shared-storage-files/") || strings.HasSuffix(env["COPY"], "/") {
+		t.Fatalf("%v %v", env, err)
+	}
+	code, out := x.do(t, x.restoreSharedStorage, "POST", "/api/shared-storage/copy/restore", nil)
+	if code != 409 || !strings.Contains(out, "no finished copy") {
+		t.Errorf("restore without a copy: %d %s", code, out)
+	}
+
+	now := time.Now().Add(-time.Hour)
+	run(render.StorageCopyJob+"/periodic-1", "complete", now)
+	run(render.StorageCopyJob+"/periodic-2", "failed", now.Add(time.Minute))
+	cr := sync()
+	if cr.LastOK == nil || cr.LastOK.ID != render.StorageCopyJob+"/periodic-1" || cr.LastRun.Status != "failed" || x.forced != 1 {
+		t.Fatalf("%+v %+v", cr.LastOK, cr.LastRun)
+	}
+	if h := x.checkSharedStorageHealth(ctx); h[0].Status != "warn" || !strings.Contains(strings.Join(h[0].Items, " "), "last copy of the files") {
+		t.Errorf("health %+v", h)
+	}
+	if code, out := x.do(t, x.restoreSharedStorage, "POST", "/api/shared-storage/copy/restore", nil); code != 409 || !strings.Contains(out, "no shared volumes") {
+		t.Errorf("restore without volumes: %d %s", code, out)
+	}
+	_, c, err := x.shared(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := c.store.Ensure(ctx, "shop--prod--web.data-data")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, end := range []string{"failed", "complete"} {
+		if code, out := x.do(t, x.restoreSharedStorage, "POST", "/api/shared-storage/copy/restore", nil); code != 202 {
+			t.Fatalf("restore: %d %s", code, out)
+		}
+		if code, _ := x.do(t, x.copySharedStorage, "POST", "/api/shared-storage/copy", nil); code != 409 {
+			t.Errorf("a copy during a restore: %d", code)
+		}
+		cr = sync()
+		env, _ = x.store.GetVar(render.SystemNamespace, store.EnvPath(render.StorageRestoreJob))
+		if !cr.Restoring() || x.jobs[render.StorageCopyJob] != nil || x.jobs[render.StorageRestoreJob] == nil || env["VOLUMES"] != name {
+			t.Fatalf("restore %+v, volumes %q", cr.Restore, env["VOLUMES"])
+		}
+		x.mu.Lock()
+		x.allocs[render.StorageRestoreJob] = &api.AllocationListStub{ID: "r", ClientStatus: end, ModifyTime: time.Now().UnixNano()}
+		x.mu.Unlock()
+		sync() // records the end
+		x.mu.Lock()
+		delete(x.allocs, render.StorageRestoreJob)
+		x.mu.Unlock()
+		cr = sync()
+		if on := x.jobs[render.StorageCopyJob] != nil; cr.Restoring() || on != (end == "complete") {
+			t.Fatalf("after a restore that ended %s: %+v, copying %v", end, cr.Restore, on)
+		}
+	}
+
+	if code, out := x.do(t, x.putSharedStorage, "PUT", "/api/shared-storage", x.body()); code != 200 {
+		t.Fatalf("PUT without backup: %d %s", code, out)
+	}
+	if cr = sync(); cr.Index != 0 || x.jobs[render.StorageCopyJob] != nil {
+		t.Errorf("still there: %+v", cr)
+	}
+	if env, _ = x.store.GetVar(render.SystemNamespace, store.EnvPath(render.StorageCopyJob)); len(env) != 0 {
+		t.Error("the keys stayed")
+	}
+}
+
+func TestFilesMissing(t *testing.T) {
+	now := time.Now()
+	run := &store.CopyRun{Status: "succeeded", Started: now, Bytes: 10}
+	last := *run // as read from the store: another pointer
+	cr := &store.StorageCopy{LastRun: &last, LastOK: run}
+	if !filesMissing(cr, 1<<30) || filesMissing(cr, 100) {
+		t.Error("nearly nothing of 1 GiB, nor all of a small volume")
+	}
+	if cr.Restore = (&store.CopyRun{Finished: now.Add(time.Minute)}); filesMissing(cr, 1<<30) {
+		t.Error("restored since")
 	}
 }

@@ -590,6 +590,8 @@ var routeScopes = map[string]string{
 	"POST /api/shared-storage/servers":                           scopeAdmin,
 	"DELETE /api/shared-storage/servers/{name}":                  scopeAdmin,
 	"POST /api/shared-storage/backup":                            scopeAdmin,
+	"POST /api/shared-storage/copy":                              scopeAdmin,
+	"POST /api/shared-storage/copy/restore":                      scopeAdmin,
 	"DELETE /api/shared-storage/volumes/{name}":                  scopeAdmin,
 	"POST /api/shared-storage/volumes/{name}/detach":             scopeAdmin,
 	"DELETE /api/cluster/maintenance/{id}":                       scopeAdmin,

@@ -343,14 +343,16 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 
 	// The platform's own one-shot and periodic jobs.
 	for n, j := range map[string]*api.Job{
-		"pin":            PinJob("shop--prod--pg", "r1", true, []string{"abcd1234"}, nil),
-		"snapshots":      SnapshotsJob("shop--prod--pg", "r1"),
-		"copy snapshots": CopySnapshotsJob("shop--prod--pg", "r1"),
-		"repo check":     RepoCheckJob(RepoPrimary, DefaultRepoCheckSchedule, 5),
-		"repo key":       RepoKeyJob(RepoPrimary, "add", "r1"),
-		"repo test":      RepoTestJob("r1", true),
-		"scan":           ScanJob("s1", []string{"acme/web:1"}, ScanOpts{}),
-		"crowdsec lapi":  CrowdSecLAPI(CrowdSecOpts{Image: "crowdsecurity/crowdsec:v1"}),
+		"pin":                  PinJob("shop--prod--pg", "r1", true, []string{"abcd1234"}, nil),
+		"snapshots":            SnapshotsJob("shop--prod--pg", "r1"),
+		"copy snapshots":       CopySnapshotsJob("shop--prod--pg", "r1"),
+		"repo check":           RepoCheckJob(RepoPrimary, DefaultRepoCheckSchedule, 5),
+		"repo key":             RepoKeyJob(RepoPrimary, "add", "r1"),
+		"storage copy":         StorageCopy(),
+		"storage copy restore": StorageCopyRestore("r1"),
+		"repo test":            RepoTestJob("r1", true),
+		"scan":                 ScanJob("s1", []string{"acme/web:1"}, ScanOpts{}),
+		"crowdsec lapi":        CrowdSecLAPI(CrowdSecOpts{Image: "crowdsecurity/crowdsec:v1"}),
 	} {
 		checkHostAccess(t, n, j, none)
 	}

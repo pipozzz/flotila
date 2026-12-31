@@ -21,8 +21,8 @@ Nomad. Databases do not use it; they have
   volume.
 - **An S3 bucket** for the files, over https (http only to a private IP
   address).
-- **A second S3 bucket** for backups of the metadata, over https, best at
-  another provider. Without the metadata the files in the first bucket
+- **A second S3 bucket** for backups of the metadata and a copy of the files,
+  over https, best at another provider. Without the metadata the files in the first bucket
   cannot be read.
 
 A cluster made by an older release needs this release's `bootstrap.sh` run
@@ -115,7 +115,7 @@ project's admin can start the service on new, empty volumes (`-empty`) and
 
 A volume goes when its app is deleted together with its data (from the
 [trash](/guide/trash) when it is purged). Its files leave the bucket an hour
-later. The Shared storage page marks a volume that no app has any more, such
+later, and the copy in the second bucket 35 days after that. The Shared storage page marks a volume that no app has any more, such
 as one removed from a service, and only there it can be deleted.
 
 ## When a database server is lost
@@ -134,9 +134,33 @@ The primary backs the metadata up every day (a full backup once a week, four
 of them kept) and sends each change within a minute, encrypted. **Back up
 now** makes one at once.
 
-flotila does not copy the bucket with the files yet, and restoring the
-metadata is not automated yet: turn on versioning or replication of the
-bucket at its provider.
+The files are copied to the same second bucket every hour (**Copy the files
+there too** in the settings, `backup.files` in the API, on for a new setup). Only
+new files travel. They are encrypted with a key that is in the metadata, so the
+copy is worth nothing without the metadata's backup, nor to anybody who gets
+into that bucket. A file deleted from the volumes stays in the copy for 35 days,
+longer than the oldest backup of the metadata. The second bucket therefore needs
+somewhat more room than the first.
+
+The health check reports a copy that failed or is more than three hours old,
+and a bucket that holds far less than the volumes.
+
+### Restore files
+
+When files are missing in the bucket (somebody emptied it, or its provider lost
+them), apps get I/O errors on them. **Restore files** copies what is missing back
+from the second bucket. Files that are there stay, and apps may keep running:
+what failed to read can be read again. Files written after the last copy, at
+most an hour, are lost. When the bucket itself is gone, make it again under the
+same name and with the same keys first.
+
+- No copy is made during a restore, nor after one that failed, until a restore
+  succeeds.
+- Files deleted in the last 35 days come back to the bucket too. They are not
+  seen in the volumes and only take room there.
+
+Moving to another bucket or other keys while there are volumes is not possible
+yet, and restoring the metadata is not automated yet.
 
 ## With your own Postgres
 
@@ -152,6 +176,9 @@ with certificates of one CA, an empty database `shared` and a superuser.
   "access_key": "…", "secret_key": "…"
 }
 ```
+
+With a `backup` bucket as above flotila copies the files there; the metadata of
+your own Postgres is yours to back up.
 
 ## When a node is lost
 

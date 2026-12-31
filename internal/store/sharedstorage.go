@@ -11,6 +11,7 @@ import (
 // Shared storage (server/sharedstorage.go, internal/sharedfs):
 //
 //	flotila/shared-storage               the database servers and the bucket
+//	flotila/shared-storage-copy          the runs of the copy of its files (storagecopy.go)
 //	flotila/cluster/storage/nodes/<id>   what the daemon on a node signs in with
 //	flotila/cluster/storage/servers/<n>  a database server flotila installed (deploy/storage-server.sh)
 //	flotila/cluster/storage/reports/<x>  what a node's agent or such a server says
@@ -57,13 +58,15 @@ type StorageHost struct {
 	AddedAt time.Time `json:"added_at,omitzero"`
 }
 
-// StorageBackup is where the metadata database is backed up: another bucket,
-// best at another provider.
+// StorageBackup is another bucket, best at another provider, where the metadata
+// database is backed up (when flotila runs it) and the files are copied.
 type StorageBackup struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	Region   string `json:"region,omitempty"`
 	Bucket   string `json:"bucket"`
 	Path     string `json:"path"`
+	// Files: the volumes' files are copied there too (server/storagecopy.go).
+	Files bool `json:"files"`
 	// Asked changes when somebody wants a backup now.
 	Asked string `json:"asked,omitempty"`
 }

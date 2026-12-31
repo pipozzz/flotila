@@ -52,6 +52,8 @@ type storageBackupBody struct {
 	Path      string `json:"path"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
+	// Files: copy the volumes' files there too (default true).
+	Files *bool `json:"files"`
 }
 
 var (
@@ -75,10 +77,10 @@ func manageStorage(next, old *store.SharedStorage, b *sharedStorageBody, now tim
 		return errors.New("managed: remove shared storage first to change who runs its database servers")
 	}
 	if !b.Managed {
-		if b.Backup != nil {
-			return errors.New("backup: only for database servers flotila installs (managed)")
+		if next.Setup = store.NewPassword()[:8]; old != nil && old.Setup != "" {
+			next.Setup = old.Setup
 		}
-		return nil
+		return storageBackup(next, old, b)
 	}
 	if len(b.Servers) > 0 || b.User != "" || b.Password != "" || strings.TrimSpace(b.CA) != "" {
 		return errors.New("servers, user, password and ca are flotila's own with managed: add servers with POST /api/shared-storage/servers")
@@ -94,27 +96,39 @@ func manageStorage(next, old *store.SharedStorage, b *sharedStorageBody, now tim
 			return err
 		}
 	}
+	return storageBackup(next, old, b)
+}
+
+// storageBackup fills in the second bucket: for the metadata of servers flotila
+// installs, and for the files.
+func storageBackup(next, old *store.SharedStorage, b *sharedStorageBody) error {
 	if b.Backup == nil {
 		return nil // none, or no longer
 	}
 	x := &store.StorageBackup{Endpoint: strings.TrimSuffix(strings.TrimSpace(b.Backup.Endpoint), "/"), Region: cmpOrStr(strings.TrimSpace(b.Backup.Region), "us-east-1"),
-		Bucket: strings.TrimSpace(b.Backup.Bucket), Path: strings.Trim(cmpOrStr(strings.TrimSpace(b.Backup.Path), "flotila-shared-storage"), "/")}
+		Bucket: strings.TrimSpace(b.Backup.Bucket), Path: strings.Trim(cmpOrStr(strings.TrimSpace(b.Backup.Path), "flotila-shared-storage"), "/"), Files: true}
 	next.Backup, next.BackupAccessKey, next.BackupSecretKey = x, b.Backup.AccessKey, b.Backup.SecretKey
 	if old != nil {
 		if old.Backup != nil {
-			x.Asked = old.Backup.Asked
+			x.Asked, x.Files = old.Backup.Asked, old.Backup.Files
 		}
 		next.BackupAccessKey = cmpOrStr(next.BackupAccessKey, old.BackupAccessKey)
 		next.BackupSecretKey = cmpOrStr(next.BackupSecretKey, old.BackupSecretKey)
 		next.BackupCipher = old.BackupCipher
 	}
-	if next.BackupCipher == "" {
+	if b.Backup.Files != nil {
+		x.Files = *b.Backup.Files
+	}
+	if !next.Managed && !x.Files {
+		return errors.New("backup: files: your own database servers are backed up by you, so there is nothing else to put there")
+	}
+	if next.Managed && next.BackupCipher == "" {
 		next.BackupCipher = store.NewPassword()
 	}
 	if err := checkStorageBucket(x.Endpoint, x.Region, x.Bucket, next.BackupAccessKey, next.BackupSecretKey); err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}
-	if strings.HasPrefix(x.Endpoint, "http://") {
+	if next.Managed && strings.HasPrefix(x.Endpoint, "http://") {
 		return errors.New("backup: the endpoint must be https (pgBackRest speaks nothing else)")
 	}
 	if !storagePathRe.MatchString(x.Path) {
