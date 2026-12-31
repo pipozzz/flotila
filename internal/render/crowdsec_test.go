@@ -20,8 +20,8 @@ func TestCrowdSecLeavesRegistryOut(t *testing.T) {
 		{nil, nil, `["false"]`},
 		{[]svc{{[]string{"flotila"}}}, []svc{{[]string{"flotila"}}}, `["false"]`},
 		{[]svc{{[]string{"flotila", "flotila.domain=registry.example.com"}}}, nil, `["false","evt.Meta.target_fqdn == 'registry.example.com'"]`},
-		{nil, []svc{{[]string{"flotila", "flotila.domain=admin.example.com"}}},
-			`["false","evt.Meta.target_fqdn == 'admin.example.com' && evt.Meta.http_status != '401' && (evt.Meta.http_path startsWith '/api/' || evt.Meta.http_path startsWith '/assets/')"]`},
+		{nil, []svc{{[]string{"flotila", "flotila.domain=admin.example.com"}}, {[]string{"flotila", "flotila.domain=admin.example.com"}}},
+			`["false","evt.Meta.target_fqdn == 'admin.example.com' && !(evt.Meta.http_status == '401' && evt.Meta.http_verb == 'POST') && (evt.Meta.http_path startsWith '/api/' || evt.Meta.http_path startsWith '/assets/')"]`},
 	} {
 		tmpl := template.Must(template.New("").Funcs(template.FuncMap{
 			"service": func(name string) []svc {

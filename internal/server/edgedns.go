@@ -418,7 +418,12 @@ func (s *Server) syncEdgeDNS(ctx context.Context, d *store.EdgeDNS) {
 			}
 			changed = true
 		}
-		if changed {
+		keep := slices.DeleteFunc(slices.Clone(recs), func(r edgedns.Record) bool { return !slices.Contains(want, r.Content) })
+		adopted, err := edgedns.Adopt(ctx, p, zone, name, keep, d.TTL)
+		if err != nil {
+			errs = append(errs, name+": "+err.Error())
+		}
+		if changed || adopted {
 			st.Changed = st.Checked
 			slog.Info("edge dns: records changed", "name", name, "added", add, "removed", edgedns.Addresses(remove))
 		}

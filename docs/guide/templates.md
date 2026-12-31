@@ -52,6 +52,10 @@ backups](/guide/concepts#volume-backups) (`backup.kind: volumes`). Apps whose fi
 visitor becomes the admin should be opened right after the deploy. The `version` param picks another tag; a
 template's notes, shown after the deploy, say where to sign in.
 
+Each card in the gallery says how much memory the template reserves with its
+default settings, add-ons included, so you can tell whether it fits before you
+start. Sizes can be changed after the deploy.
+
 Immich's machine learning (smart search, face recognition) runs in its own
 image, `immich-machine-learning`, which the server calls over HTTP. It needs
 about 3 GB of memory, so the template's `machine_learning` param (Yes/No,

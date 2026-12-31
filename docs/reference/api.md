@@ -1299,7 +1299,8 @@ POST   /api/as-code              {"kind","id","spec"} → {kind, yaml, cli, curl
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces) and, from a registry
                                  that has them, upstream: {repo, site, stars, license, release, released,
-                                 active, archived, logo} of the project;
+                                 active, archived, logo} of the project; memory_mb: what it reserves with
+                                 the params' defaults, add-ons included;
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
 POST   /api/templates/{ref}/deploy  {"project","environment","name","params","dry_run"} (deployer);
                                  ref: "registry:name", or a name (custom, then registries, then built in);

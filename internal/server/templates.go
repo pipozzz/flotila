@@ -130,6 +130,9 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	for _, t := range ts {
+		t.MemoryMB = t.ReservedMB()
+	}
 	writeJSON(w, ts)
 }
 
@@ -146,6 +149,7 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 	if t.Source != "custom" && t.Source != "builtin" {
 		t.Upstream = s.templateUpstream(t.Source)[t.Name]
 	}
+	t.MemoryMB = t.ReservedMB()
 	writeJSON(w, t)
 }
 
