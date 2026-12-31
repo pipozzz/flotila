@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Alert rules (admin): what is firing, the rules with their thresholds,
   // scope and channels, silences, and the history of fired/resolved alerts.
   import ErrorState from './ErrorState.svelte'
@@ -35,8 +36,13 @@
   })
 
   const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
-  const unitLabel = { percent: '%', ms: 'ms', s: 's', count: '×', burn: '× budget', GB: 'GB' }
+  const unitLabel = { percent: '%', ms: 'ms', s: 's', count: 'times', burn: '× budget', GB: 'GB' }
   const threshold = (r) => (r.metric ? `${r.metric.below ? '<' : '≥'} ${r.threshold}` : kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}${r.growth ? ' a day' : ''}` : '')
+  // Built-in rules nobody changed are folded: the table shows yours.
+  let showBuiltin = $state(false)
+  const untouched = (r) => r.builtin && !r.modified && !r.disabled && !silenceOf(r.name)
+  const own = $derived((a?.rules ?? []).filter((r) => !untouched(r)))
+  const rules = $derived(showBuiltin ? [...own, ...a.rules.filter(untouched)] : own)
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
   const scope = (r) => [r.project, r.environment, r.app, r.log?.service ?? r.metric?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
   // A log rule's lines, e.g. "“timeout” · error+ · 5 min".
@@ -196,19 +202,19 @@
     <!-- Rules -->
     <div class="mt-4 card overflow-x-auto">
       <h3 class="border-b border-line px-5 py-3 text-[14px] font-semibold">Rules</h3>
-      <table class="w-full text-left text-[13px]">
+      <table class="w-full text-left text-[13px] {rules.length ? '' : 'hidden'}">
         <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
           <tr><th class="px-5 py-2.5 font-medium">Rule</th><th class="px-5 py-2.5 font-medium">When</th><th class="px-5 py-2.5 font-medium">Scope</th><th class="px-5 py-2.5 font-medium">Sent to</th><th class="px-5 py-2.5"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody class="divide-y divide-line">
-          {#each a.rules as r (r.name)}
+          {#each rules as r (r.name)}
             {@const m = silenceOf(r.name)}
             <tr class="align-top {r.disabled ? 'opacity-60' : ''}">
               <td class="px-5 py-3">
                 <p class="mono font-medium">{r.name}</p>
                 <p class="mt-0.5 text-[12px] text-faint">{kind(r.kind).title}{r.builtin ? (r.modified ? ' · built-in, changed' : ' · built-in') : ''}{r.disabled ? ' · off' : ''}{m ? ` · muted until ${until(m.until)}` : ''}</p>
               </td>
-              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : r.metric ? metricDesc(r.metric) : `for ${dur(r.for_seconds)}`}</span></td>
+              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : r.metric ? metricDesc(r.metric) : r.for_seconds ? `for ${dur(r.for_seconds)}` : 'at once'}</span></td>
               <td class="px-5 py-3 text-muted">{scope(r)}</td>
               <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}{#if r.escalation}<span class="mt-0.5 block text-[12px] text-faint"><Icon name="bell" class="mr-1 inline size-3" />pages {r.escalation.replace('--', '/')}</span>{/if}
                 {#if r.runbook}<span class="mt-0.5 block text-[12px] text-faint" title={r.runbook}>runbook: {rbShort(r.runbook)}</span>{/if}</td>
@@ -227,6 +233,11 @@
           {/each}
         </tbody>
       </table>
+      {#if a.rules.length > own.length}
+        <button type="button" class="flex w-full items-center gap-1.5 border-t border-line px-5 py-3 text-left text-[12.5px] font-medium text-muted hover:text-ink" aria-expanded={showBuiltin} onclick={() => (showBuiltin = !showBuiltin)}>
+          <Icon name={showBuiltin ? 'down' : 'chevron'} class="size-3.5" />{plural(a.rules.length - own.length, 'built-in rule')} with the default settings
+        </button>
+      {/if}
     </div>
 
     <!-- History -->

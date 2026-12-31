@@ -4,7 +4,7 @@ A release can change more than the control plane's image: its ACL policy,
 the edge job and its image, the autoscaler and snapshot jobs, or the host
 firewall. Upgrade with the release's own scripts, which apply all of it.
 The release notes say what changed and whether anything else is needed;
-[CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md)
+[Changelog](/changelog)
 lists every release's **Breaking / action needed** items, and
 [Stability](/reference/stability) says what a 0.x release may change.
 
@@ -122,7 +122,7 @@ older release.
 ## What's new and the update check
 
 The control plane carries this release's
-[CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md).
+[Changelog](/changelog).
 After an upgrade every user sees a **What's new** dialog once, with the
 releases between the one they last saw and the one running, **Breaking /
 action needed** first. The release a user saw is kept with their UI

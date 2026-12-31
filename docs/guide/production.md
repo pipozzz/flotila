@@ -327,7 +327,7 @@ says what is kept compatible.
 
 - **Read the release notes** and the **Breaking / action needed** section
   of every release in
-  [CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md)
+  [Changelog](/changelog)
   between yours and the target.
 - **Staging first.** A one-node cluster on the same version as
   production is cheap; upgrade it a day earlier.

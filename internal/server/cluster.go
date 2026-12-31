@@ -103,7 +103,9 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	allocs, _, err := s.nomad.Allocations().List(q)
+	// Every namespace: the platform's jobs in flotila-system use the nodes too.
+	qa := (&api.QueryOptions{Namespace: "*", Params: map[string]string{"resources": "true"}}).WithContext(r.Context())
+	allocs, _, err := s.nomad.Allocations().List(qa)
 	if err != nil {
 		httpErr(w, 502, err)
 		return

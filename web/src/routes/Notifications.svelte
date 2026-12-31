@@ -150,6 +150,7 @@
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
   }
   let testing = $state('')
+  let allEvents = $state({}) // channels whose whole event list shows
   async function test(c) {
     testing = c.name
     try { await api.testChannel(c.name); toast(`Test message sent to ${c.name}`) } catch (e) { toast(e.message, 'bad', 8000) } finally { testing = '' }
@@ -197,7 +198,8 @@
             <p class="mono mt-0.5 truncate text-[12px] text-faint" title={c.target}>{c.target}</p>
           </div>
           <div class="flex min-w-0 basis-64 flex-wrap gap-1">
-            {#each c.events as e (e)}<span class="rounded-md px-1.5 py-0.5 text-[11.5px] font-medium {evTone(e)}">{evLabel(e)}</span>{/each}
+            {#each c.events.length > 8 && !allEvents[c.name] ? c.events.slice(0, 5) : c.events as e (e)}<span class="rounded-md px-1.5 py-0.5 text-[11.5px] font-medium {evTone(e)}">{evLabel(e)}</span>{/each}
+            {#if c.events.length > 8}<button type="button" class="px-1 text-[11.5px] text-accent hover:underline" aria-expanded={!!allEvents[c.name]} onclick={() => (allEvents[c.name] = !allEvents[c.name])}>{allEvents[c.name] ? 'fewer' : `+${c.events.length - 5} more`}</button>{/if}
             <span class="px-1 text-[11.5px] text-faint">· {c.projects?.length ? c.projects.join(', ') : 'all projects'}</span>
           </div>
           <div class="ml-auto flex items-center gap-1">

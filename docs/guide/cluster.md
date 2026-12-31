@@ -195,6 +195,8 @@ whole picture.
 
 ## Maintenance: drain
 
+The actions of a node are in its **⋯** menu on the Cluster page.
+
 **Drain** moves a node's app instances (Nomad allocations) to other nodes
 and keeps new ones off it, for example before a reboot or a kernel update.
 Each app is moved respecting its update settings. Platform services that
@@ -202,7 +204,7 @@ run on every node (Nomad system jobs), such as the edge, keep running on
 the node. What has not moved by the deadline (10 minutes by default) is
 stopped. **Cancel drain** makes the node eligible again.
 
-**Pause** only keeps new app instances off a node; running ones stay.
+**Take no new instances** only keeps new app instances off a node; running ones stay.
 **Resume** takes new ones again.
 
 An add-on's data lives on its node's disk, so a drained node's databases
@@ -218,7 +220,7 @@ at a time and wait until the cluster is healthy again before the next.
 
 ## Scheduled maintenance
 
-**Maintenance** on a node plans a window: a start (now or later), a
+**Schedule maintenance** on a node plans a window: a start (now or later), a
 duration (up to 7 days), a reason and the drain's deadline. When the window
 starts, flotila drains the node as above (it becomes ineligible); when it
 ends, or on **End now**, the drain is lifted and the node is eligible
@@ -249,7 +251,7 @@ API: `POST /api/cluster/nodes/{id}/maintenance`.
 
 ## Node meta
 
-**Meta** on a node edits its labels: Nomad node meta such as
+**Labels** on a node edits its labels: Nomad node meta such as
 `zone=fsn1-dc14` or `rack=r12`. Services [spread](/guide/placement) over a
 meta key (`placement.spread: zone`), and job constraints read it as
 `${meta.KEY}`. The node row shows its labels (not the edge and public IP

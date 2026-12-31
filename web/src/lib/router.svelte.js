@@ -8,7 +8,7 @@
 //   #/p/<p>/<e>/new|newaddon create app / add-on
 //   #/apps|addons/<id>/edit     edit
 //   #/apps/<id>/edit?section=source|services|cron|addons|env|backup  the form scrolled to a section
-//   #/users                  users (admin)
+//   #/users[/security]       users (admin); sign-in policies, hardening, lockdown
 //   #/account                own password and API tokens
 //   #/inbox                  the in-app inbox: what concerns the signed-in user
 //   #/invite/<token>         accept an invite (no sign-in)
@@ -56,7 +56,7 @@ function parse(h) {
     case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '', move: new URLSearchParams(qs).get('move') ?? '', member: +(new URLSearchParams(qs).get('member') ?? 0) || 0 }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
-    case 'users': return { name: 'users' }
+    case 'users': return { name: 'users', tab: parts[1] === 'security' ? 'security' : 'people' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
     case 'inbox': return { name: 'inbox' }
@@ -140,7 +140,7 @@ export const href = {
   newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newaddon`,
   editApp: (id, section) => `#/apps/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
   editDB: (id) => `#/addons/${encodeURIComponent(id)}/edit`,
-  users: () => '#/users',
+  users: (tab = '') => `#/users${tab ? `/${tab}` : ''}`,
   account: () => '#/account',
   inbox: () => '#/inbox',
   notifications: () => '#/notifications',

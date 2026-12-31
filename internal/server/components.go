@@ -159,12 +159,8 @@ func (s *Server) componentState(c componentDef) componentView {
 		if tg.Count != nil && v.Type != "system" {
 			v.Desired += *tg.Count
 		}
-		for _, t := range tg.Tasks {
-			if img, ok := t.Config["image"].(string); ok && v.Image == "" {
-				v.Image = img
-			}
-		}
 	}
+	v.Image = mainImage(job)
 	if v.Image != "" {
 		if i := strings.LastIndex(v.Image, ":"); i > strings.LastIndex(v.Image, "/") {
 			v.Version = v.Image[i+1:]
@@ -274,6 +270,22 @@ func periodicLocation(p *api.PeriodicConfig) *time.Location {
 		}
 	}
 	return time.UTC
+}
+
+// mainImage is the image of the job's first task that is not a helper (a
+// prestart or poststop task), else of its first task.
+func mainImage(job *api.Job) string {
+	first := ""
+	for _, tg := range job.TaskGroups {
+		for _, t := range tg.Tasks {
+			img, _ := t.Config["image"].(string)
+			if img != "" && t.Lifecycle == nil {
+				return img
+			}
+			first = cmp.Or(first, img)
+		}
+	}
+	return first
 }
 
 // lastPeriodicRun is the newest child of a periodic component.

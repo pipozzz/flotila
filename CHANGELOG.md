@@ -13,8 +13,48 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-31
+
+Shorter admin pages, and metrics of the control plane that arrive.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. If you scale a service by the length of a
+  queue, it starts to work with this release (see Fixed).
+
+### Changed
+
+- **Users has two tabs**: People (users, invites, teams, single sign-on) and
+  Security (two-factor, password, session and token policies, hardening,
+  two-person rule, rate limits, lockdown).
+- **Cluster** starts with the nodes; a node's actions are in its ⋯ menu
+  instead of running off the table, and flotila's internal labels are not
+  shown.
+- **System** starts with updates and both backup repositories; the history of
+  data migrations is folded at the end.
+- **Notifications** shows your alert rules and folds the built-in ones; a
+  channel lists five of its events with the rest behind a click.
+- **CrowdSec** has one row per blocked address. Findings and terminal
+  sessions on the Security page come a few at a time.
+- The website has a [changelog page](https://flotila.dev/changelog), and
+  *What's new* on its Features page follows the releases by itself.
+
 ### Fixed
 
+- **The cluster's Prometheus could not read the control plane's metrics**:
+  the file with its token was readable to root only and Prometheus does not
+  run as root. Autoscaling on the length of a queue never got a value
+  because of it.
+- **CPU and memory reserved on a node left out flotila's own services** (logs,
+  metrics, CrowdSec) on the Cluster page and when picking
+  the node with the most room for a new volume.
+- **The scanning settings on the Security page showed the defaults**, with
+  *Scan images* off, instead of what was saved. Pressing Save there turned
+  image scanning off: check it if you saved that form.
+- **Unblocking an address in CrowdSec** lifted only one of its blocks when
+  several scenarios had caught it, so it stayed blocked.
+- The Components page named the build registry's helper image instead of the
+  registry's own.
 - **Databases with automatic failover come back after Nomad lost its
   quorum.** When the servers had no leader for longer than 40 s, every
   member stopped (so that no two primaries run) and stayed stopped once the
@@ -43,7 +83,6 @@ Shorter database and app pages.
   instead of a list of those you cannot pick.
 - **Query insights show your apps' queries only**, not flotila's own; the
   schema browser leaves out what an extension brought.
-
 - **The app page** lists only the instances that run or failed, not the ones
   a deploy replaced; the JSON definition on Settings is folded; a long list
   of vulnerabilities shows 20 at a time.

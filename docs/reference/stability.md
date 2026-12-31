@@ -55,7 +55,7 @@ messages, and anything marked experimental in the docs.
 - The release notes on
   [GitHub Releases](https://github.com/pipozzz/flotila/releases) say what
   changed and give the upgrade steps.
-- [CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md)
+- [Changelog](/changelog)
   lists every release with a **Breaking / action needed** section first
   ("None" when a release needs nothing beyond the usual upgrade), then the
   features with their issue numbers.

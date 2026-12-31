@@ -64,6 +64,7 @@ const pages = [
   { name: 'inbox', route: '#/inbox' },
   { name: 'account', route: '#/account' },
   { name: 'users', route: '#/users' },
+  { name: 'users-security', route: '#/users/security' },
   { name: 'cluster', route: '#/cluster' },
   { name: 'components', route: '#/components' },
 ]

@@ -284,7 +284,7 @@
                     <TwoFactor />
                     <Passkeys />
                   </div>
-                  <p class="mt-3 text-[12.5px] text-faint">Then limit the install token to emergencies and the admin UI to your networks: <a class="text-accent hover:underline" href={href.users()}>Users → Hardening</a>.</p>
+                  <p class="mt-3 text-[12.5px] text-faint">Then limit the install token to emergencies and the admin UI to your networks: <a class="text-accent hover:underline" href={href.users('security')}>Users → Security → Hardening</a>.</p>
                 {:else}
                   <p class="mt-3">Signed in as <b>{session.me?.name}</b> with an API token. Two-factor sign-in is set up on the <a class="text-accent hover:underline" href={href.account()}>Account</a> page of a password session.</p>
                 {/if}

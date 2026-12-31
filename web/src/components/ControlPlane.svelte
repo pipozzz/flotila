@@ -10,6 +10,7 @@
   let v = $state(null)
   let error = $state('')
   let showLoops = $state(false)
+  let showRoutes = $state(false)
   const load = () => api.controlPlane().then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     load()
@@ -60,7 +61,10 @@
     </div>
     {#if v.routes.length}
       <div class="border-t border-line px-5 py-3">
-        <h3 class="text-[12.5px] font-medium text-muted">Busiest routes</h3>
+        <button type="button" class="flex items-center gap-1.5 text-[12.5px] font-medium text-muted hover:text-ink" aria-expanded={showRoutes} onclick={() => (showRoutes = !showRoutes)}>
+          <Icon name={showRoutes ? 'down' : 'chevron'} class="size-3.5" />Busiest routes
+        </button>
+        {#if showRoutes}
         <ul class="mt-1.5 divide-y divide-line text-[12.5px]">
           {#each v.routes as r (r.pattern)}
             <li class="flex items-center gap-3 py-1.5">
@@ -71,6 +75,7 @@
             </li>
           {/each}
         </ul>
+        {/if}
       </div>
     {/if}
     <div class="border-t border-line px-5 py-3">

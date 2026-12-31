@@ -10,6 +10,10 @@
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { ago } from '../lib/format.js'
+  import { paged } from '../lib/lists.svelte.js'
+  import MoreRows from './MoreRows.svelte'
+
+  const page = paged(5)
 
   let data = $state(null)
   let error = $state('')
@@ -103,7 +107,7 @@
     </div>
     {#if data.findings.length}
       <ul class="mt-2 divide-y divide-line">
-        {#each data.findings as f (f.id)}
+        {#each data.findings.slice(0, page.limit) as f (f.id)}
           <li class="px-5 py-3 text-[13px]">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="w-28 shrink-0 text-muted" title={new Date(f.time).toLocaleString()}>{ago(f.time)}</span>
@@ -157,6 +161,7 @@
           </li>
         {/each}
       </ul>
+      <MoreRows shown={Math.min(page.limit, data.findings.length)} total={data.findings.length} what="findings" step={5} onmore={page.more} onall={() => page.all(data.findings.length)} />
     {:else}
       <p class="px-5 py-4 text-[13px] text-muted">{onlyOpen && data.total ? 'No open findings.' : 'Nothing suspicious found yet.'}</p>
     {/if}

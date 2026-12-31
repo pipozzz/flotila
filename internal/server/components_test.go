@@ -146,3 +146,22 @@ func TestNewestPerNode(t *testing.T) {
 		t.Fatal(ids)
 	}
 }
+
+// The Components page names the component's own image, not its helper's
+// (the registry's prestart copy task).
+func TestMainImage(t *testing.T) {
+	task := func(name, image string, lc *api.TaskLifecycle) *api.Task {
+		return &api.Task{Name: name, Lifecycle: lc, Config: map[string]any{"image": image}}
+	}
+	pre := &api.TaskLifecycle{Hook: "prestart"}
+	job := func(ts ...*api.Task) *api.Job { return &api.Job{TaskGroups: []*api.TaskGroup{{Tasks: ts}}} }
+	if got := mainImage(job(task("copy", "rclone:1", pre), task("registry", "zot:2", nil))); got != "zot:2" {
+		t.Errorf("registry: %q", got)
+	}
+	if got := mainImage(job(task("only", "x:1", pre))); got != "x:1" {
+		t.Errorf("only a helper: %q", got)
+	}
+	if got := mainImage(&api.Job{}); got != "" {
+		t.Errorf("empty: %q", got)
+	}
+}

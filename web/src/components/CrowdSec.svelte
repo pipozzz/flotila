@@ -9,10 +9,26 @@
   import Toggle from './form/Toggle.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
+  import { paged } from '../lib/lists.svelte.js'
+  import MoreRows from './MoreRows.svelte'
   import { toast } from '../lib/toast.svelte.js'
 
   let c = $state(undefined)
   let decisions = $state([])
+  // One row per address: a scanner sets off several scenarios, each its own decision.
+  const blocked = $derived.by(() => {
+    const m = new Map()
+    for (const d of decisions) {
+      const g = m.get(d.value)
+      if (!g) { m.set(d.value, { ...d, ids: [d.id], scenarios: [d.scenario], events: d.events || 1 }); continue }
+      g.ids.push(d.id)
+      g.events += d.events || 1
+      if (!g.scenarios.includes(d.scenario)) g.scenarios.push(d.scenario)
+      if (new Date(d.until) > new Date(g.until)) g.until = d.until
+    }
+    return [...m.values()]
+  })
+  const page = paged(10)
   let loadError = $state('')
   async function load() {
     try {
@@ -47,7 +63,7 @@
   let unblock = $state(null)
   let unblockOpen = $state(false)
   async function doUnblock() {
-    try { await api.crowdsecUnblock(unblock.id); toast(`${unblock.value} unblocked`); decisions = decisions.filter((d) => d.id !== unblock.id); unblockOpen = false; load() }
+    try { for (const id of unblock.ids) await api.crowdsecUnblock(id); toast(`${unblock.value} unblocked`); decisions = decisions.filter((d) => !unblock.ids.includes(d.id)); unblockOpen = false; load() }
     catch (e) { toast(e.message, 'bad') }
   }
 
@@ -123,10 +139,10 @@
             <tr><th class="px-5 py-2.5 font-medium">Address</th><th class="px-5 py-2.5 font-medium">Why</th><th class="px-5 py-2.5 font-medium">By</th><th class="px-5 py-2.5 font-medium">Left</th><th class="px-5 py-2.5"><span class="sr-only">Unblock</span></th></tr>
           </thead>
           <tbody class="divide-y divide-line">
-            {#each decisions as d (d.id)}
+            {#each blocked.slice(0, page.limit) as d (d.value)}
               <tr>
                 <td class="mono whitespace-nowrap px-5 py-3">{d.value}{#if d.country}<span class="text-faint"> · {d.country}</span>{/if}</td>
-                <td class="px-5 py-3"><span class="mono text-[12.5px]">{d.scenario}</span>{#if d.events > 1}<span class="text-faint"> · {d.events} events</span>{/if}</td>
+                <td class="px-5 py-3"><span class="mono text-[12.5px]">{d.scenarios.join(', ')}</span>{#if d.events > 1}<span class="text-faint"> · {d.events} events</span>{/if}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-muted" title={d.created ? new Date(d.created).toLocaleString() : ''}>{d.origin === 'crowdsec' ? 'agent' : d.origin === 'flotila' || d.origin === 'cscli' ? 'admin' : d.origin}{d.created ? ` · ${ago(d.created)}` : ''}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-muted" title={new Date(d.until).toLocaleString()}>{left(d.until)}</td>
                 <td class="px-5 py-3 text-right"><button type="button" class="btn-ghost h-8 border border-line px-2.5 text-[12.5px]" onclick={() => { unblock = d; unblockOpen = true }}>Unblock</button></td>
@@ -136,6 +152,7 @@
             {/each}
           </tbody>
         </table>
+        <MoreRows shown={Math.min(page.limit, blocked.length)} total={blocked.length} what="addresses" step={10} onmore={page.more} onall={() => page.all(blocked.length)} />
       </div>
     {/if}
   {/if}
