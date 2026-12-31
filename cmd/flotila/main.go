@@ -22,6 +22,13 @@ import (
 )
 
 func main() {
+	if ran, err := runStorage(os.Args); ran {
+		if err != nil {
+			slog.Error("shared storage", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if isCLI(os.Args) {
 		os.Exit(runCLI(os.Args))
 	}
