@@ -89,7 +89,7 @@
   function edit() {
     const b = s?.backup, own = ownBackup ? b : null
     ed = { endpoint: s?.endpoint ?? '', region: s?.region ?? '', bucket: s?.bucket ?? '', access_key: '', secret_key: '',
-      backupTo: b?.repository || !own && repoOk ? 'repo' : own || !s?.configured ? 'own' : 'off', b: { endpoint: own?.endpoint ?? '', region: own?.region ?? '', bucket: own?.bucket ?? '', path: own?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files }
+      backupTo: b?.repository || !own && repoOk ? 'repo' : own || !s?.configured ? 'own' : 'off', b: { endpoint: own?.endpoint ?? '', region: own?.region ?? '', bucket: own?.bucket ?? '', path: own?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files, replace: !!s?.replace }
     tried = false; saveError = ''; setOpen = true
   }
   const filled = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
@@ -98,10 +98,10 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true; saveError = ''
-    const { b, backupTo, files, ...data } = ed
+    const { b, backupTo, files, replace, ...data } = ed
     try {
       const first = !s?.configured
-      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupTo === 'repo' ? { backup: { repository: true, files } } : backupTo === 'own' ? { backup: { ...filled(b), files } } : {}) })
+      await api.putSharedStorage({ managed: true, replace, ...filled(data), ...(backupTo === 'repo' ? { backup: { repository: true, files } } : backupTo === 'own' ? { backup: { ...filled(b), files } } : {}) })
       setOpen = false
       toast(first ? 'Shared storage set up · add its database servers' : 'Shared storage saved')
       await load()
@@ -305,6 +305,10 @@
       </div>
     </section>
 
+    {#if s.replaced?.status === 'succeeded' && Date.now() - new Date(s.replaced.at) < 14 * 864e5}
+      <p class="mt-3 flex items-start gap-2 text-[12.5px] text-muted"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>{s.replaced.name} was lost and {s.replaced.new} took its place {ago(s.replaced.at)}. When you no longer need its data, delete the machine <span class="mono">{s.replaced.machine}</span> in the cloud account {s.replaced.cloud}.</span></p>
+    {/if}
+
     {#if s.managed}
       <section class="card mt-6 p-5" aria-labelledby="h-sb">
         <div class="flex flex-wrap items-center gap-3">
@@ -430,12 +434,12 @@
     <form id="ss-form" class="grid gap-5" onsubmit={save}>
       <fieldset class="grid gap-4">
         <legend class="mb-1 text-[14px] font-semibold">Bucket for the files</legend>
-        {#if volumes.length}<p class="text-[12.5px] text-muted">Fixed while there are volumes: {plural(volumes.length, 'volume')} use it.</p>{/if}
+        {#if volumes.length}<p class="text-[12.5px] text-muted">The bucket is fixed while there are volumes ({volumes.length}). New keys reach them within a minute, without a restart: delete the old ones at the provider after that.</p>{/if}
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label="S3 endpoint" id="ss-ep" error={tried ? errs.endpoint : ''}><input id="ss-ep" class="input mono" bind:value={ed.endpoint} disabled={!!volumes.length} placeholder="https://s3.example.com" autocomplete="off" /></Field>
           <Field label="Bucket" id="ss-bk" error={tried ? errs.bucket : ''}><input id="ss-bk" class="input mono" bind:value={ed.bucket} disabled={!!volumes.length} placeholder="acme-volumes" autocomplete="off" /></Field>
-          <Field label="Access key" id="ss-ak" error={tried ? errs.access_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-ak" class="input mono" bind:value={ed.access_key} disabled={!!volumes.length} autocomplete="off" /></Field>
-          <Field label="Secret key" id="ss-sk" error={tried ? errs.secret_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-sk" type="password" class="input mono" bind:value={ed.secret_key} disabled={!!volumes.length} autocomplete="new-password" /></Field>
+          <Field label="Access key" id="ss-ak" error={tried ? errs.access_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-ak" class="input mono" bind:value={ed.access_key} autocomplete="off" /></Field>
+          <Field label="Secret key" id="ss-sk" error={tried ? errs.secret_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-sk" type="password" class="input mono" bind:value={ed.secret_key} autocomplete="new-password" /></Field>
           <Field label="Region" id="ss-rg" optional><input id="ss-rg" class="input mono" bind:value={ed.region} disabled={!!volumes.length} placeholder="us-east-1" autocomplete="off" /></Field>
         </div>
       </fieldset>
@@ -461,6 +465,9 @@
           <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.files} /><span>Copy the files there too, every hour<span class="block text-[12px] text-muted">It takes as much room again as the volumes, and somewhat more: deleted files stay for 35 days.</span></span></label>
         {/if}
       </fieldset>
+      {#if s?.replace || servers.some((h) => h.machine)}
+        <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.replace} /><span>Replace a lost database server by itself<span class="block text-[12px] text-muted">When one that flotila created does not answer for 15 minutes, a new one of the same size is created. Your provider bills it; the lost machine stays until you delete it.</span></span></label>
+      {/if}
       {#if saveError}<p role="alert" class="text-[12.5px] text-bad">{saveError}</p>{/if}
     </form>
   {/if}

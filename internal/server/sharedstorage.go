@@ -312,7 +312,8 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 		}
 	}
 	s.exportStorage(ctx)
-	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
+	s.replaceStorageServer(ctx, rec, c, now)
+	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.SetKeys(ctx, sharedS3(rec)), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
 }
 
 func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage, c *sharedConn) error {
@@ -536,6 +537,11 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 		warns = append(warns, fmt.Sprintf(f, a...))
 		v.issue(key, warns[len(warns)-1], false)
 	}
+	if p := rec.Replaced; p != nil && p.Status == "failed" && len(rec.Hosts) > 0 {
+		warn("server/"+p.Name, "replacing the lost database server %s failed: %s; flotila tries again an hour later", p.Name, p.Error)
+	} else if p != nil && p.Status == "running" && time.Since(p.At) < storageLostFor {
+		warn("", "the lost database server %s is being replaced", p.Name)
+	}
 	if v.CAExpires = caExpiry(rec.CA); time.Until(v.CAExpires) < sharedCertWarn {
 		warn("ca", "the database servers' CA expires on %s", v.CAExpires.Format(time.DateOnly))
 	}
@@ -748,6 +754,7 @@ type sharedStorageBody struct {
 	// password and ca are its own then.
 	Managed   bool               `json:"managed"`
 	Backup    *storageBackupBody `json:"backup"`
+	Replace   *bool              `json:"replace"` // omitted: kept
 	Servers   []string           `json:"servers"`
 	User      string             `json:"user"`
 	Password  string             `json:"password"`
@@ -911,13 +918,13 @@ func (s *Server) putSharedStorage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if old != nil && sharedS3(old) != sharedS3(next) {
-		// Every volume keeps its bucket and keys in its own metadata.
+	if old != nil && sharedS3(old).Bucket != sharedS3(next).Bucket {
+		// The files are there. (Other keys go to the volumes with the next sync.)
 		if n, err := sharedVolumeCount(r.Context(), old, conn); err != nil {
-			httpErr(w, 409, fmt.Errorf("the bucket and its keys cannot change while it is not known whether there are volumes: %w", err))
+			httpErr(w, 409, fmt.Errorf("the bucket cannot change while it is not known whether there are volumes: %w", err))
 			return
 		} else if n > 0 {
-			httpErr(w, 409, fmt.Errorf("the bucket and its keys cannot change while there are shared volumes (%d)", n))
+			httpErr(w, 409, fmt.Errorf("the bucket cannot change while there are shared volumes (%d)", n))
 			return
 		}
 	}

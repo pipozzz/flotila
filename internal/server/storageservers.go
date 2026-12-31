@@ -92,12 +92,16 @@ func manageStorage(next, old *store.SharedStorage, b *sharedStorageBody, now tim
 	if old != nil {
 		next.CA, next.CAKey, next.ReplPassword, next.Setup = old.CA, old.CAKey, old.ReplPassword, old.Setup
 		next.Hosts, next.Servers, next.FilesSetup, next.Restore, next.Used = old.Hosts, old.Servers, old.FilesSetup, old.Restore, old.Used
+		next.Replace, next.Replaced = old.Replace, old.Replaced
 	} else {
 		next.Password, next.ReplPassword, next.Setup = store.NewPassword(), store.NewPassword(), store.NewPassword()[:8]
 		var err error
 		if next.CA, next.CAKey, err = newStorageCA(now); err != nil {
 			return err
 		}
+	}
+	if b.Replace != nil {
+		next.Replace = *b.Replace
 	}
 	return storageBackup(next, old, b)
 }

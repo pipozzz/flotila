@@ -2656,7 +2656,7 @@ function sharedStorageMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
   const part = p.split('?')[0].split('/').slice(3), force = p.includes('force=true')
   if (method === 'PUT') {
-    shared = { last: 0, hosts: [], volumes: [], ...shared, endpoint: body.endpoint, region: body.region, bucket: body.bucket, backup: body.backup?.repository ? { repository: true, region: 'eu-central-1', path: 'flotila-shared-storage', ...sharedRepo(), files: body.backup.files !== false } : body.backup ? { region: 'us-east-1', path: 'flotila-shared-storage', endpoint: body.backup.endpoint, bucket: body.backup.bucket, files: body.backup.files } : undefined }
+    shared = { last: 0, hosts: [], volumes: [], ...shared, replace: body.replace ?? shared?.replace, endpoint: body.endpoint, region: body.region, bucket: body.bucket, backup: body.backup?.repository ? { repository: true, region: 'eu-central-1', path: 'flotila-shared-storage', ...sharedRepo(), files: body.backup.files !== false } : body.backup ? { region: 'us-east-1', path: 'flotila-shared-storage', endpoint: body.backup.endpoint, bucket: body.backup.bucket, files: body.backup.files } : undefined }
     return sharedStorageMock('GET', '/api/shared-storage')
   }
   if (!shared) { if (method === 'GET') return { configured: false, repository: sharedRepo() }; fail(404, 'shared storage is not set up') }
@@ -2720,7 +2720,7 @@ function sharedStorageMock(method, p, body) {
   if (up.length && shared.backup?.files) shared.copied ??= Date.now()
   const done = shared.copied && { id: 'c1', status: 'succeeded', started: new Date(shared.copied - 4e4).toISOString(), finished: new Date(shared.copied).toISOString(), files: shared.volumes.length ? 418 : 0, bytes: shared.volumes.length ? 1.71e9 : 0 }
   const copy = shared.backup?.files ? { bucket: `${shared.backup.bucket}/${shared.backup.path}-files/1f62a07c`, keep_days: 35, running: !!shared.copying, last_run: done, last_ok: done, restore: shared.restore } : undefined
-  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, restore: shared.meta, volumes: shared.volumes, installed, problems,
+  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, restore: shared.meta, replace: shared.replace, volumes: shared.volumes, installed, problems,
     status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
     members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
     database_ms: up.length ? 2.4 : undefined, s3_ms: 21,

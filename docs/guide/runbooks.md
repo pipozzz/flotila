@@ -352,7 +352,7 @@ the **Shared storage** page shows the rest.
   say what it waits for. If both are lost, add new ones on the page and
   [restore the metadata](/guide/shared-storage#restore-the-metadata).
 - **The bucket**: check the provider's status page and that the keys still
-  work and were not removed. New keys go into **Settings**.
+  work and were not removed. New keys go into **Settings** and reach the running volumes within a minute.
 - **A full disk**: enlarge the server's disk, or free space outside
   `/var/lib/flotila-storage`. Never delete files in there.
 - Once it is back, restart apps that still report I/O errors.

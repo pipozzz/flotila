@@ -137,6 +137,31 @@ func TestJuiceFSMany(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(paths[1], "from1")); string(got) != "changed" {
 		t.Fatalf("an old copy on the other node: %d bytes", len(got))
 	}
+	// Other keys of the bucket while both write: the old ones are deleted
+	// meanwhile (FLOTILA_TEST_S3_NEXT "<access key> <secret key>").
+	if k := strings.Fields(os.Getenv("FLOTILA_TEST_S3_NEXT")); len(k) == 2 {
+		if err := s.SetKeys(ctx, S3{s3[0], k[0], k[1]}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Init(ctx, S3{s3[0], k[0], k[1]}); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("KEYS CHANGED")
+		time.Sleep(60 * time.Second)
+		for i, p := range paths[:2] {
+			if err := os.WriteFile(filepath.Join(p, fmt.Sprint("new", i)), bytes.Repeat([]byte{'n'}, 3_000_000), 0o644); err != nil {
+				t.Fatal("with the new keys:", err)
+			}
+		}
+		time.Sleep(1100 * time.Millisecond)
+		for i := range 2 {
+			if got, err := os.ReadFile(filepath.Join(paths[1-i], fmt.Sprint("new", i))); err != nil || len(got) != 3_000_000 {
+				t.Fatal("read with the new keys:", len(got), err)
+			}
+		}
+		t.Log("the keys changed below running mounts")
+	}
+
 	// A lock holds across nodes.
 	lock := func(p string) (*os.File, error) {
 		f, err := os.OpenFile(filepath.Join(p, "lock"), os.O_CREATE|os.O_RDWR, 0o600)

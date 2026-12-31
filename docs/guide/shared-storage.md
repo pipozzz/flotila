@@ -54,8 +54,14 @@ It works for a day and for that server only; **Command** makes a new one, and
 running it again repairs an installation. The first server becomes the
 primary, the next one follows it synchronously.
 
-The keys are never shown again. The bucket for the files and its keys cannot
-change while there are volumes.
+The keys are never shown again. The bucket for the files cannot change while
+there are volumes.
+
+### Change the bucket's keys
+
+Make new keys at the provider, enter them in **Settings** and save: flotila tries
+them on the bucket first. The volumes take them within a minute, without a
+restart of the apps. Then delete the old keys at the provider.
 
 ### Servers flotila creates
 
@@ -200,6 +206,17 @@ To replace a server, **Remove** it and add another machine (or the same one).
 The page asks again before it removes the only server that has all the data.
 A removed server's database stays on its disk.
 
+### Replace a lost server by itself
+
+With **Replace a lost database server by itself** in the settings (`"replace":
+true` in the API, off at first), flotila does it for you when a server it made
+[in a cloud account](#servers-flotila-creates) is lost: once it has not answered
+for 15 minutes and the other server is the primary, a new machine of the same
+size is created and copies the data, and the lost one leaves the list. At most
+one an hour, and your provider bills it. The lost machine is not deleted: the
+page names it, so you can delete it when you no longer need its data. If the
+provider has no machine of that size, the page says so and flotila tries again.
+
 When both are lost, add new ones and [restore the metadata](#restore-the-metadata).
 
 ## Backups
@@ -268,8 +285,7 @@ why, for example that the backup does not reach back so far; start the restore
 again with another moment. The restored database makes new backups of its own;
 to go back to before the last restore, choose that moment.
 
-Moving to another bucket or other keys while there are volumes is not possible
-yet.
+Moving to another bucket while there are volumes is not possible yet.
 
 ## With your own Postgres
 

@@ -47,9 +47,13 @@ type SharedStorage struct {
 	Restore *StorageRestore `json:"restore,omitempty"`
 	// Used: Setup's database has been made. An empty one after that means its
 	// servers were lost, not that everything is new.
-	Used   string         `json:"used,omitempty"`
-	Hosts  []StorageHost  `json:"hosts,omitempty"`
-	Backup *StorageBackup `json:"backup,omitempty"`
+	Used  string        `json:"used,omitempty"`
+	Hosts []StorageHost `json:"hosts,omitempty"`
+	// Replace: a lost server that flotila made in a cloud account is replaced by
+	// a new one there; Replaced is the last time.
+	Replace  bool             `json:"replace,omitempty"`
+	Replaced *StorageReplaced `json:"replaced,omitempty"`
+	Backup   *StorageBackup   `json:"backup,omitempty"`
 
 	ChangedBy string    `json:"changed_by,omitempty"`
 	ChangedAt time.Time `json:"changed_at,omitzero"`
@@ -91,6 +95,17 @@ type StorageBackup struct {
 	Files bool `json:"files"`
 	// Asked changes when somebody wants a backup now.
 	Asked string `json:"asked,omitempty"`
+}
+
+// StorageReplaced says how a lost server was replaced.
+type StorageReplaced struct {
+	Name    string    `json:"name"`              // the lost server
+	Machine string    `json:"machine,omitempty"` // still in the cloud account
+	Cloud   string    `json:"cloud,omitempty"`
+	New     string    `json:"new,omitempty"`
+	At      time.Time `json:"at"`
+	Status  string    `json:"status"` // running, succeeded, failed
+	Error   string    `json:"error,omitempty"`
 }
 
 // StorageRestore is a restore of the metadata database.
