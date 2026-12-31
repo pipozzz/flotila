@@ -5,8 +5,8 @@
 - **Nodes**: status, private and public address, roles (Nomad server,
   edge, node pool), reserved CPU and memory, running allocations, and the
   Nomad, Consul and Docker versions. A summary warns when nodes run
-  different Nomad versions, and the Nomad card shows the scheduler
-  (algorithm, and whether memory oversubscription is on: services'
+  different Nomad versions, and the Nomad card shows whether memory
+  oversubscription is on (services'
   [`memory_max_mb`](/guide/concepts#memory-above-the-reservation) need it).
   A node's devices (GPUs a device plugin fingerprints) show as badges with
   their count and model, how many are in use and any unhealthy ones;
@@ -153,6 +153,27 @@ pool's instances reserve 85% or more of its CPU or memory for 15 minutes
 (a rule changes the threshold), and the **Pool capacity** health check
 warns at 85% and fails at 95%. Pools an autoscaling group can still grow
 are left out of both.
+
+### Fill or spread
+
+**New instances** under the pools chooses where Nomad puts them (`PUT
+/api/cluster/scheduler {"algorithm": "spread"}`, admin):
+
+- **Fill one node, then the next** (`binpack`, Nomad's default) leaves
+  whole nodes free. It suits [autoscaling](/guide/autoscaling), which can
+  then remove them.
+- **Spread over the nodes** (`spread`) prefers the emptier ones. It suits
+  a fixed set of servers, where filling would load one of them and leave
+  another idle.
+
+It is one setting for the whole cluster. Running instances stay where they
+are; each moves with its next deploy at the earliest, and anything with a
+volume stays on the node that has it.
+
+The flotila agent on the first node makes the change within a minute: the
+control plane itself has no right to touch Nomad's scheduler. Without that
+agent, or with one from before 0.93.0, the page shows the command to run
+there instead.
 
 ## Control plane metrics
 

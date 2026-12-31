@@ -10,6 +10,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestCheckMemoryMax(t *testing.T) {
@@ -29,7 +30,7 @@ func TestCheckMemoryMax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{nomad: c}
+	s := &Server{nomad: c, store: store.New(c)}
 	mk := func(mem, max int) *app.App {
 		return &app.App{Services: []app.Service{{Name: "web", MemoryMB: mem, MemoryMaxMB: max}}}
 	}

@@ -80,17 +80,19 @@
   }
 </script>
 
-<section class="mt-10" aria-labelledby="h-treg">
-  <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
-      <h2 id="h-treg" class="text-[18px] font-semibold tracking-tight">Registries</h2>
-      <p class="mt-1 max-w-2xl text-[13px] text-muted">Repositories of templates. flotila keeps a copy of each and refreshes it; a registry template replaces a built-in one of the same name.</p>
-    </div>
+<details class="group card mt-5" aria-labelledby="h-treg" open={!!loadError || (regs ?? []).some((r) => r.error)}>
+  <summary class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-[13px]">
+    <Icon name="chevron" class="size-3.5 text-faint transition-transform group-open:rotate-90" />
+    <h2 id="h-treg" class="text-[14px] font-semibold">Registries</h2>
+    <span class="min-w-0 flex-1 truncate text-muted">{#if regs?.length}{regs.map((r) => `${r.name} · ${plural(r.templates, 'template')}${r.refreshed_at ? ` · refreshed ${ago(r.refreshed_at)}` : ''}`).join(', ')}{:else if regs}none: only built-in and custom templates{/if}</span>
+  </summary>
+  <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+    <p class="min-w-0 flex-1 basis-72 text-[13px] text-muted">Repositories of templates. flotila keeps a copy of each and refreshes it; a registry template replaces a built-in one of the same name.</p>
     {#if can.admin() && regs !== null && !hasOfficial}<button type="button" class="btn-ghost border border-line" onclick={openOfficial}><Icon name="shield" class="size-3.5" />Add the official registry</button>{/if}
     {#if can.admin()}<button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Add registry</button>{/if}
   </div>
-  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
-  <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={regs === null}>
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
+  <ul class="divide-y divide-line border-t border-line" aria-busy={regs === null}>
     {#each regs ?? [] as r (r.name)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name={r.signed ? 'shield' : 'template'} class="size-4" /></span>
@@ -125,7 +127,7 @@
       {/if}
     {/each}
   </ul>
-</section>
+</details>
 
 <Modal bind:open title={ed?.isNew ? 'Add template registry' : `Edit ${ed?.name ?? ''}`}>
   {#snippet children()}

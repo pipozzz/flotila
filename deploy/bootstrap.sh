@@ -589,6 +589,9 @@ AGENT_POLICY='namespace "default" {
     path "flotila/cluster/netiso/rules" {
       capabilities = ["read"]
     }
+    path "flotila/cluster/scheduler" {
+      capabilities = ["read"]
+    }
     path "flotila/cluster/netiso/nodes/*" {
       capabilities = ["read", "write"]
     }
@@ -2106,15 +2109,17 @@ install_agent() {
 # Carries out what flotila asks in the Nomad variable
 # flotila/cluster/ops/<node id>, once per operation, and reports in
 # flotila/cluster/agents/<node id>. It also applies the network isolation
-# rules of flotila/cluster/netiso/rules and runs the daemon of shared storage
-# as flotila/cluster/storage/nodes/<node id> says (below). Two operations:
+# rules of flotila/cluster/netiso/rules, runs the daemon of shared storage
+# as flotila/cluster/storage/nodes/<node id> says (below) and, on the first
+# node, switches Nomad's scheduler between binpack and spread (sched_step).
+# Two operations:
 #   hashicorp  install these Nomad/Consul package versions, restart them
 #   flotila    run bootstrap.sh of a flotila release (--version on the
 #              first node), from the release on GitHub
 # Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
 # /etc/flotila/agent.env override the script and add options (tests).
 set -u
-AGENT_VERSION=4
+AGENT_VERSION=5
 # shellcheck disable=SC1091
 . /etc/flotila/agent.env
 LIB=/var/lib/flotila-agent
@@ -2226,6 +2231,33 @@ op_flotila() {
 		report failed "bootstrap.sh v$v: $(grep -v '^$' "$LIB/bootstrap.log" | tail -n 3 | tr '\n' ' ')"
 	fi
 	REEXEC=1 # bootstrap.sh may have installed a new agent
+}
+
+# sched_step: the scheduler algorithm asked for in flotila/cluster/scheduler,
+# once per request, with the first node's management token: the control
+# plane has no right to change the configuration, and nothing but these two
+# values is taken from it.
+MGMT=/etc/flotila/nomad-management.token
+mapi() { # PATH [curl args]: with the management token, not on the command line
+	p=$1
+	shift
+	[ -z "${NOMAD_CACERT:-}" ] || set -- --cacert "$NOMAD_CACERT" "$@"
+	printf 'X-Nomad-Token: %s\n' "$(cat "$MGMT")" | curl -sf --max-time 30 -H @- "$@" "$NOMAD_ADDR$p"
+}
+sched_step() {
+	[ "$MODE" = init ] && [ -s "$MGMT" ] || return 0
+	v=$(api /v1/var/flotila/cluster/scheduler 2>/dev/null) || return 0
+	id=$(printf '%s' "$v" | jq -r '.Items.id // empty')
+	alg=$(printf '%s' "$v" | jq -r '.Items.algorithm // empty')
+	[ -n "$id" ] && [ "$id" != "$(cat "$LIB/sched" 2>/dev/null)" ] || return 0
+	case $alg in binpack | spread) ;; *) return 0 ;; esac
+	cur=$(mapi /v1/operator/scheduler/configuration) || return 0
+	cas=$(printf '%s' "$cur" | jq -r '.SchedulerConfig.ModifyIndex')
+	new=$(printf '%s' "$cur" | jq -c --arg a "$alg" '.SchedulerConfig | .SchedulerAlgorithm = $a')
+	if mapi "/v1/operator/scheduler/configuration?cas=$cas" -X PUT --data "$new" | jq -e .Updated >/dev/null; then
+		printf '%s\n' "$id" >"$LIB/sched"
+		echo "scheduler: $alg"
+	fi
 }
 
 # --- network isolation between projects (flotila/cluster/netiso) ---
@@ -2602,6 +2634,7 @@ while :; do
 	fi
 	[ -z "$REEXEC" ] || exec /usr/local/sbin/flotila-agent
 	[ "$LAST_OPS" != "$now" ] || storage_step
+	[ "$LAST_OPS" != "$now" ] || sched_step
 	netiso_step
 	[ "$(date +%s)" -gt "$now" ] || sleep 1 # never a busy loop
 done

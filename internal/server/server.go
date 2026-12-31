@@ -482,6 +482,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cluster", s.need(A, s.cluster))
 	mux.HandleFunc("GET /api/health/checks", s.need(A, s.getHealthChecks))
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
+	mux.HandleFunc("PUT /api/cluster/scheduler", s.need(A, s.putScheduler))        // {algorithm}: fill nodes or spread (schedulermode.go)
 	mux.HandleFunc("PUT /api/cluster/database-pool", s.need(A, s.putDatabasePool)) // {pool}: where new databases go
 	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect))     // an image's config: ports, volumes, user, health (?image=&project=)
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))

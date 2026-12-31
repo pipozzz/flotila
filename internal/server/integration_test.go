@@ -25876,6 +25876,11 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("fit of a small one: %v", fit)
 		}
 		t.Logf("a 16 MiB instance fits: %v", get(fit, "fits"))
+		// Fill or spread: this cluster has no node agent to switch it.
+		root.must(422, "PUT", "/api/cluster/scheduler", map[string]any{"algorithm": "random"})
+		if code, body := root.call("PUT", "/api/cluster/scheduler", map[string]any{"algorithm": "spread"}); code != 409 || !strings.Contains(fmt.Sprint(body), "-scheduler-algorithm=spread") {
+			t.Fatalf("scheduler without an agent: %d %v", code, body)
+		}
 		// The Node pools card lists the apps of a pool, stopped ones too.
 		stopped := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "web", "count": 0, "cpu": 20, "memory_mb": 16,
 			"command": []string{"sleep", "3600"}}}}

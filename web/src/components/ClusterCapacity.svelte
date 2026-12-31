@@ -11,7 +11,22 @@
   import { toast } from '../lib/toast.svelte.js'
 
   // The Cluster page's nodes, ready or not.
-  let { nodes = [] } = $props()
+  let { nodes = [], scheduler = null, onchange = () => {} } = $props()
+  // Fill one node before the next, or spread (Nomad's scheduler algorithm).
+  let switching = $state(false)
+  const mode = $derived(scheduler?.pending || scheduler?.algorithm || 'binpack')
+  async function setMode(e) {
+    const want = e.currentTarget.value
+    switching = true
+    try { await api.putScheduler(want); toast('Switching within a minute; running instances stay where they are') }
+    catch (err) { e.target.value = mode; toast(err.message, 'bad') }
+    finally { switching = false; onchange() }
+  }
+  $effect(() => {
+    if (!scheduler?.pending) return
+    const t = setInterval(() => !document.hidden && onchange(), 5000)
+    return () => clearInterval(t)
+  })
   let v = $state(null)
   let error = $state('')
   const load = () => api.capacity().then((r) => { v = r; error = '' }).catch((e) => (error = e))
@@ -124,6 +139,22 @@
     </table>
   {:else if v}
     <p class="px-5 py-4 text-[13px] text-faint">No node pool yet.</p>
+  {/if}
+  {#if scheduler}
+    <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
+      <label for="sched-mode" class="font-medium">New instances</label>
+      <select id="sched-mode" class="input h-8 w-72 max-w-full" value={mode} onchange={setMode} disabled={switching || !!scheduler.pending || !scheduler.can_switch}>
+        <option value="binpack">fill one node, then the next</option>
+        <option value="spread">spread over the nodes</option>
+      </select>
+      <span class="min-w-0 flex-1 basis-64 text-[12px] text-faint" role="status">
+        {#if scheduler.pending}Switching, within a minute…
+        {:else if scheduler.failed}<span class="text-warn">Not applied. On the first node run <span class="mono">{scheduler.failed}</span></span>
+        {:else if !scheduler.can_switch}To change it, run on the first node: <span class="mono">nomad operator scheduler set-config -scheduler-algorithm={mode === 'spread' ? 'binpack' : 'spread'}</span>
+        {:else if mode === 'spread'}The emptier nodes first: an even load. What runs stays until its next deploy.
+        {:else}Leaves whole nodes free, which suits autoscaling. With a fixed set of servers, spreading keeps one from filling up.{/if}
+      </span>
+    </div>
   {/if}
   {#if pools.length > 1}
     <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
