@@ -13,6 +13,26 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-31
+
+Shared storage replaces a lost database server by itself, and its bucket's keys
+can change while apps run.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. Replacing lost servers is off until you turn
+  it on: a new machine costs money.
+
+### Added
+
+- **Replace a lost database server by itself** (Shared storage → Settings): when
+  a server flotila made in a cloud account does not answer for 15 minutes, it
+  makes a new one of the same size and removes the lost one from the pair
+  ([docs](https://flotila.dev/guide/shared-storage#replace-a-lost-server-by-itself)).
+- **New keys for the bucket of shared storage** while there are volumes: running
+  apps go on with them within a minute, without a restart
+  ([docs](https://flotila.dev/guide/shared-storage#change-the-bucket-s-keys)).
+
 ## [0.100.0] - 2026-12-31
 
 The metadata of shared storage is restored from its backup with one button.

@@ -2775,8 +2775,11 @@ method runs `storage-restore`, nobody signs in and the database's comment is
 nodes, missing files (`FilesSetup` keeps the copy's name) and the apps'
 restart; `Used` = the setup's database was made, an empty one after that is
 `ErrEmpty`; `server/storagerestore.go`, `sharedfs/restored.go`,
-`test/bootstrap/storage.sh`); not yet: another bucket or keys while there are
-volumes;
+`test/bootstrap/storage.sh`); opt-in `replace`: a
+lost server of a pair, made in a cloud account, is replaced after 15 min, at most
+one an hour, claimed in the record's `replaced` first (`storagereplace.go`); new
+keys of the same bucket written into each volume's JuiceFS format, which mounts
+reload (`sharedfs/keys.go`); not yet: another bucket while there are volumes;
 a database server either on a given address (the command) or made in a cloud
 account (`POST .../servers {cloud, location, type}`, `GET
 .../clouds/{name}` the offer: the network holding the cluster's servers,

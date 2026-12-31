@@ -510,15 +510,17 @@ GET    /api/shared-storage/metrics   ?range=1h|6h|24h|7d|15d: charts of its resp
 PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","password","ca":"<PEM>",
                                  "endpoint","region","bucket","access_key","secret_key"}: signs in
                                  and writes a test object before saving (422); omitted secrets and
-                                 CA are kept; 409 for another bucket or keys while there are
-                                 volumes. {"managed":true,"endpoint","bucket",…,"backup":
+                                 CA are kept; 409 for another bucket while there are volumes
+                                 (other keys of it reach them within a minute). {"managed":true,"endpoint","bucket",…,"backup":
                                  {"endpoint","region","bucket","path","access_key","secret_key",
                                  "files":true}} (files: copy the volumes' files there too;
                                  "backup":{"repository":true}: into the cluster's backup
                                  repository's bucket with its keys, followed when they change;
                                  GET's repository {endpoint,bucket} or {reason} it cannot):
                                  flotila installs the database servers and makes the CA and the
-                                 passwords itself (admin)
+                                 passwords itself; "replace":true: a lost one it made in a
+                                 cloud account is replaced (GET's replaced: name, new, machine,
+                                 at, status, error) (admin)
 POST   /api/shared-storage/servers   {"address":"10.0.0.31"} → {name, address, command, expires}:
                                  a database server; run the command on it as root within a
                                  day. The same address again: a new command.
