@@ -9,6 +9,7 @@
   let { t, href = null, updates = 0, children } = $props()
   const kinds = $derived([...new Set(Object.values(t.addons ?? {}).map((d) => d.kind))])
   const apps = $derived(Object.keys(t.apps ?? {}).length)
+  const mem = (mb) => (mb < 1024 ? `${mb} MB` : `${+(mb / 1024).toFixed(1)} GB`)
   // Image with the params' defaults filled in (ghost:5-alpine, not ghost:${version}).
   const image = $derived((Object.values(t.apps ?? {})[0]?.image ?? '').replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (m, k) => t.params?.find((p) => p.name === k)?.default || m))
 </script>
@@ -33,6 +34,7 @@
     {#if t.upstream?.archived}<span class="chip bg-warn/10 text-warn" title="Its authors archived the project: no more fixes">archived</span>{/if}
     <span class="chip"><Icon name="box" class="size-3" />{plural(apps, 'app')}</span>
     {#each kinds as k (k)}<span class="chip"><Icon name="db" class="size-3" />{dbKind[k]?.label ?? k}</span>{/each}
+    {#if t.memory_mb}<span class="chip" title="Memory it reserves with the default settings, add-ons included"><Icon name="memory" class="size-3" />{mem(t.memory_mb)}<span class="sr-only"> of memory</span></span>{/if}
     {#if t.version}<span class="chip mono" title="Template version">v{t.version.replace(/^v/, '')}</span>{/if}
     {#if t.params?.length}<span class="chip">{plural(t.params.length, 'setting')}</span>{/if}
     {#if updates}<span class="chip bg-accent/10 text-accent" title="Apps deployed from an older version of this template">{updates === 1 ? '1 app can update' : `${updates} apps can update`}</span>{/if}

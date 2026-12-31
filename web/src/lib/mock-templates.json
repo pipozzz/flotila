@@ -46,7 +46,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 512
  },
  {
   "name": "baserow",
@@ -141,7 +142,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 2816
  },
  {
   "name": "directus",
@@ -227,7 +229,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1280
  },
  {
   "name": "docmost",
@@ -313,7 +316,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1792
  },
  {
   "name": "forgejo",
@@ -400,13 +404,14 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1024
  },
  {
   "name": "ghost",
   "title": "Ghost",
   "description": "Publishing platform (blog, newsletter) with a MySQL database backed up daily.",
-  "notes": "Open https://${domain}/ghost to create the admin account. Mail (newsletters, sign-in links) needs mail__* env vars.",
+  "notes": "Open https://${domain}/ghost to create the admin account. Mail (newsletters, sign-in links) needs mail__* env vars; once it works, remove security__staffDeviceVerification to have sign-ins on new devices confirmed by a code.",
   "params": [
    {
     "name": "domain",
@@ -418,7 +423,7 @@
     "name": "version",
     "title": "Version",
     "description": "Tag of the ghost image",
-    "default": "5-alpine"
+    "default": "6-alpine"
    }
   ],
   "addons": {
@@ -446,6 +451,7 @@
     "env": {
      "NODE_ENV": "production",
      "database__client": "mysql",
+     "security__staffDeviceVerification": "false",
      "url": "https://${domain}"
     },
     "image": "ghost:${version}",
@@ -471,7 +477,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1280
  },
  {
   "name": "gitea",
@@ -558,7 +565,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1024
  },
  {
   "name": "grafana",
@@ -645,7 +653,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1024
  },
  {
   "name": "hello",
@@ -765,7 +774,8 @@
     }
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 512
  },
  {
   "name": "immich",
@@ -892,7 +902,8 @@
     "when": "${machine_learning}"
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 2816
  },
  {
   "name": "listmonk",
@@ -974,7 +985,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 768
  },
  {
   "name": "mattermost",
@@ -1055,7 +1067,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1536
  },
  {
   "name": "metabase",
@@ -1134,7 +1147,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 3584
  },
  {
   "name": "n8n",
@@ -1222,7 +1236,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1024
  },
  {
   "name": "nextcloud",
@@ -1323,7 +1338,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1792
  },
  {
   "name": "nocodb",
@@ -1398,7 +1414,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1536
  },
  {
   "name": "outline",
@@ -1495,7 +1512,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1792
  },
  {
   "name": "paperless",
@@ -1612,7 +1630,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 2816
  },
  {
   "name": "plausible",
@@ -1689,7 +1708,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 4096
  },
  {
   "name": "pocketbase",
@@ -1735,7 +1755,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 256
  },
  {
   "name": "umami",
@@ -1797,7 +1818,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1536
  },
  {
   "name": "uptime-kuma",
@@ -1842,7 +1864,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 256
  },
  {
   "name": "vaultwarden",
@@ -1918,7 +1941,8 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 768
  },
  {
   "name": "wordpress",
@@ -1983,6 +2007,7 @@
     ]
    }
   },
-  "builtin": true
+  "builtin": true,
+  "memory_mb": 1280
  }
 ]
