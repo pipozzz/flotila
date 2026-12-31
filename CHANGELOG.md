@@ -22,6 +22,9 @@ the full text with links to the docs.
   now starts them again within seconds. Databases without `failover` and
   apps were not affected. See [Automatic
   failover](https://flotila.dev/guide/database-replicas#automatic-failover).
+- **An app shows as Updating while a deploy adds instances**, not
+  Degraded; Degraded and Down are for instances that crashed or failed
+  to start.
 
 ## [0.88.0] - 2026-12-30
 

@@ -45,6 +45,8 @@ func stateOf(r UsageRow) state {
 		return mk("degraded", "◐", yellow.Styled, 6)
 	case "paused", "sleeping":
 		return mk(r.Status, "○", faint.Styled, 2)
+	case "updating":
+		return mk("updating", "◐", cyan.Styled, 5)
 	case "awaiting build":
 		return mk("no build", "◌", cyan.Styled, 4)
 	case "dead", "missing", "failed":

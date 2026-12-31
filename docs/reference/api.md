@@ -712,7 +712,8 @@ GET    /api/usage?project=&environment=  live usage (viewer; projects the caller
                                  one row per app service and per database, used = summed over
                                  the running instances from the metrics (cpu/memory_mb absent
                                  without them), restarts of the current instances,
-                                 status "degraded" or "down" with too few running; `flotila top`
+                                 status "degraded" or "down" with too few running, "updating"
+                                 while a deploy starts them; `flotila top`
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|addon|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,
@@ -980,7 +981,8 @@ POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope l
 ```
 GET    /api/apps                 every app the caller sees with status, running/desired counts per
                                  service, "addons": [{"addon","env"}] (its links) and "deployed_at"
-                                 (when its job was last submitted); one pass: specs a few at a
+                                 (when its job was last submitted), "updating" while a deployment
+                                 runs without a failed instance; one pass: specs a few at a
                                  time, one job list
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
                                  domains (their app), databases, status pages, uptime checks,

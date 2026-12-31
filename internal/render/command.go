@@ -72,10 +72,13 @@ func isShell(cmd string) bool {
 }
 
 // lingering is a shell line that runs line, passes a stop signal on to it,
-// and ends a second after it with its exit code.
+// and ends a second after it with its exit code. The trap is set before the
+// line starts: a signal in between would be lost, or end this shell alone.
+// The variables' names keep clear of the line's environment.
 func lingering(line string) string {
-	return "(\n" + line + "\n) & p=$!; s=; trap 's=1; kill -TERM $p' TERM INT\n" +
-		"wait $p; c=$?; [ -z \"$s\" ] || { wait $p; c=$?; }; sleep 1; exit $c"
+	return "_fl_s=; _fl_p=; trap '_fl_s=1; [ -z \"$_fl_p\" ] || kill -TERM $_fl_p' TERM INT\n" +
+		"(\n" + line + "\n) & _fl_p=$! _fl_q=$_fl_s; [ -z \"$_fl_q\" ] || kill -TERM $_fl_p\n" +
+		"wait $_fl_p; _fl_c=$?; [ -z \"$_fl_s\" ] || { wait $_fl_p; _fl_c=$?; }; sleep 1; exit $_fl_c"
 }
 
 // sidecarShell: a sidecar without an image of its own runs the app's.

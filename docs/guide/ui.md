@@ -256,10 +256,14 @@ The headline counts what needs your attention: apps and databases that are
 down or degraded. Below it, one line lists every app and database not
 running normally by state ("1 degraded · 1 deploying · 2 asleep"), and the
 **Fleet status** list shows the same ones in three groups: *Needs
-attention*, *In progress* (deploying, awaiting a build, restoring) and
+attention*, *In progress* (deploying, updating, awaiting a build,
+restoring) and
 *Asleep, stopped or paused* (on purpose). The bars under the healthy apps
 and databases are red when one is down, amber when one is degraded, blue
-while changes are under way and green otherwise; the instances bar is green
+while changes are under way and green otherwise. *Updating* means that a
+deploy is starting instances next to running ones, for example after
+raising their number; an app is *Degraded* when some do not run and no
+deploy is starting them, or one of the new ones failed; the instances bar is green
 when every desired instance runs.
 
 ### To do
