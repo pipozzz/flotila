@@ -85,7 +85,7 @@ func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
 
 // schemaVersion goes up with every change of schema.sql, so that a replica of
 // an older release does not put its functions back during an upgrade.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // Init makes or updates the records' schema and where the data goes.
 func (s *Store) Init(ctx context.Context, data S3) error {
@@ -133,7 +133,8 @@ func (s *Store) Nodes(ctx context.Context) (map[string]string, error) {
 // Volume is a volume's record without its secrets.
 type Volume struct {
 	Name  string `json:"name"`
-	State string `json:"state"` // free, held, idle, dirty, fencing
+	Label string `json:"label,omitempty"` // what it is for (Ensure)
+	State string `json:"state"`           // free, held, idle, dirty, fencing, deleting
 	Node  string `json:"node,omitempty"`
 	// WaitingNode asked for the volume and has not got it yet.
 	WaitingNode  string    `json:"waiting_node,omitempty"`
@@ -142,14 +143,14 @@ type Volume struct {
 
 // Volumes lists the volumes by name.
 func (s *Store) Volumes(ctx context.Context) ([]Volume, error) {
-	rows, err := s.DB.Query(ctx, `select name, state, node, case when w then want_node else '' end, case when w then want_at end
+	rows, err := s.DB.Query(ctx, `select name, label, case when deleted_at is null then state else 'deleting' end, node, case when w then want_node else '' end, case when w then want_at end
 		from (select *, want_node <> '' and want_at > now() - make_interval(secs => $1) as w from flotila.volumes) v order by name`, wantTTL.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (v Volume, err error) {
 		var at *time.Time
-		if err = r.Scan(&v.Name, &v.State, &v.Node, &v.WaitingNode, &at); at != nil {
+		if err = r.Scan(&v.Name, &v.Label, &v.State, &v.Node, &v.WaitingNode, &at); at != nil {
 			v.WaitingSince = at.UTC()
 		}
 		return
@@ -164,7 +165,7 @@ var ErrNoVolume = errors.New("no such shared volume")
 // on, and the next node that asks gets the volume.
 func (s *Store) Detach(ctx context.Context, name string) error {
 	v := record{name: name}
-	err := s.DB.QueryRow(ctx, "select state, role from flotila.volumes where name = $1", name).Scan(&v.state, &v.role)
+	err := s.DB.QueryRow(ctx, "select state, role from flotila.volumes where name = $1 and deleted_at is null", name).Scan(&v.state, &v.role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoVolume
 	}
@@ -210,9 +211,142 @@ func (s *Store) RemoveNode(ctx context.Context, role string) error {
 	})
 }
 
-// Create records a volume; the first mount formats it. It may be repeated:
+// Ensure returns the name of the volume with the label, a new one when there
+// is none.
+func (s *Store) Ensure(ctx context.Context, label string) (name string, err error) {
+	if label == "" {
+		return "", errors.New("a shared volume needs a label")
+	}
+	for range 2 { // another replica may make it meanwhile
+		err = s.DB.QueryRow(ctx, "select name from flotila.volumes where label = $1 and deleted_at is null", label).Scan(&name)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return name, err
+		}
+		if err = s.create(ctx, "v"+random()[:16], label); err != nil {
+			return "", err
+		}
+	}
+	return "", errChanged
+}
+
+// Delete ends a volume: nobody can mount it any more. Destroy removes what is
+// left of it once its files are gone from the bucket. It may be repeated.
+func (s *Store) Delete(ctx context.Context, name string) error {
+	v := record{name: name}
+	err := s.DB.QueryRow(ctx, `update flotila.volumes set deleted_at = coalesce(deleted_at, now()), state = 'fencing', want_node = '', rev = rev + 1
+		where name = $1 returning role`, name).Scan(&v.role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoVolume
+	}
+	if err != nil {
+		return err
+	}
+	return s.cutOff(ctx, v)
+}
+
+// Deleted lists the volumes whose data is to be removed, with how long ago
+// they were deleted.
+func (s *Store) Deleted(ctx context.Context) (map[string]time.Duration, error) {
+	rows, err := s.DB.Query(ctx, "select name, extract(epoch from now() - deleted_at)::float8 from flotila.volumes where deleted_at is not null")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Duration{}
+	var name string
+	var age float64
+	_, err = pgx.ForEachRow(rows, []any{&name, &age}, func() error { out[name] = time.Duration(age * float64(time.Second)); return nil })
+	return out, err
+}
+
+// Destroy removes a deleted volume's metadata, roles and record.
+func (s *Store) Destroy(ctx context.Context, name string) error {
+	v := record{name: name}
+	err := s.DB.QueryRow(ctx, "select role from flotila.volumes where name = $1 and deleted_at is not null", name).Scan(&v.role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoVolume
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.cutOff(ctx, v); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "drop schema if exists "+ident(name)+" cascade"); err != nil {
+			return err
+		}
+		for _, role := range []string{v.role, name + ".ro", name} {
+			there, err := roleExists(ctx, tx, role)
+			if err != nil {
+				return err
+			}
+			if there {
+				if _, err := tx.Exec(ctx, "drop owned by "+ident(role)+"; drop role "+ident(role)); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := tx.Exec(ctx, "delete from flotila.volumes where name = $1 and deleted_at is not null", name)
+		return err
+	})
+}
+
+// Used returns the size of the volumes' files by name, as JuiceFS counts
+// them; a volume that was never mounted has none.
+func (s *Store) Used(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.DB.Query(ctx, `select v.name from flotila.volumes v join pg_tables t on t.schemaname = v.name and t.tablename = 'jfs_counter' where v.deleted_at is null`)
+	if err != nil {
+		return nil, err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for _, v := range names {
+		var n int64
+		err := s.DB.QueryRow(ctx, "select value from "+ident(v)+".jfs_counter where name = 'usedSpace'").Scan(&n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("size of shared volume %s: %w", v, err)
+		}
+		out[v] = max(n, 0)
+	}
+	return out, nil
+}
+
+// Limit sets the most the volumes (by label) may hold, in bytes; 0 is no
+// limit. JuiceFS keeps it in its settings, which a mount reads again every
+// few seconds; a volume that was never mounted has none yet, so this is
+// repeated.
+func (s *Store) Limit(ctx context.Context, limits map[string]int64) error {
+	rows, err := s.DB.Query(ctx, `select v.name, v.label from flotila.volumes v join pg_tables t on t.schemaname = v.name and t.tablename = 'jfs_setting' where v.deleted_at is null`)
+	if err != nil {
+		return err
+	}
+	labels := map[string]string{}
+	var name, label string
+	if _, err := pgx.ForEachRow(rows, []any{&name, &label}, func() error { labels[name] = label; return nil }); err != nil {
+		return err
+	}
+	for name, label := range labels {
+		n, known := limits[label]
+		if !known {
+			continue
+		}
+		if _, err := s.DB.Exec(ctx, "update "+ident(name)+`.jfs_setting set value = jsonb_set(value::jsonb, '{Capacity}', to_jsonb($1::bigint))::text
+			where name = 'format' and coalesce((value::jsonb->>'Capacity')::bigint, 0) <> $1`, n); err != nil {
+			return fmt.Errorf("size limit of shared volume %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// create records a volume; the first mount formats it. It may be repeated:
 // the encryption key made first is kept.
-func (s *Store) Create(ctx context.Context, name string) error {
+func (s *Store) create(ctx context.Context, name, label string) error {
 	if !ValidName(name) {
 		return fmt.Errorf("invalid shared volume name %q", name)
 	}
@@ -227,8 +361,8 @@ func (s *Store) Create(ctx context.Context, name string) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "insert into flotila.volumes(name, passphrase, pem) values ($1, $2, $3) on conflict do nothing",
-			name, pass, string(pem.EncodeToMemory(block)))
+		tag, err := tx.Exec(ctx, "insert into flotila.volumes(name, passphrase, pem, label) values ($1, $2, $3, $4) on conflict do nothing",
+			name, pass, string(pem.EncodeToMemory(block)), label)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}

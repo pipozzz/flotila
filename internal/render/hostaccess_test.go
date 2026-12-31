@@ -60,6 +60,9 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 	}
 	for _, tg := range job.TaskGroups {
 		for vname, v := range tg.Volumes {
+			if v != nil && v.Type == "csi" && (strings.HasPrefix(v.Source, "flotila-shared-") || strings.HasPrefix(v.Source, "shop--prod--web.")) {
+				continue // on shared storage: no path of the node
+			}
 			if v == nil || v.Type != "host" {
 				t.Errorf("%s: group volume %s: type %q (only Nomad host volumes)", name, vname, v.Type)
 				continue
@@ -253,6 +256,9 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 	locs := []VolumeLoc{{Service: "web", Volume: "data", NodeID: "n1", HostPath: "/opt/nomad/host_volumes/1", Alias: AliasVolumeName("1")}}
 	checkHostAccess(t, "volume backup", VolumeBackupJob(a, locs), aliases)
 	checkHostAccess(t, "volume restore", VolumeRestoreJob(a, "r1", "abcdef12", "web", locs), aliases)
+	sharedLocs := []VolumeLoc{{Service: "web", Volume: "data", Shared: SharedVolumeAlias("v1")}}
+	checkHostAccess(t, "volume move", VolumeMoveJob(a, "m1", "web", locs, sharedLocs), aliases)
+	checkHostAccess(t, "backup of a shared volume", VolumeBackupJob(a, sharedLocs), hostAllow{})
 	if a.Backup != nil {
 		a.Backup.Drill = &app.VolumeDrill{Schedule: "0 4 * * 0"}
 		checkHostAccess(t, "volume drill", VolumeDrillJob(a), none)

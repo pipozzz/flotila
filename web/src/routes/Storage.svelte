@@ -116,6 +116,7 @@
   }
   const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
   const detach = (v) => confirm({ title: `Take ${v.name} from ${v.node_name}?`, text: `Only when ${v.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${v.node_name}`, run: () => api.detachSharedVolume(v.name) })
+  const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
   const removeAll = () => confirm({ title: 'Remove shared storage?', text: s.managed ? 'The database servers stop and the nodes no longer mount volumes. The data stays on the servers and in the buckets, but setting it up again starts empty.' : 'The nodes no longer mount volumes. Your database servers and the bucket stay as they are.', button: 'Remove', done: 'Shared storage removed', run: (f) => api.deleteSharedStorage(f) })
 
   let backing = $state(false)
@@ -146,7 +147,7 @@
     {/if}
   </div>
 
-  <p class="mt-4 flex items-start gap-2 rounded-lg bg-info/10 px-3 py-2 text-[12.5px] text-info"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>Preview: flotila sets the storage up and runs it, but apps cannot use shared volumes yet. Their volumes stay on a node.</span></p>
+  <p class="mt-4 flex items-start gap-2 rounded-lg bg-info/10 px-3 py-2 text-[12.5px] text-info"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>Preview. New services put their volumes here; those already on a node stay there until you move them on the app's page.</span></p>
   {#if error && s}<ErrorState {error} retry={load} what="shared storage" compact class="mt-4" />{/if}
 
   {#if !s && error}
@@ -240,17 +241,18 @@
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[13px]">
-          <thead class="bg-surface-2 text-[11.5px] uppercase tracking-wide text-faint"><tr><th class="px-5 py-2 font-medium">Volume</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Node</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr></thead>
+          <thead class="bg-surface-2 text-[11.5px] uppercase tracking-wide text-faint"><tr><th class="px-5 py-2 font-medium">Volume</th><th class="px-3 py-2 font-medium">Size</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Node</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody class="divide-y divide-line">
             {#each volumes as v (v.name)}
               <tr>
-                <td class="mono px-5 py-2.5 text-[12.5px]">{v.name}</td>
-                <td class="px-3 py-2.5">{#if v.state === 'held'}{@render chip('In use', tone.ok)}{:else if v.state === 'fencing'}{@render chip('Being taken', tone.warn)}{:else}{@render chip('Not in use', 'bg-surface-2 text-muted')}{/if}</td>
-                <td class="px-3 py-2.5 text-muted">{v.state === 'idle' ? '—' : v.node_name}{#if v.waiting_node && v.waiting_node !== v.node}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
-                <td class="px-3 py-2.5 text-right">{#if v.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v)} aria-label="Take {v.name} from {v.node_name}">Take from node</button>{/if}</td>
+                <td class="px-5 py-2.5">{#if v.app}{#if v.unused || v.state === 'deleting'}{v.app.replaceAll('--', '/')}{:else}<a class="hover:underline" href={href.app(v.app)}>{v.app.replaceAll('--', '/')}</a>{/if}<span class="text-muted"> · {v.service} / {v.volume}</span>{/if}<span class="mono block text-[11.5px] text-faint">{v.name}</span></td>
+                <td class="px-3 py-2.5 tabular-nums text-muted">{v.bytes != null ? bytes(v.bytes) : '—'}{#if v.limit_bytes}{' '}<span class="text-faint">of {bytes(v.limit_bytes)}</span>{/if}</td>
+                <td class="px-3 py-2.5">{#if v.state === 'held'}{@render chip('In use', tone.ok)}{:else if v.state === 'fencing'}{@render chip('Being taken', tone.warn)}{:else if v.state === 'deleting'}{@render chip('Being deleted', 'bg-surface-2 text-muted')}{:else}{@render chip('Not mounted', 'bg-surface-2 text-muted')}{/if}{#if v.unused}<span class="block text-[12px] text-warn">No app has it</span>{/if}</td>
+                <td class="px-3 py-2.5 text-muted">{v.state === 'idle' || v.state === 'deleting' ? '—' : v.node_name}{#if v.waiting_node && v.waiting_node !== v.node}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
+                <td class="px-3 py-2.5 text-right">{#if v.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v)} aria-label="Take {v.name} from {v.node_name}">Take from node</button>{/if}{#if v.unused}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => removeVolume(v)} aria-label="Delete {v.name}">Delete</button>{/if}</td>
               </tr>
             {:else}
-              <tr><td colspan="4" class="px-5 py-6 text-center text-muted">No shared volumes.</td></tr>
+              <tr><td colspan="5" class="px-5 py-6 text-center text-muted">No volumes yet: a new service with volumes gets them here.</td></tr>
             {/each}
           </tbody>
         </table>

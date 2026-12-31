@@ -88,7 +88,7 @@ type tLeaf struct {
 var tmplSkipTop = map[string]bool{
 	"id": true, "name": true, "project": true, "environment": true, "build": true, "released": true,
 	"restarted": true, "repo_config": true, "signature": true, "sleeping": true, "woken": true,
-	"slept": true, "scheduled": true, "restoring": true, "filling": true, "paused": true,
+	"slept": true, "scheduled": true, "restoring": true, "filling": true, "volume_move": true, "paused": true,
 	"paused_counts": true, "resumed": true, "addons": true, "env_groups": true,
 	"secret_keys": true, "not_secret_keys": true, "env_schema": true,
 }

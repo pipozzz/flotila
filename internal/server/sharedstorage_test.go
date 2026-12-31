@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,6 +12,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -18,6 +20,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +29,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/jackc/pgx/v5"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/sharedfs"
 	"github.com/pipozzz/flotila/internal/store"
@@ -38,9 +43,11 @@ type sharedTest struct {
 	ca, user, pass string
 	s3             string
 
-	mu    sync.Mutex
-	nodes map[string]string // ID -> status
-	jobs  map[string]*api.Job
+	mu      sync.Mutex
+	nodes   map[string]string // ID -> status
+	jobs    map[string]*api.Job
+	csi     map[string]*api.CSIVolume // namespace/id
+	objects map[string]bool           // in the bucket
 }
 
 func (x *sharedTest) node(id, status string) {
@@ -57,7 +64,7 @@ func newSharedTest(t *testing.T) *sharedTest {
 		t.Skip("FLOTILA_TEST_POSTGRES is not set")
 	}
 	u, _ := url.Parse(base)
-	x := &sharedTest{user: u.User.Username(), nodes: map[string]string{}, jobs: map[string]*api.Job{}}
+	x := &sharedTest{user: u.User.Username(), nodes: map[string]string{}, jobs: map[string]*api.Job{}, csi: map[string]*api.CSIVolume{}}
 	x.pass, _ = u.User.Password()
 	admin := func(sql string) {
 		c, err := pgx.Connect(context.Background(), base)
@@ -115,7 +122,25 @@ func newSharedTest(t *testing.T) *sharedTest {
 		}
 	}()
 	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if r.Method == "GET" { // a page of two
+			var page, more string
+			for i, k := range slices.Sorted(maps.Keys(x.objects)) {
+				if !strings.HasPrefix(k, r.URL.Query().Get("prefix")) {
+					continue
+				}
+				if strings.Count(page, "<Key>") == 2 {
+					more = "<IsTruncated>true</IsTruncated><NextContinuationToken>" + strconv.Itoa(i) + "</NextContinuationToken>"
+					break
+				}
+				page += "<Contents><Key>" + k + "</Key></Contents>"
+			}
+			io.WriteString(w, "<ListBucketResult>"+page+more+"</ListBucketResult>")
+			return
+		}
 		if r.Method == "DELETE" {
+			delete(x.objects, strings.TrimPrefix(r.URL.Path, "/volumes/"))
 			w.WriteHeader(204)
 		}
 	}))
@@ -152,6 +177,30 @@ func newSharedTest(t *testing.T) *sharedTest {
 			}
 		case strings.HasPrefix(p, "/v1/plugin/csi/"):
 			json.NewEncoder(w).Encode(&api.CSIPlugin{Nodes: map[string]*api.CSIInfo{"a": {Healthy: true}}})
+		case p == "/v1/volumes":
+			l := []*api.CSIVolumeListStub{}
+			for k, v := range x.csi {
+				if ns, id, _ := strings.Cut(k, "/"); ns == cmp.Or(r.URL.Query().Get("namespace"), "default") && strings.HasPrefix(id, r.URL.Query().Get("prefix")) {
+					l = append(l, &api.CSIVolumeListStub{ID: v.ID, ExternalID: v.ExternalID, PluginID: v.PluginID})
+				}
+			}
+			json.NewEncoder(w).Encode(l)
+		case strings.HasPrefix(p, "/v1/volume/csi/"):
+			k := cmp.Or(r.URL.Query().Get("namespace"), "default") + "/" + strings.TrimPrefix(p, "/v1/volume/csi/")
+			switch {
+			case r.Method == "PUT":
+				var b api.CSIVolumeRegisterRequest
+				json.NewDecoder(r.Body).Decode(&b)
+				x.csi[k] = b.Volumes[0]
+				io.WriteString(w, "{}")
+			case x.csi[k] == nil:
+				http.Error(w, "volume not found", 404)
+			case r.Method == "DELETE":
+				delete(x.csi, k)
+				io.WriteString(w, "{}")
+			default:
+				json.NewEncoder(w).Encode(x.csi[k])
+			}
 		case p == "/v1/jobs" && r.Method == "PUT":
 			var b api.JobRegisterRequest
 			json.NewDecoder(r.Body).Decode(&b)
@@ -305,8 +354,8 @@ func TestSharedStorage(t *testing.T) {
 	na = as("a")
 
 	// The fence through the server's loop.
-	vol := fmt.Sprintf("srv-%d", time.Now().UnixNano())
-	if err := conn.store.Create(ctx, vol); err != nil {
+	vol, err := conn.store.Ensure(ctx, "shop--prod--web.data-data")
+	if err != nil {
 		t.Fatal(err)
 	}
 	holds := func(n sharedfs.NodeRecords) bool {
@@ -347,8 +396,8 @@ func TestSharedStorage(t *testing.T) {
 	if !holds(nb) {
 		t.Fatalf("not granted after the detach: %s", x.sharedErr)
 	}
-	lone := vol + "-lone"
-	if err := conn.store.Create(ctx, lone); err != nil {
+	lone, err := conn.store.Ensure(ctx, "shop--prod--web.lone-data")
+	if err != nil {
 		t.Fatal(err)
 	}
 	nb.Want(ctx, lone, "r9", false)
@@ -412,5 +461,107 @@ func TestSharedStorage(t *testing.T) {
 	}
 	if x.jobs[render.StorageCSIJob] != nil || sign("d") != nil || get().Configured {
 		t.Error("something was left behind")
+	}
+}
+
+// An app's volumes: made once, found again, deleted with their files, and
+// never deleted while an app has them.
+func TestAppSharedVolumes(t *testing.T) {
+	x := newSharedTest(t)
+	ctx := t.Context()
+	a := &app.App{ID: "shop--prod--blog", Project: "shop", Environment: "prod", Name: "blog", Image: "ghost:6", Services: []app.Service{
+		{Name: "web", Port: 80, Count: 1, Volumes: []app.Volume{{Name: "data", Path: "/data", UID: 1000}}}}}
+	a.Defaults()
+	if x.sharedUsable() {
+		t.Fatal("usable before it is set up")
+	}
+	if _, err := x.ensureSharedVolume(a.VolumeName("web", "data"), 0); err == nil || !strings.Contains(err.Error(), "not set up") {
+		t.Fatal(err)
+	}
+	x.node("a", "ready")
+	if code, out := x.do(t, x.putSharedStorage, "PUT", "/api/shared-storage", x.body()); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	if !x.sharedUsable() {
+		t.Fatal("not usable")
+	}
+	a.DefaultVolumeStorage(nil, x.sharedUsable)
+	if err := x.ensureAppVolumes(a); err != nil {
+		t.Fatal(err)
+	}
+	name := "shop--prod--blog.data-data"
+	made := x.csi["default/"+name]
+	if made == nil || made.Context["uid"] != "1000" || x.csi["flotila-system/flotila-shared-"+made.ExternalID] == nil {
+		t.Fatalf("%+v", x.csi)
+	}
+	if err := x.ensureAppVolumes(a); err != nil || len(x.csi) != 2 {
+		t.Fatal(err, x.csi)
+	}
+	locs, err := x.volumeLocs(a)
+	if err != nil || len(locs) != 1 || locs[0].NodeID != "" || locs[0].Shared != "flotila-shared-"+made.ExternalID {
+		t.Fatal(locs, err)
+	}
+	if sizes, err := x.sharedVolumeSizes(); err != nil || len(sizes) != 1 {
+		t.Fatal(sizes, err)
+	}
+	if err := x.store.Put(a); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := x.do(t, x.deleteSharedVolume, "DELETE", "/api/shared-storage/volumes/"+made.ExternalID, nil); code != 409 {
+		t.Fatalf("an app's volume: %d %s", code, out)
+	}
+
+	// Deleted: the files go an hour later, only this volume's.
+	if err := x.deleteAppVolumes(a.ID); err != nil || len(x.csi) != 0 {
+		t.Fatal(err, x.csi)
+	}
+	rec, conn, _ := x.shared(true)
+	x.objects = map[string]bool{"other/1": true, made.ExternalID + "x/1": true}
+	for i := range 5 {
+		x.objects[fmt.Sprintf("%s/chunks/%d", made.ExternalID, i)] = true
+	}
+	if err := x.purgeSharedVolumes(ctx, rec, conn); err != nil || len(x.objects) != 7 {
+		t.Fatal("removed too early:", err, x.objects)
+	}
+	if _, err := conn.db.Exec(ctx, "update flotila.volumes set deleted_at = now() - interval '2 hours'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.purgeSharedVolumes(ctx, rec, conn); err != nil || len(x.objects) != 2 {
+		t.Fatal(err, x.objects)
+	}
+	if n, err := sharedVolumeCount(ctx, rec, conn); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+
+	// Made again: an app that kept its record gets a new, empty one.
+	if err := x.ensureAppVolumes(a); err != nil || x.csi["default/"+name].ExternalID == made.ExternalID {
+		t.Fatal(err)
+	}
+	// Removed from the app: no app has it, so it can go by hand.
+	a.Services[0].Volumes = nil
+	x.store.Put(a)
+	if code, out := x.do(t, x.deleteSharedVolume, "DELETE", "/api/shared-storage/volumes/"+x.csi["default/"+name].ExternalID, nil); code != 204 || len(x.csi) != 0 {
+		t.Fatalf("%d %s", code, out)
+	}
+}
+
+func TestVolumeMoveRecord(t *testing.T) {
+	a := &app.App{ID: "p--e--n", Services: []app.Service{{Name: "web", Volumes: []app.Volume{{Name: "a", Path: "/a"}}}, {Name: "job", Volumes: []app.Volume{{Name: "a", Path: "/a"}}}}}
+	next := withStorage(a, "web", "shared")
+	if !next.Services[0].SharedStorage() || next.Services[1].SharedStorage() || a.Services[0].SharedStorage() {
+		t.Fatalf("%+v %+v", next.Services, a.Services)
+	}
+	s := &Server{}
+	if code, _ := s.checkVolumeStorage(next, a); code != 422 {
+		t.Error("a save moves data:", code)
+	}
+	a.VolumeMove = &app.VolumeMove{Service: "web", Status: "copying"}
+	more := withStorage(a, "web", "node")
+	more.Services[0].Volumes = append(more.Services[0].Volumes, app.Volume{Name: "b", Path: "/b"})
+	if code, _ := s.checkVolumeStorage(more, a); code != 409 {
+		t.Error("volumes changed during a move:", code)
+	}
+	if code, err := s.checkVolumeStorage(withStorage(a, "web", "node"), a); code != 0 {
+		t.Error(code, err)
 	}
 }

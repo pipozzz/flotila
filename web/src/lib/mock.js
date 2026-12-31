@@ -5,6 +5,8 @@ import { allows, validLicenseID } from "./licenses.js"
 import { strength } from "./password.js"
 import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
+// Volumes on shared storage, and moves there and back (6 s of copying).
+const volumesOn = { 'blog--production--ghost': 'shared' }, volumeMoves = {}
 
 // '8h', '3d' as ms (ephemeral environments).
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
@@ -2037,7 +2039,25 @@ function mockClientCAFacts() {
   ]
 }
 
+function moveVolumesMock(id, body) {
+  const a = appDetail(id).app, sv = a.services.find((x) => x.name === body.service)
+  if (!sv?.volumes?.length) fail(422, `service ${body.service} has no volumes of its own`)
+  if ((sv.volumes[0].storage === 'shared' ? 'shared' : 'node') === body.to) fail(409, `the volumes of service ${body.service} are already there`)
+  volumeMoves[id] = { service: body.service, to: body.to, id: 'm1', status: body.empty ? 'done' : 'copying', started: new Date().toISOString(), by: me.name }
+  if (body.empty) volumesOn[id] = body.to
+  return { volume_move: volumeMoves[id] }
+}
+function volumeMoveOf(id) {
+  const m = volumeMoves[id]
+  if (m?.status === 'copying' && Date.now() - new Date(m.started) > 6000) {
+    Object.assign(m, { status: 'done', finished: new Date().toISOString() })
+    volumesOn[id] = m.to
+  }
+  return m
+}
+
 function appDetail(id) {
+  const moved = volumeMoveOf(id)
   if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], service_env_keys: structuredClone(svcEnvKeys[id] ?? {}), webhook_url_path: `/hooks/${id}` }
   const s = apps.find((a) => a.id === id)
   if (!s) throw Object.assign(new Error('not found'), { status: 404 })
@@ -2053,7 +2073,7 @@ function appDetail(id) {
         tcp_port: v.tcp_port, udp_port: v.udp_port, allow_ips: v.allow_ips,
         ...(!v.port && s.environment === 'production' ? { memory_max_mb: 2048 } : {}),
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
-        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
+        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content', ...(volumesOn[id] === 'shared' ? { storage: 'shared', size_gb: 20 } : {}) }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(s.id === 'blog--production--ghost' ? { auto_size: { min_memory_mb: 256, max_memory_mb: 2048 } } : {}),
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
@@ -2097,6 +2117,7 @@ function appDetail(id) {
       backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14, drill: { schedule: '0 5 * * 0' } } : undefined,
       paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_origin ? { origin: s.paused_origin } : {}), ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
       paused_counts: s.paused ? s.paused_counts : undefined,
+      volume_move: moved && { ...moved },
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       scheduled: s.environment === 'staging' && s.services.some((v) => !v.port) ? Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 7 * * 1-5', count: 1, since: new Date(Date.now() - 3 * 3600e3).toISOString() }])) : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
@@ -2407,7 +2428,7 @@ function volumesOfMock(id) {
   if (d) return [volumeMock(id, `${id}-data`, { kind: 'addon' }), ...Array.from({ length: d.replicas ?? 0 }, (_, i) => volumeMock(id, `${id}-data-${i + 1}`, { kind: 'addon', member: i + 1 }))]
   const a = apps.find((x) => x.id === id)
   if (!a) return null
-  return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content' }))
+  return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content', ...(volumesOn[id] === 'shared' ? { shared: true, node: undefined } : {}) }))
 }
 let volumesMeasuring = false
 const volumesRun = () => new Date(Date.now() - 23 * 60e3).toISOString()
@@ -2616,7 +2637,8 @@ let shared = ['fresh', 'nostorage'].some((k) => new URLSearchParams(location.sea
   endpoint: 'https://s3.example.com', region: 'eu-central-1', bucket: 'acme-volumes', last: 2,
   backup: { endpoint: 'https://s3.another.example', region: 'us-east-1', bucket: 'acme-metadata', path: 'flotila-shared-storage' }, backed: Date.now() - 5 * 36e5,
   hosts: [{ name: 'storage-1', address: '10.0.0.31', since: 0 }, { name: 'storage-2', address: '10.0.0.32', since: 0 }],
-  volumes: [{ name: 'shop-production-uploads', state: 'held', node: 'n1', node_name: 'node-1' }, { name: 'blog-production-media', state: 'idle' }],
+  volumes: [{ name: 'v3f1c0a9d2b7e4568', label: 'blog--production--ghost.ghost.content-data', app: 'blog--production--ghost', service: 'ghost', volume: 'content', state: 'held', node: 'n1', node_name: 'node-1', bytes: 1.4e9, limit_bytes: 20 * 2 ** 30 },
+    { name: 'v90bb51e2c7a4d813', app: 'shop--staging--old-cms', service: 'web', volume: 'uploads', state: 'idle', bytes: 3.1e8, unused: true }],
 }
 function sharedStorageMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
@@ -2639,7 +2661,8 @@ function sharedStorageMock(method, p, body) {
     shared.hosts = shared.hosts.filter((h) => h.name !== part[1]); return null
   }
   if (part[0] === 'backup') { setTimeout(() => shared && (shared.backed = Date.now()), 3000); return null }
-  if (part[0] === 'volumes') { Object.assign(shared.volumes.find((v) => v.name === part[1]), { state: 'fencing' }); return null }
+  if (part[0] === 'volumes' && method === 'POST') { Object.assign(shared.volumes.find((v) => v.name === part[1]), { state: 'fencing' }); return null }
+  if (method === 'DELETE' && part[0] === 'volumes') { shared.volumes = shared.volumes.map((v) => (v.name === part[1] ? { ...v, state: 'deleting', unused: undefined } : v)); return null }
   if (method === 'DELETE') { if (shared.volumes.length) fail(409, `there are shared volumes (${shared.volumes.length}): delete them first`); shared = null; return null }
   if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()
   const last = shared.backed && shared.backup ? new Date(shared.backed).toISOString() : undefined
@@ -4492,7 +4515,7 @@ const sysState = {
   version: 'dev', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   cli: { min: 'v0.55.0', recommended: 'v0.55.0' },
   backup_repository: !noBackupsDemo,
-  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
+  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'shared_storage', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -5941,6 +5964,7 @@ export async function handle(method, path, body, opts = {}) {
     if (opts.ifMatch && opts.ifMatch !== '*' && opts.ifMatch !== mockETag(key)) fail(412, 'changed since you read it: reload it and apply your change again', { code: 'etag_mismatch', etag: mockETag(key) })
     return handleInner(method, path, body, opts)
   }
+  if (method === 'POST' && (m0 = p.match(/^\/api\/apps\/([^/]+)\/volumes\/move$/))) { await wait(180); return moveVolumesMock(decodeURIComponent(m0[1]), body) }
   if ((m0 = p.match(/^\/api\/apps\/([^/]+)\/undo$/))) { await wait(180); return undoMock(method, decodeURIComponent(m0[1]), body) }
   // The last change of each app (undo.go reads it from the deploy records).
   const um = p.match(/^\/api\/apps\/([^/]+?)(\/pause|\/resume)?$/)

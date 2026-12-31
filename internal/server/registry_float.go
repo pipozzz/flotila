@@ -410,7 +410,7 @@ func (s *Server) moveApp(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if a.Restoring != nil || len(a.Filling) > 0 || a.NeedsRelease() {
+	if a.Restoring != nil || a.VolumeMove.Active() || len(a.Filling) > 0 || a.NeedsRelease() {
 		return false, nil
 	}
 	if dep, _, err := s.nomad.Jobs().LatestDeployment(id, nil); err != nil && !isNotFound(err) {

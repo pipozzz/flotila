@@ -4328,6 +4328,23 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   answers that when the primary goes away, but not once a COMMIT was sent:
   whether that one happened is unknown. systemd holds the listening socket,
   so a restart of the daemon (each release) makes connections wait.
+- **App volumes keep their names.** A volume on shared storage is a CSI volume
+  with the name its host volume would have, so a job differs only in the
+  volume's type. In JuiceFS and the bucket it has a random short name:
+  a deleted volume's name is free at once while its files are still being
+  removed. CSI volumes belong to a namespace, so a second registration in
+  `flotila-system` serves backups, restores and moves.
+- **Apps see a subdirectory** of the file system (`data`): JuiceFS puts its
+  own files (`.trash`, `.stats`) into the root, and an app that lists or
+  changes the owner of its volume would trip over them.
+- **Backups read beside the app**: a read-only role per volume, outside the
+  holder record, which cannot change metadata.
+- **Moving is an action, never a side effect of a save.** An app's PUT that
+  changes `storage` is refused, so a file applied from Git cannot stop a
+  service for a copy. The copy runs with the service held, compares each
+  file, and the record switches only after it; the source is deleted last.
+- **Files are deleted an hour after the volume**, prefix by prefix, so a
+  mount that is still ending does not write into a half-emptied one.
 - **The bucket and its keys are fixed while volumes exist**: JuiceFS keeps
   them in each volume's metadata. Rotating them is not solved yet.
 

@@ -107,6 +107,9 @@ func (a *App) validateSharedVolumes() []error {
 			case owner.Volumes[i].From != "":
 				errs = append(errs, fmt.Errorf("%sservice %s shares %s itself (from %s): name the owner %s", p, v.From, v.Name, owner.Volumes[i].From, owner.Volumes[i].From))
 			}
+			if i >= 0 && owner.Volumes[i].Shared() {
+				errs = append(errs, fmt.Errorf("%sit is on shared storage, which one service mounts at a time: keep it on a node (storage: node)", p))
+			}
 			if v.UID != 0 {
 				errs = append(errs, fmt.Errorf("%suid is the owning service's (set it on %s)", p, v.From))
 			}

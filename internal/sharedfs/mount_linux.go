@@ -20,6 +20,7 @@ type JuiceFS struct {
 	HostDir string // the plugin's directory on the host
 	RunDir  string // roles of the mounts; gone after a reboot, as they are
 	LogFile string
+	Cache   string // a directory per volume, removed a day after its last mount
 	Meta    string // host:port of the way to the primary (Primary.Serve)
 }
 
@@ -42,7 +43,8 @@ func (j *JuiceFS) Role(path string) string {
 	return string(b)
 }
 
-// Staged: Nomad stages at <dir>/staging/<namespace>/<volume>/<usage>.
+// Staged: Nomad stages at <dir>/staging/<namespace>/<its ID>/<usage>; the
+// volume is known from the mount's role (<volume>.<random>).
 func (j *JuiceFS) Staged() map[string]string {
 	m := map[string]string{}
 	b, _ := os.ReadFile("/proc/self/mountinfo")
@@ -52,8 +54,13 @@ func (j *JuiceFS) Staged() map[string]string {
 			continue
 		}
 		if rest, ok := strings.CutPrefix(f[4], j.HostDir+"/staging/"); ok {
-			if p := strings.Split(rest, "/"); len(p) >= 2 {
-				m[p[1]] = f[4]
+			role := j.Role(f[4])
+			switch v, _, ok := strings.Cut(role, "."); {
+			case reader(role):
+			case ok:
+				m[v] = f[4]
+			default:
+				m["?"+rest] = f[4] // nobody's: Reconcile ends it
 			}
 		}
 	}
@@ -77,7 +84,7 @@ func (j *JuiceFS) Start(ctx context.Context, a Attachment, path string) error {
 	st := exec.CommandContext(ctx, j.Binary, "status", j.url(a))
 	st.Env = j.env(a)
 	if out, err := st.CombinedOutput(); err != nil {
-		if !bytes.Contains(out, []byte("database is not formatted")) {
+		if reader(a.Role) || !bytes.Contains(out, []byte("database is not formatted")) {
 			return fmt.Errorf("juicefs status: %w: %s", err, tail(out))
 		}
 		if err := j.format(ctx, a); err != nil {
@@ -87,7 +94,18 @@ func (j *JuiceFS) Start(ctx context.Context, a Attachment, path string) error {
 	if err := os.WriteFile(j.note(path, "role"), []byte(a.Role), 0o600); err != nil {
 		return err
 	}
-	c := exec.Command(j.Binary, "mount", "--no-usage-report", "--metrics", "127.0.0.1:0", "--backup-meta", "0", "-o", "allow_other", j.url(a), path)
+	args := []string{"mount", "--no-usage-report", "--metrics", "127.0.0.1:0", "--backup-meta", "0", "-o", "allow_other"}
+	if reader(a.Role) {
+		args = append(args, "--read-only", "--cache-size", "0")
+	} else {
+		dir := filepath.Join(j.Cache, a.Name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		touch(dir)
+		args = append(args, "--cache-dir", dir, "--cache-size", "10240", "--free-space-ratio", "0.2")
+	}
+	c := exec.Command(j.Binary, append(args, j.url(a), path)...)
 	c.Env = j.env(a)
 	log, err := os.OpenFile(j.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -114,7 +132,33 @@ func (j *JuiceFS) Start(ctx context.Context, a Attachment, path string) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return nil
+	if reader(a.Role) {
+		return nil
+	}
+	dir := filepath.Join(path, dataDir)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		return err
+	}
+	return os.Chown(dir, a.UID, a.UID)
+}
+
+func touch(path string) { now := time.Now(); os.Chtimes(path, now, now) }
+
+// Sweep removes the caches of volumes that have not been mounted here for age.
+func (j *JuiceFS) Sweep(age time.Duration) {
+	staged := j.Staged()
+	l, _ := os.ReadDir(j.Cache)
+	for _, d := range l {
+		p := filepath.Join(j.Cache, d.Name())
+		if staged[d.Name()] != "" {
+			touch(p)
+		} else if i, err := d.Info(); err == nil && d.IsDir() && ValidName(d.Name()) && time.Since(i.ModTime()) > age {
+			os.RemoveAll(p)
+		}
+	}
 }
 
 func (j *JuiceFS) format(ctx context.Context, a Attachment) error {

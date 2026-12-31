@@ -481,7 +481,8 @@ GET    /api/shared-storage       configured, servers, user, endpoint, region, bu
                                  passwords and keys), ca_expires, status (ok, warn, fail),
                                  problems, primary, members (the database servers with role,
                                  state, lag), nodes (sign_in, ready), volumes (state, the node
-                                 that holds it, the node that waits); with managed also hosts,
+                                 that holds it, the node that waits, app, service, volume,
+                                 bytes, unused: no app has it); with managed also hosts,
                                  backup (without keys) and installed (each server flotila
                                  installs: state, role, versions, last_backup, backup_error,
                                  disk) (admin); see [Shared storage](/guide/shared-storage)
@@ -505,6 +506,8 @@ DELETE /api/shared-storage       409 while there are volumes, or while it is not
 POST   /api/shared-storage/volumes/{name}/detach   take a volume from the node that holds it
                                  although Nomad calls the node ready → 204; its instance there
                                  gets I/O errors (admin)
+DELETE /api/shared-storage/volumes/{name}   a volume no app has (409 otherwise) → 204; its
+                                 files are deleted from the bucket an hour later (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the
@@ -1423,6 +1426,12 @@ POST   /api/security/blocks      (admin, step-up) {"address","minutes","reason",
                                  201 the block; blocked requests get 403 {"code":"address_blocked"}
                                  with Retry-After, the root token never
 DELETE /api/security/blocks/{id} (admin, step-up) lift a block → 204
+POST   /api/apps/{id}/volumes/move   {"service","to":"shared"|"node"} → 202: stops the service,
+                                 copies and compares its files, starts it on the new volumes and
+                                 deletes the old ones; the app's volume_move {status: copying,
+                                 done, failed, error}. "empty":true starts on empty volumes
+                                 without a copy, "replace":true overwrites volumes left on the
+                                 target (both the project's admin)
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
                                  "owner","kind","service","volume","node","bytes","growth_per_day",
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",

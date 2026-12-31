@@ -229,7 +229,7 @@ func TestSystemFeaturesJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false,"builds":false,"rollouts":false,"watches":false,"oncall":false,"incidents":false}`) {
+	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false,"builds":false,"shared_storage":false,"rollouts":false,"watches":false,"oncall":false,"incidents":false}`) {
 		t.Errorf("json: %s", b)
 	}
 }

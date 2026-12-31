@@ -60,14 +60,20 @@ func storageNode(ctx context.Context, path string) error {
 		return err
 	}
 	defer db.Close()
+	mounts := &sharedfs.JuiceFS{Binary: c.JuiceFS, HostDir: c.HostDir, RunDir: c.RunDir, LogFile: "/var/log/flotila-storage.log", Cache: "/var/cache/flotila-storage", Meta: c.Local}
 	n := &sharedfs.Node{ID: c.NodeID, HostDir: c.HostDir, Records: sharedfs.NodeRecords{DB: db},
-		Mounts: &sharedfs.JuiceFS{Binary: c.JuiceFS, HostDir: c.HostDir, RunDir: c.RunDir, LogFile: "/var/log/flotila-storage.log", Meta: c.Local}}
+		Mounts: mounts}
 	os.Remove(c.Socket)
 	l, err := net.Listen("unix", c.Socket)
 	if err != nil {
 		return err
 	}
 	go func() { fail <- n.Listen(ctx, l) }()
+	go func() {
+		for ; ctx.Err() == nil; time.Sleep(time.Hour) {
+			mounts.Sweep(24 * time.Hour)
+		}
+	}()
 	go func() {
 		p.Await(ctx)
 		for ; ctx.Err() == nil; time.Sleep(5 * time.Second) {

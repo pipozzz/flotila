@@ -320,7 +320,7 @@ func (s *Server) fitApp(ctx context.Context, a *app.App) (*app.FitResult, []app.
 	}
 	vols := map[string]bool{}
 	for _, sv := range a.Services {
-		if len(sv.Volumes) > 0 {
+		if sv.NodeVolumes() {
 			vols[sv.Name] = true
 		}
 	}
@@ -464,11 +464,12 @@ func (s *Server) fitAppRoute(w http.ResponseWriter, r *http.Request) {
 	// sleeps, is paused, waits for a restore, the schedule entry in force.
 	a.KeepSleep(old)
 	a.KeepPause(old)
-	a.Scheduled, a.Restoring, a.Filling = nil, nil, nil
+	a.Scheduled, a.Restoring, a.Filling, a.VolumeMove = nil, nil, nil, nil
 	if old != nil {
-		a.Scheduled, a.Restoring, a.Filling = old.Scheduled, old.Restoring, old.Filling
+		a.Scheduled, a.Restoring, a.Filling, a.VolumeMove = old.Scheduled, old.Restoring, old.Filling, old.VolumeMove
 	}
 	a.Defaults()
+	a.DefaultVolumeStorage(old, s.sharedUsable)
 	a.ApplySchedule(time.Now().UTC())
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)

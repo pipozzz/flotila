@@ -60,7 +60,7 @@ func addNode(t *testing.T, s *Store, as func(string, string) *pgxpool.Pool, node
 func volume(t *testing.T, s *Store) string {
 	v := "vol-" + random()[:8] // roles are the whole server's
 	for range 2 {
-		if err := s.Create(t.Context(), v); err != nil {
+		if err := s.create(t.Context(), v, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +217,7 @@ func TestNodeRights(t *testing.T) {
 	if _, err := (NodeRecords{as(h.Role, h.Pass)}).Mine(t.Context()); err == nil {
 		t.Error("a volume's role reads the records")
 	}
-	if s.Create(t.Context(), "Bad;name") == nil {
+	if s.create(t.Context(), "Bad;name", "") == nil {
 		t.Error("invalid name accepted")
 	}
 }
@@ -247,5 +247,106 @@ func TestTwoLoops(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("%d roles", n)
 		}
+	}
+}
+
+// A volume for an app: found by its label, read next to its holder, deleted.
+func TestVolumeLife(t *testing.T) {
+	s, as := testStore(t)
+	ctx := t.Context()
+	a, b := addNode(t, s, as, "a"), addNode(t, s, as, "b")
+	v, err := s.Ensure(ctx, "shop--prod--web.data")
+	if err != nil || !ValidName(v) {
+		t.Fatal(v, err)
+	}
+	if again, err := s.Ensure(ctx, "shop--prod--web.data"); err != nil || again != v {
+		t.Fatal("made twice:", again, err)
+	}
+	a.Want(ctx, v, "r1", false)
+	if err := s.FenceOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := get(t, a, v)
+	if h == nil {
+		t.Fatal("not granted")
+	}
+	mount := as(h.Role, h.Pass)
+	if _, err := mount.Exec(ctx, "create table "+ident(v)+".jfs_counter(name text, value bigint); insert into "+ident(v)+".jfs_counter values ('usedSpace', 4096)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mount.Exec(ctx, "create table "+ident(v)+".jfs_setting(name text, value text); insert into "+ident(v)+`.jfs_setting values ('format', '{"Name":"x","Capacity":0}'), ('other', 'text')`); err != nil {
+		t.Fatal(err)
+	}
+	var label string
+	if err := s.DB.QueryRow(ctx, "select label from flotila.volumes where name = $1", v).Scan(&label); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{5 << 30, 0} {
+		var got int64
+		if err := s.Limit(ctx, map[string]int64{label: want, "none": 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DB.QueryRow(ctx, "select (value::jsonb->>'Capacity')::bigint from "+ident(v)+".jfs_setting where name = 'format'").Scan(&got); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	if u, err := s.Used(ctx); err != nil || u[v] != 4096 {
+		t.Fatal("used:", u, err)
+	}
+
+	// The reader sees the holder's tables, on any node, and cannot write.
+	r, err := b.Read(ctx, v)
+	if err != nil || !reader(r.Role) || r.SecretKey != "sk" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if again, err := a.Read(ctx, v); err != nil || again.Pass != r.Pass {
+		t.Fatal("another password at the second call:", err)
+	}
+	ro := as(r.Role, r.Pass)
+	var n int64
+	if err := ro.QueryRow(ctx, "select value from "+ident(v)+".jfs_counter").Scan(&n); err != nil || n != 4096 {
+		t.Fatal(n, err)
+	}
+	if _, err := ro.Exec(ctx, "update "+ident(v)+".jfs_counter set value = 1"); err == nil {
+		t.Fatal("the reader writes")
+	}
+	if get(t, a, v) == nil {
+		t.Fatal("the holder lost the volume to a reader")
+	}
+
+	// Deleted: nobody has it, and the label is free for a new one.
+	for range 2 {
+		if err := s.Delete(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := mount.Exec(ctx, "select 1 from "+ident(v)+".jfs_counter"); err == nil {
+		t.Fatal("the mount of a deleted volume goes on")
+	}
+	a.Want(ctx, v, "r2", true)
+	s.FenceOnce(ctx)
+	if get(t, a, v) != nil {
+		t.Fatal("a deleted volume was granted")
+	}
+	if _, err := b.Read(ctx, v); err == nil {
+		t.Fatal("a deleted volume can be read")
+	}
+	next, err := s.Ensure(ctx, "shop--prod--web.data")
+	if err != nil || next == v {
+		t.Fatal("the deleted volume came back:", next, err)
+	}
+	if err := s.Destroy(ctx, next); !errors.Is(err, ErrNoVolume) {
+		t.Fatal("a volume in use was destroyed:", err)
+	}
+	if d, err := s.Deleted(ctx); err != nil || len(d) != 1 {
+		t.Fatal(d, err)
+	}
+	if err := s.Destroy(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	s.DB.QueryRow(ctx, "select count(*) from pg_roles where rolname = $1 or rolname like $2", v, v+".%").Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d roles left", left)
 	}
 }

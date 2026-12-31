@@ -860,6 +860,20 @@ volumes:
 In the UI: **Fill from the image when empty** under each volume in the app
 form; flotila.yaml and Terraform (`services.volumes.seed`) carry it.
 
+### Read-only volumes
+
+`"read_only":true` on a volume keeps the service from writing to it: a write
+fails with "read-only file system". Useful with [`from`](#shared-volumes), when
+one service writes the files and another only serves them. Compose's `:ro` on a named volume and
+Kubernetes' `readOnly` are imported as this.
+
+### Volumes on shared storage
+
+A volume is on one node's disk, and its service runs only there. Where the
+cluster has [shared storage](/guide/shared-storage), a new service's volumes
+go there instead (`"storage":"shared"`), and the service starts on another node
+when its own is lost. `"storage":"node"` keeps them on a node.
+
 ### Shared volumes
 
 Two services of one app can share a volume: the web service writes

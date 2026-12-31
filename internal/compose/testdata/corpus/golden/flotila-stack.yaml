@@ -129,6 +129,7 @@ environments:
             volumes:
               - name: backup
                 path: /var/tmp/helpdesk
+                read_only: true
                 seed: true
               - name: storage
                 path: /opt/helpdesk/storage
@@ -164,6 +165,7 @@ environments:
               - from: web
                 name: backup
                 path: /var/tmp/helpdesk
+                read_only: true
               - from: web
                 name: storage
                 path: /opt/helpdesk/storage
@@ -191,6 +193,7 @@ environments:
               - from: web
                 name: backup
                 path: /var/tmp/helpdesk
+                read_only: true
               - from: web
                 name: storage
                 path: /opt/helpdesk/storage
@@ -208,6 +211,7 @@ environments:
               - from: web
                 name: backup
                 path: /var/tmp/helpdesk
+                read_only: true
               - from: web
                 name: storage
                 path: /opt/helpdesk/storage

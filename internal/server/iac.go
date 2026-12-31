@@ -914,6 +914,10 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			}
 			// container.no_new_privileges plans as the save fills it.
 			want.DefaultNoNewPrivileges(cur)
+			want.DefaultVolumeStorage(cur, s.sharedUsable)
+			if svc, vol, to := want.StorageChanged(cur); svc != "" {
+				return nil, fmt.Errorf("app %s/%s: %w", e, n, errStorageChange(svc, vol, to))
+			}
 			// tcp_port: auto plans as the port it keeps or would get.
 			if err := s.resolveAutoPorts(want, cur); err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)

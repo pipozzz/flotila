@@ -36,7 +36,7 @@
           {#each v.volumes as x (x.name)}
             <tr>
               <td class="px-5 py-2"><span class="font-medium">{label(x)}</span><span class="mono block text-[11px] text-faint">{x.name}</span></td>
-              <td class="mono px-5 py-2 text-muted">{x.node || '—'}</td>
+              <td class="mono px-5 py-2 text-muted">{x.shared ? 'shared storage' : x.node || '—'}</td>
               <td class="px-5 py-2 tabular-nums">
                 {#if x.bytes != null}{bytes(x.bytes)}{:else}<span class="text-faint">not measured yet</span>{/if}
                 {#if x.error}<span class="block text-[11.5px] text-warn" title={x.error}>last try failed</span>{/if}

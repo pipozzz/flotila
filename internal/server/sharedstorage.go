@@ -20,6 +20,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/s3check"
@@ -255,7 +256,7 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 			return nil // none installed yet
 		}
 	}
-	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c))
+	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), s.purgeSharedVolumes(ctx, rec, c))
 }
 
 func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage, c *sharedConn) error {
@@ -417,6 +418,13 @@ type sharedNodeView struct {
 
 type sharedVolumeView struct {
 	sharedfs.Volume
+	// App, Service and Volume the label names; Unused: no app has it.
+	App             string `json:"app,omitempty"`
+	Service         string `json:"service,omitempty"`
+	Mount           string `json:"volume,omitempty"`
+	Bytes           int64  `json:"bytes"`
+	Unused          bool   `json:"unused,omitempty"`
+	LimitBytes      int64  `json:"limit_bytes,omitempty"` // size_gb
 	NodeName        string `json:"node_name,omitempty"`
 	WaitingNodeName string `json:"waiting_node_name,omitempty"`
 }
@@ -545,8 +553,20 @@ func (s *Server) sharedDatabase(ctx context.Context, rec *store.SharedStorage, c
 	if err != nil {
 		return nil, err
 	}
+	sizes, err := c.store.Used(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used, uerr := s.sharedVolumesUsed()
+	if uerr != nil {
+		return nil, uerr
+	}
 	for _, x := range vols {
-		v.Volumes = append(v.Volumes, sharedVolumeView{Volume: x, NodeName: cmpOrStr(names[x.Node], x.Node), WaitingNodeName: cmpOrStr(names[x.WaitingNode], x.WaitingNode)})
+		limit, isUsed := used[x.Label]
+		vv := sharedVolumeView{Volume: x, Bytes: sizes[x.Name], Unused: x.State != "deleting" && !isUsed, LimitBytes: limit,
+			NodeName: cmpOrStr(names[x.Node], x.Node), WaitingNodeName: cmpOrStr(names[x.WaitingNode], x.WaitingNode)}
+		vv.App, vv.Service, vv.Mount, _, _, _ = app.VolumeOwner(x.Label)
+		v.Volumes = append(v.Volumes, vv)
 	}
 	return c.store.Nodes(ctx)
 }

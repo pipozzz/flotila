@@ -35,6 +35,9 @@ func (f *fakeRecords) Take(_ context.Context, v string) (bool, error) {
 	}
 	return ok, nil
 }
+func (f *fakeRecords) Read(_ context.Context, v string) (Attachment, error) {
+	return Attachment{Name: v, Role: v + ".ro"}, nil
+}
 func (f *fakeRecords) Want(_ context.Context, v, req string, _ bool) error {
 	if !f.refuse {
 		f.grants++

@@ -66,7 +66,7 @@ func (s *Server) autoSizeOnce(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if a == nil || a.IsPaused() || a.Restoring != nil || len(a.Filling) > 0 ||
+		if a == nil || a.IsPaused() || a.Restoring != nil || a.VolumeMove.Active() || len(a.Filling) > 0 ||
 			!slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.AutoSize != nil }) {
 			continue
 		}

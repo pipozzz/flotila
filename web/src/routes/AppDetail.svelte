@@ -56,6 +56,7 @@
   import { takeNote, linkify } from '../lib/templates.svelte.js'
   import { withTag } from '../lib/watches.js'
   import PreviewData from '../components/PreviewData.svelte'
+  import VolumeMove from '../components/VolumeMove.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import SaveTemplate from '../components/SaveTemplate.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
@@ -752,7 +753,7 @@
                     {:else if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
                     {#if s.entrypoint}<span class="chip mono" title="Entrypoint">entrypoint: {s.entrypoint.join(' ')}</span>{/if}
                     {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
-                    {#each s.volumes ?? [] as v}<span class="chip" title={v.from ? `The volume of service ${v.from}, shared: both run on its node` : undefined}><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span>{#if v.from}<span class="text-faint">shared from {v.from}</span>{/if}</span>{/each}
+                    {#each s.volumes ?? [] as v}<span class="chip" title={v.from ? `The volume of service ${v.from}, shared: both run on its node` : undefined}><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span>{#if v.from}<span class="text-faint">shared from {v.from}</span>{/if}{#if v.read_only}<span class="text-faint">read-only</span>{/if}{#if v.size_gb}<span class="text-faint">up to {v.size_gb} GB</span>{/if}{#if v.storage === 'shared'}<span class="text-faint" title="On shared storage: not tied to a node">shared storage</span>{/if}</span>{/each}
                     {#each s.sidecars ?? [] as sc (sc.name)}<span class="chip" title="{sc.lifecycle === 'init' ? 'Init task: runs before the app starts and must exit 0' : sc.lifecycle === 'post_stop' ? 'Runs after the app stops' : 'Sidecar: runs next to the app'} · {sc.image || "the app's image"}{sc.command ? ` · ${sc.command.join(' ')}` : ''} · {sc.cpu ?? 100} MHz · {sc.memory_mb ?? 128} MB{(sc.inherit_env ?? !sc.image) ? ' · the service\'s env' : ''}"><Icon name={sc.lifecycle === 'init' ? 'play' : sc.lifecycle === 'post_stop' ? 'pause' : 'layers'} class="size-3" />{sc.lifecycle === 'init' ? 'init' : sc.lifecycle === 'post_stop' ? 'post stop' : 'sidecar'} <span class="mono">{sc.name}</span></span>{/each}
                     {#each s.files ?? [] as f}<span class="chip" title="Config file{f.secret ? ' (secret)' : ''} · {f.content_sha256 ?? ''}"><Icon name={f.secret ? 'lock' : 'code'} class="size-3" /><span class="mono">{f.path}</span></span>{/each}
                   </div>
@@ -795,6 +796,7 @@
               <div class="h-40 animate-pulse rounded-xl bg-surface-2"></div>
             {/each}
           </div>
+          <VolumeMove {id} {app} onsaved={reload} class="mt-4" />
           {#if app?.services?.some((s) => s.volumes?.length)}<VolumeSizes kind="apps" {id} class="mt-4" />{/if}
         </section>
 

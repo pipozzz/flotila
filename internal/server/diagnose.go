@@ -245,6 +245,11 @@ func judgeState(a *app.App, now time.Time) *diagCheck {
 		c.Action = "wait for the restore to finish (Backups tab)"
 		c.Link = uiAppLink(a.ID, "backups")
 	}
+	if m := a.VolumeMove; m.Active() {
+		c.Status = "warn"
+		items = append(items, fmt.Sprintf("service %s is stopped while its volumes move to %s, since %s ago", m.Service, map[string]string{app.StorageShared: "shared storage", app.StorageNode: "a node"}[m.To], agoDur(now.Sub(m.Started))))
+		c.Action = cmp.Or(c.Action, "wait for the copy to finish; the service starts again by itself")
+	}
 	if len(a.Filling) > 0 {
 		c.Status = "warn"
 		items = append(items, "services held while their volumes are filled: "+strings.Join(a.Filling, ", "))

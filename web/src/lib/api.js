@@ -442,6 +442,8 @@ export const api = {
   // Pause (every service to 0, the edge's maintenance page) and resume.
   pauseApp: (id, suspendCron) => req('POST', `/api/apps/${enc(id)}/pause`, suspendCron ? { suspend_cron: true } : {}),
   resumeApp: (id) => req('POST', `/api/apps/${enc(id)}/resume`, {}),
+  // Move a service's volumes: {service, to: shared|node, empty?, replace?} → the app's volume_move.
+  moveVolumes: (id, body) => req('POST', `/api/apps/${enc(id)}/volumes/move`, body),
   // Restart in place: every running instance's tasks restart (no new job version).
   restartApp: (id) => req('POST', `/api/apps/${enc(id)}/restart`, {}),
   // One action on up to 50 apps, each through its own route (bulk.go):
@@ -1104,6 +1106,8 @@ export const api = {
   addStorageServer: (address) => req('POST', '/api/shared-storage/servers', { address }),
   removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
   backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
+  // Delete a shared volume no app has: its files go an hour later.
+  deleteSharedVolume: (name) => req('DELETE', `/api/shared-storage/volumes/${enc(name)}`),
   detachSharedVolume: (name) => req('POST', `/api/shared-storage/volumes/${enc(name)}/detach`),
   // The edge (admin): nodes, settings, routes, certificates (checked from
   // outside; cached 2 min unless refresh).

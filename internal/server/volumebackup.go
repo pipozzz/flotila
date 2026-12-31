@@ -22,37 +22,56 @@ import (
 // The volumes exist: putApp creates them before syncing the backup.
 func (s *Server) volumeLocs(a *app.App) ([]render.VolumeLoc, error) {
 	var out []render.VolumeLoc
-	var aliases map[string]*api.HostVolumeStub // read once, when needed
-	for _, sv := range a.Services {
-		for _, v := range sv.OwnVolumes() { // a shared one is backed up with its owner
-			name := a.VolumeName(sv.Name, v.Name)
-			stub, err := s.findVolume(name)
-			if err != nil {
-				return nil, err
-			}
-			if stub == nil {
-				return nil, fmt.Errorf("volume %s of service %s does not exist yet", v.Name, sv.Name)
-			}
-			hv, _, err := s.nomad.HostVolumes().Get(stub.ID, &api.QueryOptions{Namespace: "default"})
-			if err != nil {
-				return nil, err
-			}
-			if hv.HostPath == "" {
-				return nil, fmt.Errorf("volume %s of service %s is not ready yet (%s)", v.Name, sv.Name, hv.State)
-			}
-			alias := ""
-			if s.nodeHasAlias(hv.NodeID) {
-				if aliases == nil {
-					if aliases, err = s.systemVolumes(); err != nil {
-						return nil, err
-					}
-				}
-				if alias, err = s.volumeAlias(aliases, hv.ID, hv.NodeID, hv.HostPath); err != nil {
-					return nil, fmt.Errorf("volume %s of service %s: %w", v.Name, sv.Name, err)
-				}
-			}
-			out = append(out, render.VolumeLoc{Service: sv.Name, Volume: v.Name, NodeID: hv.NodeID, HostPath: hv.HostPath, Alias: alias})
+	for i := range a.Services {
+		l, err := s.serviceLocs(a, &a.Services[i])
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, l...)
+	}
+	return out, nil
+}
+
+// serviceLocs: volumeLocs of one service.
+func (s *Server) serviceLocs(a *app.App, sv *app.Service) ([]render.VolumeLoc, error) {
+	var out []render.VolumeLoc
+	var aliases map[string]*api.HostVolumeStub // read once, when needed
+	for _, v := range sv.OwnVolumes() {        // a shared one is backed up with its owner
+		name := a.VolumeName(sv.Name, v.Name)
+		if v.Shared() {
+			external, err := s.ensureSharedVolume(name, v.UID)
+			if err != nil {
+				return nil, fmt.Errorf("volume %s of service %s: %w", v.Name, sv.Name, err)
+			}
+			out = append(out, render.VolumeLoc{Service: sv.Name, Volume: v.Name, Shared: render.SharedVolumeAlias(external)})
+			continue
+		}
+		stub, err := s.findVolume(name)
+		if err != nil {
+			return nil, err
+		}
+		if stub == nil {
+			return nil, fmt.Errorf("volume %s of service %s does not exist yet", v.Name, sv.Name)
+		}
+		hv, _, err := s.nomad.HostVolumes().Get(stub.ID, &api.QueryOptions{Namespace: "default"})
+		if err != nil {
+			return nil, err
+		}
+		if hv.HostPath == "" {
+			return nil, fmt.Errorf("volume %s of service %s is not ready yet (%s)", v.Name, sv.Name, hv.State)
+		}
+		alias := ""
+		if s.nodeHasAlias(hv.NodeID) {
+			if aliases == nil {
+				if aliases, err = s.systemVolumes(); err != nil {
+					return nil, err
+				}
+			}
+			if alias, err = s.volumeAlias(aliases, hv.ID, hv.NodeID, hv.HostPath); err != nil {
+				return nil, fmt.Errorf("volume %s of service %s: %w", v.Name, sv.Name, err)
+			}
+		}
+		out = append(out, render.VolumeLoc{Service: sv.Name, Volume: v.Name, NodeID: hv.NodeID, HostPath: hv.HostPath, Alias: alias})
 	}
 	return out, nil
 }
@@ -69,6 +88,10 @@ func (s *Server) restoreVolumes(w http.ResponseWriter, r *http.Request, a *app.A
 	}
 	if a.Restoring != nil {
 		httpErr(w, 409, fmt.Errorf("service %s is being restored", a.Restoring.Service))
+		return
+	}
+	if a.VolumeMove.Active() {
+		httpErr(w, 409, fmt.Errorf("the volumes of service %s are being moved", a.VolumeMove.Service))
 		return
 	}
 	secrets := map[string]string{"SOURCE": "-"}

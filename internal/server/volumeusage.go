@@ -272,6 +272,7 @@ func (s *Server) storeVolumeUsage(st *store.VolumeUsageState, vols []hostVolume,
 			v = &store.VolumeSize{Name: hv.Name}
 			r.Volumes = append(r.Volumes, v)
 		}
+		v.Shared = false
 		v.NodeID, v.Node = hv.NodeID, cmp.Or(names[hv.NodeID], v.Node)
 		res, measured := results[hv.NodeID]
 		kib, listed := res.KiB[hv.Name]
@@ -282,6 +283,40 @@ func (s *Server) storeVolumeUsage(st *store.VolumeUsageState, vols []hostVolume,
 			v.Error = "du could not read the volume"
 		case nodeErr[hv.NodeID] != "":
 			v.Error = nodeErr[hv.NodeID]
+		}
+	}
+	// Those on shared storage: JuiceFS counts them itself.
+	shared, serr := s.sharedVolumeSizes()
+	if serr != nil {
+		slog.Warn("volume usage: shared storage", "err", serr)
+	}
+	for name, bytes := range shared {
+		owner, _, _, _, isApp, ok := app.VolumeOwner(name)
+		if !ok || !isApp {
+			continue
+		}
+		live[name], touched[owner] = true, true
+		r := records[owner]
+		if r == nil {
+			r = &store.VolumeUsage{Owner: owner}
+			records[owner] = r
+		}
+		v := r.Volume(name)
+		if v == nil {
+			v = &store.VolumeSize{Name: name}
+			r.Volumes = append(r.Volumes, v)
+		}
+		v.Shared, v.Node, v.NodeID = true, "", ""
+		v.Record(bytes, now)
+	}
+	if serr != nil { // not known: the last sizes stay
+		for owner, r := range records {
+			for _, v := range r.Volumes {
+				if v.Shared {
+					live[v.Name], touched[owner] = true, true
+					v.Error = "shared storage: " + serr.Error()
+				}
+			}
 		}
 	}
 	// The nodes' disks, with their volumes' sizes and growth.
@@ -320,6 +355,34 @@ func (s *Server) storeVolumeUsage(st *store.VolumeUsageState, vols []hostVolume,
 		}
 	}
 	st.Nodes = nodes
+}
+
+// sharedVolumeSizes: the sizes of the volumes on shared storage by name.
+func (s *Server) sharedVolumeSizes() (map[string]int64, error) {
+	if rec, _, err := s.shared(false); rec == nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, c, err := s.sharedReady(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vols, err := c.store.Volumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used, err := c.store.Used(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for _, v := range vols {
+		if v.Label != "" && v.State != "deleting" {
+			out[v.Label] = used[v.Name]
+		}
+	}
+	return out, nil
 }
 
 // ownerSizes are the measured sizes of each owner's volumes.
@@ -363,7 +426,8 @@ type volumeView struct {
 	Volume       string              `json:"volume,omitempty"`
 	Member       int                 `json:"member,omitempty"` // a database replica's volume
 	Node         string              `json:"node,omitempty"`
-	Bytes        *int64              `json:"bytes"` // null: not measured yet
+	Shared       bool                `json:"shared,omitempty"` // on shared storage
+	Bytes        *int64              `json:"bytes"`            // null: not measured yet
 	GrowthPerDay *int64              `json:"growth_per_day"`
 	Measured     time.Time           `json:"measured,omitzero"`
 	Error        string              `json:"error,omitempty"`
@@ -372,7 +436,7 @@ type volumeView struct {
 
 func viewVolume(v *store.VolumeSize, history bool) volumeView {
 	owner, svc, vol, member, isApp, _ := app.VolumeOwner(v.Name)
-	out := volumeView{Name: v.Name, Owner: owner, Kind: "addon", Service: svc, Volume: vol, Member: member, Node: v.Node,
+	out := volumeView{Name: v.Name, Owner: owner, Kind: "addon", Service: svc, Volume: vol, Member: member, Node: v.Node, Shared: v.Shared,
 		Measured: v.Measured, Error: v.Error}
 	if isApp {
 		out.Kind = "app"

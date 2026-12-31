@@ -165,6 +165,17 @@ apps resume brings the app back.`,
 				examples: "flotila apps resume shop/staging/web",
 				flags:    "a=app json", args: []string{"app"},
 			},
+			"move-volumes": {
+				line:  "move a service's volumes to shared storage or back",
+				usage: "[-a] APP [-s SVC] -to shared|node [-empty] [-replace] [-wait]",
+				about: `The service stops while its files are copied and compared, then starts on the
+new volumes; the old ones are deleted. A failed copy leaves everything where it
+was. -empty starts on new, empty volumes without a copy (the node with the data
+is lost); -replace overwrites volumes left on the target. Both take the
+project's admin.`,
+				examples: "flotila apps move-volumes shop/production/blog -to shared -wait",
+				flags:    "a=app s= to=shared|node empty replace wait json", args: []string{"app"},
+			},
 			"scale": {
 				line:  "change a service's size or count",
 				usage: "[-a] APP [-s SVC] [-size NAME] [-count N]\n[-a] APP -list",

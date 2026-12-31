@@ -30,7 +30,8 @@ type VolumePoint struct {
 
 // VolumeSize is one measured host volume.
 type VolumeSize struct {
-	Name     string        `json:"name"` // the host volume's name
+	Name     string        `json:"name"`             // the host volume's name
+	Shared   bool          `json:"shared,omitempty"` // on shared storage: no node
 	NodeID   string        `json:"node_id,omitempty"`
 	Node     string        `json:"node,omitempty"` // node name
 	Bytes    int64         `json:"bytes"`

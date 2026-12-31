@@ -591,6 +591,7 @@ Optional:
 
 - `from` (String) Another service of the app whose volume of the same name this service mounts (at its own path) instead of a volume of its own. Both services run on the volume's node; the owner keeps backups and volume usage.
 - `seed` (Boolean) Fill the volume with the image's files at its path whenever it is empty when an instance starts (as Docker does for a named volume). The image needs sh and cp.
+- `storage` (String) shared: on shared storage, not tied to a node (the cluster's shared storage must be set up); node: on a node's disk. Without it, a new service's volumes are on shared storage when the cluster has it. All volumes of a service are of one kind; data is moved with flotila apps move-volumes, not by changing this.
 - `uid` (Number) Owner of the directory, for images running as non-root.
 
 

@@ -663,6 +663,14 @@ func (s *Server) ensureAppVolumes(a *app.App) error {
 }
 
 func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
+	if sv.SharedStorage() {
+		for _, v := range sv.Volumes {
+			if _, err := s.ensureSharedVolume(a.VolumeName(sv.Name, v.Name), v.UID); err != nil {
+				return fmt.Errorf("volume %s: %w", v.Name, err)
+			}
+		}
+		return nil
+	}
 	node := ""
 	for _, v := range sv.Volumes { // an existing volume decides the node
 		if hv, err := s.findVolume(a.VolumeSource(sv.Name, v)); err != nil {
@@ -706,6 +714,9 @@ func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 // deleteAppVolumes removes every volume of the app, also ones no longer in
 // its spec.
 func (s *Server) deleteAppVolumes(name string) error {
+	if err := s.deleteAppSharedVolumes(name); err != nil {
+		return err
+	}
 	vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return err

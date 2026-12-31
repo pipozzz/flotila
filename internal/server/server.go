@@ -272,6 +272,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/security", s.need(V, s.getProjectSecurity))          // the project's apps by security score, lowest first
 	mux.HandleFunc("DELETE /api/apps/{name}/security/secret-leaks", s.need(D, s.dismissSecretLeaks)) // dismiss the secret_output finding (keys the app printed)
 	mux.HandleFunc("GET /api/apps/{name}/volumes", s.need(V, s.getAppVolumes))
+	mux.HandleFunc("POST /api/apps/{name}/volumes/move", s.need(D, s.moveAppVolumes)) // between a node and shared storage
 	mux.HandleFunc("GET /api/addons/{name}/volumes", s.need(V, s.getDBVolumes))
 	mux.HandleFunc("GET /api/volumes", s.need(A, s.listVolumes))
 	mux.HandleFunc("POST /api/volumes/measure", s.need(A, s.measureVolumes))
@@ -506,6 +507,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shared-storage/servers", s.need(A, s.addStorageServer))                 // the command that installs a database server
 	mux.HandleFunc("DELETE /api/shared-storage/servers/{name}", s.need(A, s.removeStorageServer))     // ?force=true
 	mux.HandleFunc("POST /api/shared-storage/backup", s.need(A, s.backupSharedStorage))               // of the metadata, now
+	mux.HandleFunc("DELETE /api/shared-storage/volumes/{name}", s.need(A, s.deleteSharedVolume))      // one no app uses
 	mux.HandleFunc("POST /api/shared-storage/volumes/{name}/detach", s.need(A, s.detachSharedVolume)) // take it from its node
 	mux.HandleFunc("POST /api/cluster/upgrade", s.need(A, s.startUpgrade))
 	mux.HandleFunc("POST /api/cluster/upgrade/cancel", s.need(A, s.cancelUpgrade))
@@ -1393,8 +1395,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	a.Scheduled = nil // owned by the platform: the entries in force
 	a.Restoring = nil // and a volume restore in progress
 	a.Filling = nil   // and services waiting for their volumes' data
+	a.VolumeMove = nil
 	if old != nil {
 		a.Scheduled = old.Scheduled
+		a.VolumeMove = old.VolumeMove
 		if old.Restoring != nil && a.Service(old.Restoring.Service) != nil {
 			a.Restoring = old.Restoring
 		}
@@ -1426,6 +1430,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	// container.no_new_privileges: on for new services, kept when left out.
 	a.DefaultNoNewPrivileges(old)
+	// volumes' storage: kept, and shared storage for a new service's.
+	a.DefaultVolumeStorage(old, s.sharedUsable)
+	if code, err := s.checkVolumeStorage(&a, old); err != nil {
+		httpErr(w, code, err)
+		return
+	}
 	if err := s.resolveAutoDomains(&a, old); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -1531,7 +1541,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, sv := range a.Services {
-			if hadVolumes := old != nil && old.Service(sv.Name) != nil && len(old.Service(sv.Name).Volumes) > 0; len(sv.Volumes) > 0 && !hadVolumes {
+			if hadVolumes := old != nil && old.Service(sv.Name) != nil && len(old.Service(sv.Name).Volumes) > 0; sv.NodeVolumes() && !hadVolumes {
 				if err := s.checkVolumeHome(sv.Placement); err != nil {
 					httpErr(w, 422, fmt.Errorf("service %s: %w", sv.Name, err))
 					return
@@ -1540,7 +1550,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			if old == nil {
 				continue
 			}
-			if prev := old.Service(sv.Name); prev != nil && len(prev.Volumes) > 0 && poolOf(prev.Placement) != poolOf(sv.Placement) {
+			if prev := old.Service(sv.Name); prev != nil && prev.NodeVolumes() && poolOf(prev.Placement) != poolOf(sv.Placement) {
 				httpErr(w, 422, fmt.Errorf("service %s: placement: its volumes live on a node of pool %s; the pool cannot change", sv.Name, poolOf(prev.Placement)))
 				return
 			}

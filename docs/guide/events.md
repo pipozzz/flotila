@@ -81,6 +81,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `access_review_due` | a project's [access review](/guide/access#access-review) was not marked as reviewed within its interval; again each interval it stays overdue |
 | `app_idle` | an app had no requests, deploys or CPU use over the project's window ([idle apps](/guide/costs#idle-apps)); again once per window it stays idle |
 | `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/database-replicas#minor-version-updates)) |
+| `volume_moved`, `volume_move_failed` | the [move of a service's volumes](/guide/shared-storage#move-existing-volumes) to or from shared storage ended or failed |
 | `db_moved`, `db_move_failed` | a database's [move to another node or pool](/guide/placement#move-a-database) ended, failed or stopped halfway |
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |
 | `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/database-insights#maintenance) failed |

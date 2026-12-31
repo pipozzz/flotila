@@ -1490,7 +1490,7 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 		}
 		src, rest, hasSrc := strings.Cut(v, ":")
 		dst, opts, _ := strings.Cut(rest, ":")
-		nocopy := slices.Contains(strings.Split(opts, ","), "nocopy")
+		nocopy, ro := slices.Contains(strings.Split(opts, ","), "nocopy"), slices.Contains(strings.Split(opts, ","), "ro")
 		if len(dst) > 1 {
 			dst = strings.TrimRight(dst, "/") // /app/data/ is /app/data
 		}
@@ -1498,6 +1498,7 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 			if vo, ok := m["volume"].(map[string]any); ok && vo["nocopy"] == true {
 				nocopy = true
 			}
+			ro = ro || m["read_only"] == true
 		}
 		if !hasSrc {
 			anon = append(anon, src)
@@ -1539,8 +1540,9 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 			continue
 		}
 		// Docker fills an empty named volume from the image (unless
-		// nocopy); a bind mount shows the host's directory instead.
-		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst, Seed: !bind && !nocopy})
+		// nocopy); a bind mount shows the host's directory instead, and its
+		// volume stays writable: the files are still to be put there.
+		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst, Seed: !bind && !nocopy, ReadOnly: ro && !bind})
 		if a.vols == nil {
 			a.vols = map[string]string{}
 		}

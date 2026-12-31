@@ -21,13 +21,18 @@ the full text with links to the docs.
 
 ### Added
 
-- **Shared storage, first part (preview)**: volumes that are not
+- Volumes can be read-only for a service (`read_only`), and on shared storage
+  limited in size (`size_gb`).
+- **Shared storage (preview)**: app volumes that are not
   tied to a node, on JuiceFS with an S3 bucket and a Postgres pair outside
   Nomad. flotila installs the database servers (one command per machine,
   `storage-server.sh`) with Patroni, a firewall, certificates and backups to
   a second bucket, and the daemon on each node; the new Shared storage page
   sets it up and shows its state. It moves a volume when Nomad
-  reports its node down. Apps cannot use it yet
+  reports its node down. New services get their volumes there
+  (`storage: shared` or `node`), backups and restores included; **Move
+  volumes** on the app's page and `flotila apps move-volumes` copy existing
+  ones there or back
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
 
 ## [0.90.1] - 2026-12-31

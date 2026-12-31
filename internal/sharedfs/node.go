@@ -1,12 +1,14 @@
 package sharedfs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,12 +37,22 @@ type Attachment struct {
 	Name, Role, Pass, Req string
 	Passphrase, PEM       string
 	S3
+	UID int // owner of a new volume's root (0: root)
 }
+
+// dataDir is what the apps see of a volume: JuiceFS has files of its own
+// (.trash, .accesslog) in the root.
+const dataDir = "data"
+
+// reader: the attachment only reads (a backup), next to the holder.
+func reader(role string) bool { return strings.HasSuffix(role, ".ro") }
 
 // Records is a node's access to the holder records.
 type Records interface {
 	Mine(ctx context.Context) ([]Attachment, error)
 	Take(ctx context.Context, volume string) (bool, error)
+	// Read gives access to read a volume, whoever holds it.
+	Read(ctx context.Context, volume string) (Attachment, error)
 	Want(ctx context.Context, volume, req string, fresh bool) error
 	Release(ctx context.Context, volume, role string, clean bool) error
 }
@@ -49,7 +61,17 @@ type Records interface {
 type NodeRecords struct{ DB *pgxpool.Pool }
 
 func (r NodeRecords) Mine(ctx context.Context) ([]Attachment, error) {
-	rows, err := r.DB.Query(ctx, "select name, role, pass, req, passphrase, pem, bucket, access_key, secret_key from flotila.mine()")
+	return r.attachments(ctx, "flotila.mine()")
+}
+func (r NodeRecords) Read(ctx context.Context, v string) (Attachment, error) {
+	l, err := r.attachments(ctx, "flotila.read($1)", v)
+	if err != nil || len(l) != 1 {
+		return Attachment{}, cmp.Or(err, ErrNoVolume)
+	}
+	return l[0], nil
+}
+func (r NodeRecords) attachments(ctx context.Context, from string, args ...any) ([]Attachment, error) {
+	rows, err := r.DB.Query(ctx, "select name, role, pass, req, passphrase, pem, bucket, access_key, secret_key from "+from, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +106,8 @@ type Mounts interface {
 	Abort(path string)
 	// Role of the mount at path ("" when it is not known).
 	Role(path string) string
-	// Staged lists the volumes mounted under the plugin's directory.
+	// Staged lists the volumes mounted under the plugin's directory, not
+	// those only read.
 	Staged() map[string]string // volume -> path
 	Bind(from, to string) error
 	Unbind(path string) error
@@ -199,11 +222,7 @@ func (n *Node) acquire(ctx context.Context, v string) (Attachment, error) {
 	if err := n.Records.Want(ctx, v, req, fresh); err != nil {
 		return Attachment{}, err
 	}
-	wait := n.Wait
-	if wait == 0 {
-		wait = 50 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, wait)
+	ctx, cancel := context.WithTimeout(ctx, n.wait())
 	defer cancel()
 	for {
 		one, stop := context.WithTimeout(ctx, 3*time.Second)
@@ -232,6 +251,27 @@ func (n *Node) NodeStageVolume(ctx context.Context, r *csi.NodeStageVolumeReques
 	if !ValidName(v) {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid volume %q", v)
 	}
+	switch r.GetVolumeCapability().GetAccessMode().GetMode() {
+	case csi.VolumeCapability_AccessMode_SINGLE_NODE_READER_ONLY, csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY:
+		return n.stageReader(ctx, v, p)
+	}
+	// Staged at another path (for a job of another namespace): that mount
+	// goes on, and this one waits for its end.
+	for end := time.Now().Add(n.wait()); ; {
+		at := n.Mounts.Staged()[v]
+		if at == "" || at == p {
+			break
+		}
+		if a, ok, err := n.held(ctx, v); err != nil {
+			return nil, err
+		} else if !ok || n.Mounts.Role(at) != a.Role {
+			break // fenced: Reconcile ends it
+		}
+		if time.Now().After(end) || ctx.Err() != nil {
+			return nil, status.Errorf(codes.Unavailable, "shared volume %s is still in use on this node", v)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	if !n.lock(v) {
 		return nil, errBusy
 	}
@@ -250,6 +290,7 @@ func (n *Node) NodeStageVolume(ctx context.Context, r *csi.NodeStageVolumeReques
 	if err != nil {
 		return nil, err
 	}
+	a.UID, _ = strconv.Atoi(r.GetVolumeContext()["uid"])
 	if err := n.Mounts.Start(ctx, a, p); err != nil {
 		n.Mounts.Abort(p)
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -260,11 +301,36 @@ func (n *Node) NodeStageVolume(ctx context.Context, r *csi.NodeStageVolumeReques
 	return &csi.NodeStageVolumeResponse{}, nil
 }
 
+// stageReader mounts a volume read-only, whoever holds it.
+func (n *Node) stageReader(ctx context.Context, v, p string) (*csi.NodeStageVolumeResponse, error) {
+	if !n.lock(p) {
+		return nil, errBusy
+	}
+	defer n.unlock(p)
+	if n.Mounts.Mounted(p) {
+		return &csi.NodeStageVolumeResponse{}, nil
+	}
+	a, err := n.Records.Read(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	if err := n.Mounts.Start(ctx, a, p); err != nil {
+		n.Mounts.Abort(p)
+		return nil, err
+	}
+	return &csi.NodeStageVolumeResponse{}, nil
+}
+
+func (n *Node) wait() time.Duration { return cmp.Or(n.Wait, 50*time.Second) }
+
 func (n *Node) NodeUnstageVolume(ctx context.Context, r *csi.NodeUnstageVolumeRequest) (*csi.NodeUnstageVolumeResponse, error) {
 	v := r.GetVolumeId()
 	p, err := n.host(r.GetStagingTargetPath())
 	if err != nil {
 		return nil, err
+	}
+	if reader(n.Mounts.Role(p)) {
+		v = p // not in the way of the holder's mount
 	}
 	if !n.lock(v) {
 		return nil, errBusy
@@ -278,7 +344,7 @@ func (n *Node) NodeUnstageVolume(ctx context.Context, r *csi.NodeUnstageVolumeRe
 	if !clean {
 		n.Mounts.Abort(p)
 	}
-	if role != "" {
+	if role != "" && !reader(role) {
 		if err := n.Records.Release(ctx, v, role, clean); err != nil {
 			slog.Warn("shared volume not released yet", "volume", v, "err", err) // Reconcile does it later
 		}
@@ -298,7 +364,7 @@ func (n *Node) NodePublishVolume(_ context.Context, r *csi.NodePublishVolumeRequ
 	if n.Mounts.Mounted(to) {
 		return &csi.NodePublishVolumeResponse{}, nil
 	}
-	return &csi.NodePublishVolumeResponse{}, n.Mounts.Bind(from, to)
+	return &csi.NodePublishVolumeResponse{}, n.Mounts.Bind(filepath.Join(from, dataDir), to)
 }
 
 func (n *Node) NodeUnpublishVolume(_ context.Context, r *csi.NodeUnpublishVolumeRequest) (*csi.NodeUnpublishVolumeResponse, error) {

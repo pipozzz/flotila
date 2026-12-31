@@ -79,7 +79,7 @@ func cloneSpec(src *app.App, b cloneBody, values bool, dbIn func(id string) bool
 	// Platform state of the source, not configuration.
 	c.Build, c.Released, c.RepoConfig, c.Signature = "", "", nil, nil
 	c.Sleeping, c.Woken, c.Slept, c.Scheduled = nil, nil, nil, nil
-	c.Restoring, c.Restarted, c.Filling = nil, "", nil
+	c.Restoring, c.Restarted, c.Filling, c.VolumeMove = nil, "", nil, nil
 	c.Paused, c.PausedCounts, c.Resumed = nil, nil, nil
 	c.Resolved, c.FilesResolved = nil, nil
 	if c.Backup != nil {

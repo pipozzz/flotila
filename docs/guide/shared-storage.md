@@ -1,13 +1,12 @@
 # Shared storage
 
 ::: warning Preview
-This part is being built ([#995](https://github.com/pipozzz/flotila/issues/995)).
-flotila installs and runs it, but **apps cannot use shared volumes
-yet**: their [volumes](/guide/volumes) stay on a node.
+Shared storage is new ([#995](https://github.com/pipozzz/flotila/issues/995)).
+Keep [backups](/guide/concepts#volume-backups) of the volumes you put on it.
 :::
 
-A shared volume is not tied to a node: when its node is lost, the app starts
-on another one with its data. The files are in an S3 bucket, encrypted, and
+A volume on shared storage is not tied to a node: when its node is lost, the
+app starts on another one with its data. The files are in an S3 bucket, encrypted, and
 their metadata is in a Postgres pair that runs beside the cluster, not in
 Nomad. Databases do not use it; they have
 [replicas](/guide/databases).
@@ -69,6 +68,56 @@ flotila api /api/shared-storage
 }
 ```
 
+## Volumes of apps
+
+Once shared storage is set up, a new service with
+[volumes](/guide/concepts#volumes) gets them there. The app form's **Storage**
+chooses, as does `storage` in flotila.yaml and Terraform:
+
+```yaml
+services:
+  - name: web
+    volumes: [{name: uploads, path: /app/uploads, storage: shared}]   # or node
+```
+
+- All of a service's volumes are of one kind, and the service still runs one
+  instance: one instance mounts a volume at a time.
+- Another service cannot mount it with
+  [`from`](/guide/concepts#shared-volumes); that needs a volume on a node.
+- `size_gb` limits how much a volume may hold (default: no limit); the app then
+  gets "no space left on device". It can be changed any time and applies within
+  a minute, a new volume's too. Volumes on a node have no limit.
+- Files are cached on the node (up to 10 GB per volume). Reading them again
+  is fast, but every small write that must be safe (`fsync`) goes to S3 and
+  Postgres. Uploads, media and documents fit well; a database, SQLite too,
+  belongs on a node's disk.
+- Backups and restores work as for other volumes. A backup runs beside the
+  app and reads the volume without stopping it.
+
+### Move existing volumes
+
+A save never moves data. **Move volumes…** on the app's page does, in both
+directions, or:
+
+```sh
+flotila apps move-volumes shop/production/blog -to shared -wait
+```
+
+The service stops while its files are copied and each copy is compared with
+its original, then it starts on the new volumes and the old ones are deleted.
+A failed copy changes nothing: the service starts again where it was.
+
+When the node with the data is lost for good there is nothing to copy. A
+project's admin can start the service on new, empty volumes (`-empty`) and
+[restore a backup](/guide/concepts#volume-backups) into them.
+
+### Deleted volumes
+
+A volume goes when its app is deleted together with its data (from the
+[trash](/guide/trash) when it is purged). Its files leave the bucket an hour
+later. The Shared storage page marks a volume that no app has any more, such
+as one removed from a service, and only there it can be deleted.
+
 ## When a database server is lost
 
 The other one takes over in about 25 seconds. Apps wait on their volumes
@@ -121,7 +170,8 @@ wait.
 
 ## Remove it
 
-**Remove** is refused while there are volumes. The database stops on its servers and the
+**Remove** is refused while there are volumes, deleted ones included until
+their files are gone from the bucket. The database stops on its servers and the
 nodes' daemons end; the data stays on the servers and in the buckets. Setting
 it up again starts with an empty database and puts the old one aside, in
 `/var/lib/flotila-storage` of each server.
