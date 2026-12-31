@@ -27,6 +27,13 @@ func TestSharedVolumes(t *testing.T) {
 	if ro := AppJob(a).TaskGroups[0]; ro.Tasks[len(ro.Tasks)-1].VolumeMounts[0].ReadOnly == nil || ro.Volumes["data"].ReadOnly {
 		t.Error("read_only: the task's mount only")
 	}
+	many := *a
+	many.Services = []app.Service{a.Services[0]}
+	many.Services[0].ConcurrentVolumes, many.Services[0].Count = true, 3
+	many.Services[0].Autoscale = &app.Autoscale{Min: 2, Max: 5, CPU: 70}
+	if g := AppJob(&many).TaskGroups[0]; *g.Count < 2 || *g.Update.Canary != 1 || g.Scaling == nil || g.Volumes["data"].AccessMode != csiWriter {
+		t.Errorf("several instances: %+v", g)
+	}
 	on := []VolumeLoc{{Service: "web", Volume: "data", Shared: SharedVolumeAlias("v1")}}
 	b := VolumeBackupJob(a, on).TaskGroups[0]
 	if v := b.Volumes["vol-data"]; v == nil || v.Type != "csi" || !v.ReadOnly || v.AccessMode != csiReader || len(b.Constraints) != 0 {

@@ -74,6 +74,7 @@ type serviceModel struct {
 	Port         types.Int64       `tfsdk:"port"`
 	Domains      types.List        `tfsdk:"domains"`
 	Path         types.String      `tfsdk:"path"`
+	Concurrent   types.Bool        `tfsdk:"concurrent_volumes"`
 	StripPrefix  types.Bool        `tfsdk:"strip_prefix"`
 	HealthPath   types.String      `tfsdk:"health_path"`
 	Count        types.Int64       `tfsdk:"count"`
@@ -782,6 +783,7 @@ type apiApp struct {
 		SleepAfter   string   `json:"sleep_after,omitempty"`
 		Mode         string   `json:"mode,omitempty"`
 		Path         string   `json:"path,omitempty"`
+		Concurrent   bool     `json:"concurrent_volumes,omitempty"`
 		StripPrefix  bool     `json:"strip_prefix,omitempty"`
 		StartTimeout string   `json:"start_timeout,omitempty"`
 		Schedule     []struct {
@@ -993,19 +995,20 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
 					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
 				}},
-			"headers":     headersSchema(),
-			"cors":        corsSchema(),
-			"cache":       cacheSchema(),
-			"geo":         geoSchema(),
-			"limits":      limitsSchema(),
-			"client_auth": clientAuthSchema(),
-			"gpu":         gpuSchema(),
-			"auto_size":   autoSizeSchema(),
-			"shutdown":    shutdownSchema(),
-			"container":   containerSchema(),
-			"disk_mb":     schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
-			"redirects":   redirectsSchema(),
-			"rewrites":    rewritesSchema(),
+			"headers":            headersSchema(),
+			"cors":               corsSchema(),
+			"cache":              cacheSchema(),
+			"geo":                geoSchema(),
+			"limits":             limitsSchema(),
+			"client_auth":        clientAuthSchema(),
+			"gpu":                gpuSchema(),
+			"auto_size":          autoSizeSchema(),
+			"shutdown":           shutdownSchema(),
+			"container":          containerSchema(),
+			"concurrent_volumes": schema.BoolAttribute{Optional: true, Description: "Several instances may use the service's volumes at once, on any nodes, so it can have a count above 1, autoscaling and canary deploys. Only with volumes on shared storage, and not for an app that keeps a database (SQLite) in them."},
+			"disk_mb":            schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
+			"redirects":          redirectsSchema(),
+			"rewrites":           rewritesSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
 				Description: "Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila).",
 				Attributes: map[string]schema.Attribute{
@@ -1219,6 +1222,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.Path); p != nil && *p != "" {
 			sm["path"] = *p
+		}
+		if s.Concurrent.ValueBool() {
+			sm["concurrent_volumes"] = true
 		}
 		if s.StripPrefix.ValueBool() {
 			sm["strip_prefix"] = true
@@ -1555,7 +1561,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Mode: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
+			p = serviceModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Mode: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), Concurrent: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Entrypoint: listOf(s.Entrypoint, p.Entrypoint), Port: optInt(s.Port, p.Port),
@@ -1571,6 +1577,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			Mode:         modeState(s.Mode, p.Mode),
 			Path:         optString(s.Path, p.Path),
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),
+			Concurrent:   optBool(s.Concurrent, p.Concurrent),
 			StartTimeout: optString(s.StartTimeout, p.StartTimeout),
 			ScheduleTZ:   optString(s.ScheduleTZ, p.ScheduleTZ),
 		}

@@ -255,6 +255,9 @@ func withStorage(a *app.App, svc, to string) *app.App {
 	for i := range next.Services {
 		if sv := &next.Services[i]; sv.Name == svc {
 			sv.Volumes = slices.Clone(sv.Volumes)
+			if to == app.StorageNode {
+				sv.ConcurrentVolumes = false // Validate names what needs several instances
+			}
 			for j := range sv.Volumes {
 				sv.Volumes[j].Storage = to
 				if to == app.StorageNode { // a node's disk has no size limit

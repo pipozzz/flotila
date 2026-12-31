@@ -371,7 +371,7 @@ func AppDemands(a *App) []CapDemand {
 			continue
 		}
 		// What render's update block starts beside the old instances.
-		if !d.Global && len(sv.Volumes) == 0 {
+		if !d.Global && !sv.OneWriter() {
 			d.Peak = 1
 			if sv.Staged() && sv.Deploy.Strategy == StrategyBlueGreen {
 				d.Peak = d.Count

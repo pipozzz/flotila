@@ -98,7 +98,8 @@ auto-revert run. While a version waits, the new instances need room on
 the nodes next to the old ones (blue-green: as much again).
 
 Services with volumes cannot use canary or blue-green: their one instance
-owns its data.
+owns its data. On shared storage they can, when
+[several instances](/guide/shared-storage#several-instances) are allowed.
 
 ## API
 

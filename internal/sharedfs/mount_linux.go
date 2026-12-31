@@ -35,6 +35,22 @@ func (j *JuiceFS) line(path string) []string {
 }
 func (j *JuiceFS) Mounted(path string) bool { return j.line(path) != nil }
 
+// InUse: its filesystem is mounted at another path below the plugin's
+// directory (Bind).
+func (j *JuiceFS) InUse(path string) bool {
+	at := j.line(path)
+	if at == nil {
+		return false
+	}
+	b, _ := os.ReadFile("/proc/self/mountinfo")
+	for l := range strings.Lines(string(b)) {
+		if f := strings.Fields(l); len(f) > 4 && f[2] == at[2] && f[4] != path && strings.HasPrefix(f[4], j.HostDir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (j *JuiceFS) note(path, kind string) string {
 	return filepath.Join(j.RunDir, kind+strings.ReplaceAll(strings.TrimPrefix(path, j.HostDir), "/", "_"))
 }

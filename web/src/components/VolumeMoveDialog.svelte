@@ -32,7 +32,7 @@
     {:else}
       <p class="text-muted">The service stops while its files are copied and every copy is compared, then it starts on the new volumes and the old ones are deleted. When the copy fails, it starts again where it was.</p>
     {/if}
-    {#if to === 'node'}<p class="text-muted">On a node's disk the service is tied to that node.</p>
+    {#if to === 'node'}<p class="text-muted">On a node's disk the service is tied to that node and runs as one instance.</p>
     {:else}<p class="rounded-lg bg-warn/10 px-3 py-2 text-[12.5px] text-warn">Does the app keep an SQLite database in its volume (Uptime Kuma, Vaultwarden, PocketBase…)? It will be noticeably slower here: each write goes to S3 before it counts. A node's disk suits it better.</p>{/if}
     {#if can.admin(id)}
       <label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" bind:checked={empty} /><span>Start empty, without a copy<span class="block text-[12px] text-faint">When the node with the data is lost. Restore a backup afterwards.</span></span></label>

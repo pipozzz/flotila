@@ -4327,6 +4327,13 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   role. Taking a volume over marks it `fencing` (check-and-set), closes the
   old role and ends its sessions, and only then makes a role for the new
   node: the old mount cannot commit metadata any more, whatever it does.
+- **Several holders are an exception the app states** (`concurrent_volumes`,
+  `sharedfs/many.go`). Then the record has a row per node, and a grant leaves
+  neighbours alone that Nomad calls up; one that is lost is still cut off first.
+  Whether several may hold a volume is read from the app at each grant and not
+  stored, so a restore or move, during which the answer is no, waits until all
+  let go. The second node waits until the first has formatted the volume. Locks
+  of a lost neighbour are removed by JuiceFS with its session.
 - **A volume is taken only when Nomad says the holder is down**, or gone,
   read from the leader; an error takes nothing. An admin can detach one by
   hand (`POST .../detach`).

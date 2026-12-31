@@ -132,8 +132,9 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
     throw Object.assign(new HttpError(r.status, msg, data), trace ? { trace } : {})
   }
   if (raw) return r
-  if (r.status === 204) return null
-  const data = await r.json()
+  const answer = await r.text() // a 204, and a 202 for what goes on by itself, may have none
+  if (!answer) return null
+  const data = JSON.parse(answer)
   if (r.status === 202 && data?.approval) throw heldError(data)
   if (r.status === 202 && data?.admin_approval) throw adminHeldError(data)
   return data
@@ -1119,7 +1120,7 @@ export const api = {
   copySharedStorage: () => req('POST', '/api/shared-storage/copy'),
   restoreSharedStorage: () => req('POST', '/api/shared-storage/copy/restore'),
   deleteSharedVolume: (name) => req('DELETE', `/api/shared-storage/volumes/${enc(name)}`),
-  detachSharedVolume: (name) => req('POST', `/api/shared-storage/volumes/${enc(name)}/detach`),
+  detachSharedVolume: (name, node) => req('POST', `/api/shared-storage/volumes/${enc(name)}/detach${node ? `?node=${enc(node)}` : ''}`),
   // The edge (admin): nodes, settings, routes, certificates (checked from
   // outside; cached 2 min unless refresh).
   edge: () => req('GET', '/api/edge'),

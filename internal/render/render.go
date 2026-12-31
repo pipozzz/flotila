@@ -338,8 +338,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	pullAuth(task, a.ID, sv.Name)
 	addFiles(a, &sv, task)
 	if len(sv.Volumes) > 0 {
-		// One writer: no canary, the old instance stops before the new starts.
-		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
+		if sv.OneWriter() { // no canary, the old instance stops before the new starts
+			tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
+		}
 		tg.Volumes = map[string]*api.VolumeRequest{}
 		for _, v := range sv.Volumes {
 			if v.Shared() {
@@ -354,7 +355,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			task.VolumeMounts = append(task.VolumeMounts, volumeMount(v))
 		}
 	}
-	if sv.Staged() && len(sv.Volumes) == 0 {
+	if sv.Staged() && !sv.OneWriter() {
 		// New instances wait for a promote (by hand or server/canary.go):
 		// one (canary) or as many as run (blue_green).
 		n := 1
@@ -363,7 +364,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(n), ptr(false)
 	}
-	if sv.Autoscale != nil && len(sv.Volumes) == 0 {
+	if sv.Autoscale != nil && !sv.OneWriter() {
 		tg.Scaling = scaling(a, &sv)
 	}
 	if sc, ok := a.Scheduled[sv.Name]; ok {

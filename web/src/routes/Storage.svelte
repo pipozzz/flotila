@@ -174,7 +174,8 @@
   }
   const machineAt = (h) => `${h.machine.name} in ${providers[h.machine.provider]?.name ?? h.machine.provider} (${h.machine.cloud})`
   const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: h.machine && ['waiting', 'installing'].includes(h.state) ? `It has not started yet, so its machine ${machineAt(h)} is deleted, too.` : `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}${h.machine ? ` The machine ${machineAt(h)} keeps costing money until you delete it there.` : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
-  const detach = (v) => confirm({ title: `Take ${v.name} from ${v.node_name}?`, text: `Only when ${v.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${v.node_name}`, run: () => api.detachSharedVolume(v.name) })
+  const on = (v) => (v.holders ?? []).filter((h) => h.state !== 'idle')
+  const detach = (v, h) => confirm({ title: `Take ${v.name} from ${h.node_name}?`, text: `Only when ${h.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${h.node_name}`, run: () => api.detachSharedVolume(v.name, h.node) })
   const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
   const removeAll = () => confirm({ title: 'Remove shared storage?', text: s.managed ? 'The database servers stop and the nodes no longer mount volumes. The data stays on the servers and in the buckets, but setting it up again starts empty.' : 'The nodes no longer mount volumes. Your database servers and the bucket stay as they are.', button: 'Remove', done: 'Shared storage removed', run: (f) => api.deleteSharedStorage(f) })
 
@@ -292,8 +293,8 @@
         <div class="flex flex-wrap items-center gap-3">
           <div class="mr-auto min-w-0 flex-1 basis-72">
             <h2 id="h-sb" class="text-[15px] font-semibold">Backup of the metadata</h2>
-            {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono break-all">{s.backup.bucket}/{s.backup.path}</span> at {s.backup.endpoint || 'Amazon S3'}.</p>
-            {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{#if repoFits}<p class="mt-1 text-[12.5px] text-muted">The cluster's backups already go to <span class="mono break-all">{s.repository.bucket}</span>. This one, and an hourly copy of the files, can go there too.</p>{/if}{/if}
+            {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono [overflow-wrap:anywhere]">{s.backup.bucket}/{s.backup.path}</span> at <span class="[overflow-wrap:anywhere]">{s.backup.endpoint || 'Amazon S3'}</span>.</p>
+            {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{#if repoFits}<p class="mt-1 text-[12.5px] text-muted">The cluster's backups already go to <span class="mono [overflow-wrap:anywhere]">{s.repository.bucket}</span>. This one, and an hourly copy of the files, can go there too.</p>{/if}{/if}
           </div>
           {#if s.backup}<button type="button" class="btn-outline" onclick={backup} disabled={backing || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
           {:else if repoFits}<button type="button" class="btn-ghost" onclick={edit} disabled={using}>Another bucket…</button><button type="button" class="btn-primary" onclick={useRepository} disabled={using}>{using ? 'Testing the bucket…' : 'Back up there'}</button>
@@ -308,7 +309,7 @@
           <div class="mr-auto min-w-0 flex-1 basis-72">
             <h2 id="h-sc" class="text-[15px] font-semibold">Copy of the files</h2>
             {#if s.copy}
-              <p class="text-[12.5px] text-muted">New files every hour to <span class="mono break-all">{s.copy.bucket}</span>. A file deleted from the volumes stays there for {s.copy.keep_days} more days.</p>
+              <p class="text-[12.5px] text-muted">New files every hour to <span class="mono [overflow-wrap:anywhere]">{s.copy.bucket}</span>. A file deleted from the volumes stays there for {s.copy.keep_days} more days.</p>
               <p class="mt-1.5 text-[12.5px]" role="status">
                 {#if restoring}<span class="text-info">Restoring missing files, started {ago(s.copy.restore.started)}</span>
                 {:else if s.copy.restore?.status === 'failed'}<span class="text-bad">The restore failed: {s.copy.restore.error}</span>
@@ -331,7 +332,7 @@
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-sv">
       <div class="border-b border-line px-5 py-3.5">
         <h2 id="h-sv" class="text-[15px] font-semibold">Volumes</h2>
-        <p class="text-[12.5px] text-muted">One node holds a volume at a time. It moves by itself when its node is down.</p>
+        <p class="text-[12.5px] text-muted">One node holds a volume at a time, or several when the app allows several instances. It moves by itself when its node is down.</p>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[13px]">
@@ -342,8 +343,8 @@
                 <td class="px-5 py-2.5">{#if v.app}{#if v.unused || v.state === 'deleting'}{v.app.replaceAll('--', '/')}{:else}<a class="hover:underline" href={href.app(v.app)}>{v.app.replaceAll('--', '/')}</a>{/if}<span class="text-muted"> · {v.service} / {v.volume}</span>{/if}<span class="mono block text-[11.5px] text-faint">{v.name}</span></td>
                 <td class="px-3 py-2.5 tabular-nums text-muted">{v.bytes != null ? bytes(v.bytes) : '—'}{#if v.limit_bytes}{' '}<span class="text-faint">of {bytes(v.limit_bytes)}</span>{/if}</td>
                 <td class="px-3 py-2.5">{#if v.state === 'held'}{@render chip('In use', tone.ok)}{:else if v.state === 'fencing'}{@render chip('Being taken', tone.warn)}{:else if v.state === 'deleting'}{@render chip('Being deleted', 'bg-surface-2 text-muted')}{:else}{@render chip('Not mounted', 'bg-surface-2 text-muted')}{/if}{#if v.unused}<span class="block text-[12px] text-warn">No app has it</span>{/if}</td>
-                <td class="px-3 py-2.5 text-muted">{v.state === 'idle' || v.state === 'deleting' ? '—' : v.node_name}{#if v.waiting_node && v.waiting_node !== v.node}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
-                <td class="px-3 py-2.5 text-right">{#if v.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v)} aria-label="Take {v.name} from {v.node_name}">Take from node</button>{/if}{#if v.unused}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => removeVolume(v)} aria-label="Delete {v.name}">Delete</button>{/if}</td>
+                <td class="px-3 py-2.5 text-muted">{#if v.state === 'deleting'}—{:else}{#each on(v) as h (h.node)}<span class="block py-1.5">{h.node_name}</span>{:else}—{/each}{/if}{#if v.waiting_node && !on(v).some((h) => h.node === v.waiting_node)}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
+                <td class="px-3 py-2.5 text-right">{#if v.state !== 'deleting'}{#each on(v) as h (h.node)}<span class="block">{#if h.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v, h)} aria-label="Take {v.name} from {h.node_name}">Take from node</button>{/if}</span>{/each}{/if}{#if v.unused}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => removeVolume(v)} aria-label="Delete {v.name}">Delete</button>{/if}</td>
               </tr>
             {:else}
               <tr><td colspan="5" class="px-5 py-6 text-center text-muted">No volumes yet: a new service with volumes gets them here.</td></tr>

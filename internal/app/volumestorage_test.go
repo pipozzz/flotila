@@ -70,6 +70,25 @@ func TestVolumeStorageRules(t *testing.T) {
 			t.Errorf("%+v %+v: %v, want %q", c.web, c.job, err, c.err)
 		}
 	}
+	// Several instances on the same files: only on shared storage, and only
+	// when the service says so.
+	for _, c := range []struct {
+		storage    string
+		concurrent bool
+		err        string
+	}{{"shared", true, ""}, {"shared", false, "set concurrent_volumes"}, {"", true, "only for volumes on shared storage"}} {
+		a := base([]Volume{{Name: "a", Path: "/a", Storage: c.storage}}, nil)
+		sv := a.Service("web")
+		sv.ConcurrentVolumes, sv.Count = c.concurrent, 3
+		sv.Autoscale = &Autoscale{Min: 2, Max: 5, CPU: 70}
+		sv.Deploy = &DeployStrategy{Strategy: StrategyCanary}
+		if err := a.Validate(); (err == nil) != (c.err == "") || err != nil && !strings.Contains(err.Error(), c.err) {
+			t.Errorf("%+v: %v", c, err)
+		}
+		if sv.OneWriter() != (c.err != "") {
+			t.Errorf("%+v: one writer: %v", c, sv.OneWriter())
+		}
+	}
 	old, now := base([]Volume{{Name: "a", Path: "/a"}}, nil), base([]Volume{{Name: "a", Path: "/b", Storage: "shared"}}, nil)
 	if s, v, to := now.StorageChanged(old); s != "web" || v != "a" || to != "shared" {
 		t.Error(s, v, to)

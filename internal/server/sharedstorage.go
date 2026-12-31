@@ -82,7 +82,7 @@ func (s *Server) openShared(rec *store.SharedStorage) (*sharedConn, error) {
 	}
 	go p.Run(ctx)
 	return &sharedConn{primary: p, db: db, stop: func() { cancel(); go db.Close() },
-		store: &sharedfs.Store{DB: db, Down: s.nodeLost}}, nil
+		store: &sharedfs.Store{DB: db, Down: s.nodeLost, Several: s.severalHolders}}, nil
 }
 
 // nodeLost: Nomad's leader calls the node down, or does not know it any more.
@@ -97,6 +97,25 @@ func (s *Server) nodeLost(ctx context.Context, id string) (bool, error) {
 		return false, fmt.Errorf("node %s: %w", id, err)
 	}
 	return n.Status == api.NodeStatusDown || n.Status == "disconnected", nil
+}
+
+// severalHolders: whether several instances may have the volume now, as the
+// app is stored: not while its service waits for a restore or a move, whose
+// job must be alone.
+func (s *Server) severalHolders(_ context.Context, label string) (bool, error) {
+	id, svc, _, _, isApp, ok := app.VolumeOwner(label)
+	if !ok || !isApp {
+		return false, nil
+	}
+	a, err := s.store.GetFresh(id)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	sv := a.Service(svc)
+	return sv != nil && len(sv.Volumes) > 0 && !sv.OneWriter() && !a.RestoringService(svc), nil
 }
 
 func s3Endpoint(endpoint, region string) string {
@@ -266,7 +285,7 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 			return nil // none installed yet
 		}
 	}
-	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
+	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
 }
 
 func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage, c *sharedConn) error {
@@ -437,6 +456,13 @@ type sharedVolumeView struct {
 	LimitBytes      int64  `json:"limit_bytes,omitempty"` // size_gb
 	NodeName        string `json:"node_name,omitempty"`
 	WaitingNodeName string `json:"waiting_node_name,omitempty"`
+	// Holders are Volume's with the nodes' names.
+	Holders []sharedHolderView `json:"holders,omitempty"`
+}
+
+type sharedHolderView struct {
+	sharedfs.Holder
+	NodeName string `json:"node_name"`
 }
 
 type sharedStorageView struct {
@@ -534,8 +560,15 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 			warn("shared volumes do not mount on: %s", strings.Join(not, ", "))
 		}
 		for _, x := range v.Volumes {
-			if x.WaitingNode != "" && x.State == "held" && x.WaitingNode != x.Node {
-				warn("volume %s is in use on %s; %s waits for it", x.Name, x.NodeName, x.WaitingNodeName)
+			var on []string
+			for _, h := range x.Holders {
+				if h.State == "held" && h.Node != x.WaitingNode {
+					on = append(on, h.NodeName)
+				}
+			}
+			// Beside others a node gets it within a second or two.
+			if x.WaitingNode != "" && len(on) > 0 && (len(on) == 1 || time.Since(x.WaitingSince) > 15*time.Second) {
+				warn("volume %s is in use on %s; %s waits for it", x.Name, strings.Join(on, ", "), x.WaitingNodeName)
 			} else if x.State == "fencing" && x.WaitingNode == "" { // detached by hand
 				warn("volume %s was taken from %s and no node asks for it: restart the app if its instance has I/O errors", x.Name, x.NodeName)
 			} else if x.State == "fencing" {
@@ -588,6 +621,9 @@ func (s *Server) sharedDatabase(ctx context.Context, rec *store.SharedStorage, c
 		limit, isUsed := used[x.Label]
 		vv := sharedVolumeView{Volume: x, Bytes: sizes[x.Name], Unused: x.State != "deleting" && !isUsed, LimitBytes: limit,
 			NodeName: cmpOrStr(names[x.Node], x.Node), WaitingNodeName: cmpOrStr(names[x.WaitingNode], x.WaitingNode)}
+		for _, h := range x.Holders {
+			vv.Holders = append(vv.Holders, sharedHolderView{h, cmpOrStr(names[h.Node], h.Node)})
+		}
 		vv.App, vv.Service, vv.Mount, _, _, _ = app.VolumeOwner(x.Label)
 		v.Volumes = append(v.Volumes, vv)
 	}
@@ -910,7 +946,8 @@ func (s *Server) deleteSharedStorage(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/shared-storage/volumes/{name}/detach (admin): take a volume from
-// the node that holds it although Nomad calls the node ready.
+// the node that holds it although Nomad calls the node ready. ?node=ID: only
+// from that one, when several have it.
 func (s *Server) detachSharedVolume(w http.ResponseWriter, r *http.Request) {
 	rec, c, err := s.shared(true)
 	if c == nil {
@@ -929,7 +966,7 @@ func (s *Server) detachSharedVolume(w http.ResponseWriter, r *http.Request) {
 		err = c.init(ctx, rec)
 	}
 	if err == nil {
-		err = c.store.Detach(ctx, name)
+		err = c.store.Detach(ctx, name, r.URL.Query().Get("node"))
 	}
 	switch {
 	case errors.Is(err, sharedfs.ErrNoVolume):

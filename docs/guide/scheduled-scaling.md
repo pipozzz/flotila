@@ -64,6 +64,7 @@ instance, not the waking page.
 ## Limits
 
 Up to 20 entries per service; each cron expression once. Not for
-services with volumes (they run one instance). Project
+services with volumes that run one instance (all but those that
+[allow several](/guide/shared-storage#several-instances)). Project
 [quotas](/guide/concepts#quotas-and-usage) count the largest count or `max` any
 entry sets.

@@ -127,8 +127,8 @@ func (sv *Service) validateSchedule(pre string) []error {
 	if len(sv.Schedule) > maxScheduleEntries {
 		errs = append(errs, fmt.Errorf(pre+"schedule: at most %d entries", maxScheduleEntries))
 	}
-	if len(sv.Volumes) > 0 {
-		errs = append(errs, errors.New(pre+"schedule: not for a service with volumes"))
+	if sv.OneWriter() {
+		errs = append(errs, errors.New(pre+"schedule: not for a service with volumes"+concurrentHint))
 	}
 	seen := map[string]bool{}
 	for i, en := range sv.Schedule {

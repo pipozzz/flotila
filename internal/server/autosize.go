@@ -122,7 +122,7 @@ func (s *Server) autoSizeApp(ctx context.Context, a *app.App, now time.Time) err
 		if m.Last != nil {
 			f.Failed = sizeDeployFailed(deps, m.Last.At)
 		}
-		if f.OOMs == 0 && !f.Failed && len(sv.Volumes) == 0 && app.AutoSizeDue(m.Last, now) && now.Sub(m.Checked) >= autoSizeCheckEvery {
+		if f.OOMs == 0 && !f.Failed && !sv.OneWriter() && app.AutoSizeDue(m.Last, now) && now.Sub(m.Checked) >= autoSizeCheckEvery {
 			f.Usage = s.usageSince(ctx, a, sv.Name, m.Last, now)
 			m.Checked, dirty = now, true
 			st.Services[sv.Name] = m

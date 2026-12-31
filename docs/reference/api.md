@@ -538,7 +538,8 @@ DELETE /api/shared-storage       409 while there are volumes, or while it is not
                                  bucket stay (admin)
 POST   /api/shared-storage/volumes/{name}/detach   take a volume from the node that holds it
                                  although Nomad calls the node ready → 204; its instance there
-                                 gets I/O errors (admin)
+                                 gets I/O errors; ?node=ID: only from that one, when several
+                                 hold it (holders in GET) (admin)
 DELETE /api/shared-storage/volumes/{name}   a volume no app has (409 otherwise) → 204; its
                                  files are deleted from the bucket an hour later (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps

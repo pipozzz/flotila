@@ -108,8 +108,8 @@ services:
     volumes: [{name: uploads, path: /app/uploads, storage: shared}]   # or node
 ```
 
-- All of a service's volumes are of one kind, and the service still runs one
-  instance: one instance mounts a volume at a time.
+- All of a service's volumes are of one kind. The service runs one instance
+  unless you [allow several](#several-instances).
 - Another service cannot mount it with
   [`from`](/guide/concepts#shared-volumes); that needs a volume on a node.
 - `size_gb` limits how much a volume may hold (default: no limit); the app then
@@ -122,6 +122,48 @@ services:
   Uptime Kuma, Vaultwarden or PocketBase: `storage: node`.
 - Backups and restores work as for other volumes. A backup runs beside the
   app and reads the volume without stopping it.
+
+### Several instances
+
+A service with volumes runs one instance. On shared storage you can allow
+more: press **+** next to its instances on the app's page and confirm, tick
+**Allow several instances** under its volumes in the app form, or:
+
+```yaml
+services:
+  - name: web
+    count: 2
+    concurrent_volumes: true
+    volumes: [{name: uploads, path: /app/uploads, storage: shared}]
+```
+
+The instances use the same files at once, on any nodes. Autoscaling, scheduled
+counts, canary and blue-green deploys work as for a service without volumes,
+and a deploy starts the new version before it stops the old one.
+
+- **Only when the app can share its files**: uploads and media in the volume,
+  the rest in a database. An SQLite database in the volume (Uptime Kuma,
+  Vaultwarden, PocketBase) can be damaged, and some apps, Ghost among them,
+  must run only once whatever the storage.
+- A file one instance has closed is complete for the others when they open it;
+  a new name shows up within a second. Two instances must not write the same
+  file at the same time. File locks hold across nodes; those of an instance
+  whose node is lost are free after about a minute.
+- When a node is lost, its access ends and the other instances go on.
+- For a restore or a move all instances stop.
+
+### How fast it is
+
+Measured on one small cluster with the bucket at the same provider, next to a
+node's NVMe disk. Yours will differ, mostly with the distance to the bucket:
+
+| | Shared storage | Node's disk |
+|---|---|---|
+| Writing a big file | 120 MB/s | 1400 MB/s |
+| Reading it the first time | 100 MB/s | 1300 MB/s |
+| Reading it again (cached on the node) | 500 MB/s | |
+| Small writes with `fsync`, one after the other | 40 per second | 1500 per second |
+| Making 200 files of 20 KB, one after the other | 9.5 s | 0.4 s |
 
 ### Move existing volumes
 
@@ -220,7 +262,8 @@ your own Postgres is yours to back up.
 
 ## When a node is lost
 
-One node holds a volume at a time. The volume moves only once Nomad reports
+One node holds a volume at a time, unless its app allows
+[several instances](#several-instances). The volume moves only once Nomad reports
 the holder down: flotila first ends the old node's access to the metadata,
 then lets the new one in. A node that was only cut off gets I/O errors when
 it comes back, so two instances never write at once.

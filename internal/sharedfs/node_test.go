@@ -58,6 +58,7 @@ func (f *fakeRecords) Release(_ context.Context, v, role string, clean bool) err
 
 type fakeMounts struct {
 	roles map[string]string // path -> role
+	inUse bool
 	fail  bool
 	dirty bool
 	abort int
@@ -78,6 +79,7 @@ func (m *fakeMounts) Stop(p string) bool {
 	delete(m.roles, p)
 	return true
 }
+func (m *fakeMounts) InUse(string) bool    { return m.inUse }
 func (m *fakeMounts) Abort(p string)       { m.abort++; delete(m.roles, p) }
 func (m *fakeMounts) Role(p string) string { return m.roles[p] }
 func (m *fakeMounts) Staged() map[string]string {
@@ -110,6 +112,17 @@ func TestNode(t *testing.T) {
 	}
 	if err := stage(); err != nil || r.grants != 1 || m.abort != 0 { // asked again: the mount stays
 		t.Fatal("staged twice:", err, r.grants, m.abort)
+	}
+	m.inUse = true // another instance started while the last one ended
+	unstage()
+	if m.inUse = false; !m.Mounted(stagedAt) || len(r.release) != 0 {
+		t.Fatal("unmounted below an instance")
+	}
+	// Two instances at once: the second waits for the first's mount.
+	n.lock("v")
+	go func() { time.Sleep(150 * time.Millisecond); n.unlock("v") }()
+	if err := stage(); err != nil || r.grants != 1 {
+		t.Fatal("beside another operation:", err, r.grants)
 	}
 	unstage()
 	if err := stage(); err != nil || r.grants != 1 { // taken back without the control plane
