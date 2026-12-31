@@ -4054,9 +4054,15 @@ const templateRegistries = [{
   name: 'official', url: 'https://github.com/example/flotila-templates', ref: 'main', public_key: 'Lr3b0mA1sQ2Jc1x8v6Hk0sRZbq3T0p7m3m4bJt9Yx1o=', refresh_hours: 24,
   revision: 'a3f1c9', signed: true, refreshed_at: new Date(Date.now() - 3 * 3600e3).toISOString(), checked_at: new Date(Date.now() - 3 * 3600e3).toISOString(), templates: 2,
 }]
+// The demo has no registry to read logos from: a drawn one.
+const demoLogo = (d, fill) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${d}" fill="${fill}"/></svg>`)}`
 const registryTemplates = () => templateRegistries.some((r) => r.name === 'official') ? [
-  { ...structuredClone(builtinTemplates.find((x) => x.name === 'ghost')), version: '1.1.0', builtin: false, source: 'official', ref: 'official:ghost' },
+  { ...structuredClone(builtinTemplates.find((x) => x.name === 'ghost')), version: '1.1.0', builtin: false, source: 'official', ref: 'official:ghost',
+    upstream: { repo: 'https://github.com/TryGhost/Ghost', site: 'https://ghost.org', stars: 56116, license: 'MIT', release: 'v6.85.2', released: '2026-11-27', active: '2026-11-30',
+      logo: demoLogo('M3 4h18v4H3zM3 10h10v4H3zM16 10h5v4h-5zM3 16h6v4H3zM12 16h9v4h-9z', '#15171a') } },
   { name: 'gitea', title: 'Gitea', version: '1.0.0', description: 'Self-hosted Git service with a PostgreSQL database backed up daily.', builtin: false, source: 'official', ref: 'official:gitea',
+    upstream: { repo: 'https://github.com/go-gitea/gitea', site: 'https://gitea.com', stars: 59946, license: 'MIT', release: 'v1.26.0', released: '2026-11-20', active: '2026-11-30',
+      logo: demoLogo('M4 7h13v2h3v6h-3a6 6 0 0 1-6 5H9a5 5 0 0 1-5-5z', '#609926') },
     params: [{ name: 'domain', title: 'Domain', required: true }, { name: 'version', default: '1.22' }],
     addons: { '${name}-db': { kind: 'postgres', backup: { schedule: '0 3 * * *' } } },
     apps: { '${name}': { image: 'gitea/gitea:${version}', addons: [{ addon: '${name}-db' }], services: [{ name: 'web', port: 3000, domains: ['${domain}'] }] } } },

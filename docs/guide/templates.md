@@ -280,6 +280,26 @@ custom template, then a registry template, then a built-in one, so a
 registry that ships `ghost` replaces the built-in Ghost (which comes back
 when the registry is removed). The label stays `template=ghost` either way.
 
+### Logos and stars
+
+A registry may also say something about the projects behind its templates, as
+the official one does. The gallery then shows each project's logo and stars,
+sorts by them, links the repository and website, and marks a project its
+authors archived. Two optional files, read with each refresh:
+
+```
+site/stats.json           {"projects": {"ghost": {"repo": "https://github.com/TryGhost/Ghost",
+                            "site": "https://ghost.org", "stars": 56116, "license": "MIT",
+                            "release": "v6.85.2", "released": "2026-12-27",
+                            "active": "2026-12-31", "archived": false, "logo": true}}}
+site/logos/<name>.webp    a small square logo, at most 64 KiB, when "logo" is true
+```
+
+They are not covered by the index's signature, so flotila only shows them.
+Logos come through the control plane, which reads them from the registry and
+keeps them in memory: browsers ask no other host. A template without a logo,
+or whose logo cannot be read, has its first letter instead.
+
 ### Making a registry
 
 ```

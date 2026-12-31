@@ -318,6 +318,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/clone", s.need(D, s.cloneApp))
 	mux.HandleFunc("GET /api/template-registries", s.need(V, s.listTemplateRegistries))
 	mux.HandleFunc("GET /api/template-registries/{name}", s.need(V, s.getTemplateRegistry))
+	mux.HandleFunc("GET /api/template-logos/{name}/{template}", s.need(V, s.getTemplateLogo))
 	mux.HandleFunc("PUT /api/template-registries/{name}", s.need(A, s.putTemplateRegistry))
 	mux.HandleFunc("DELETE /api/template-registries/{name}", s.need(A, s.deleteTemplateRegistry))
 	mux.HandleFunc("POST /api/template-registries/{name}/refresh", s.need(A, s.postTemplateRegistryRefresh))

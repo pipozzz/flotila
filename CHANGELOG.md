@@ -26,6 +26,11 @@ the full text with links to the docs.
   a volume when Nomad reports its node down. Apps cannot use it yet, and
   the servers and node daemons are not installed by flotila yet
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
+- **Logos and stars in the template gallery.** Templates from the official
+  registry show their project's logo and GitHub stars, sort by them or A–Z,
+  link the repository and website, and a project its authors archived is
+  marked. They arrive with the registry's next refresh; other registries can
+  add them with [two optional files](https://flotila.dev/guide/templates#logos-and-stars).
 
 ## [0.89.0] - 2026-12-31
 

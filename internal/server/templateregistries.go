@@ -203,6 +203,20 @@ func (s *Server) refreshTemplateRegistry(ctx context.Context, reg *store.Templat
 				delete(have, c.Name)
 			}
 		}
+		// Logos and stars are only shown: without them (or when they cannot
+		// be read, which keeps the last ones) the templates are as good.
+		if up, err := templates.FetchUpstream(ctx, templateHTTP, base); err != nil {
+			slog.Warn("template registry refresh: projects", "registry", reg.Name, "err", err)
+		} else {
+			for n := range up {
+				if have[n] == "" {
+					delete(up, n)
+				}
+			}
+			if err := s.store.PutTemplateUpstream(reg.Name, up); err != nil {
+				slog.Warn("template registry refresh: projects", "registry", reg.Name, "err", err)
+			}
+		}
 		reg.Revision, reg.Signed, reg.RefreshedAt = f.Revision, f.Signed, now
 		reg.Templates, reg.Problems = len(have), nil
 		if len(f.Problems) > 0 {
