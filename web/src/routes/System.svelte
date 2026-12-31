@@ -59,6 +59,9 @@
       load(); refresh()
     } catch (e) { restoreError = e.message } finally { busy = false }
   }
+  // Folded, unless there is something to restore after a downgrade.
+  let migOpen = $state(null)
+  const showMigrations = $derived(migOpen ?? !!info?.read_only)
 </script>
 
 <div class="mx-auto max-w-4xl">
@@ -96,69 +99,76 @@
         {/if}
       </section>
     {/if}
-
-    {#if info.backups}
-      <section class="card mt-6 overflow-hidden" aria-labelledby="h-bak">
-        <div class="border-b border-line px-5 py-3">
-          <h2 id="h-bak" class="text-[14px] font-semibold">Backups before migrations</h2>
-          <p class="mt-0.5 text-[12.5px] text-muted">Kept in Nomad under <span class="mono">flotila/backup/</span>, the last few. To go back after an upgrade: deploy the older release (it starts read-only), then restore its backup here.</p>
-        </div>
-        {#if !backups.length}
-          <p class="px-5 py-6 text-center text-[13px] text-faint">No backups yet; one is taken before each migration.</p>
-        {:else}
-          <ul class="divide-y divide-line">
-            {#each backups as b (b.name)}
-              {@const no = why(b)}
-              <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
-                <span class="min-w-0 flex-1">
-                  <span class="mono block text-[13px] font-medium">{b.name}</span>
-                  <span class="block text-[12px] text-faint">{b.at ? `${b.at.toLocaleString()} · ${ago(b.at)}` : ''}{b.schema !== null ? ` · schema v${b.schema}` : ''}</span>
-                  {#if no}<span class="block text-[12px] text-faint">{no}</span>{/if}
-                </span>
-                <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" disabled={!!no} onclick={() => ask(b)}><Icon name="rotate" class="size-3.5" />Restore…</button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-    {/if}
-
-    <section class="card mt-6 overflow-hidden" aria-labelledby="h-hist">
-      <h2 id="h-hist" class="border-b border-line px-5 py-3 text-[14px] font-semibold">History</h2>
-      {#if !history.length}
-        <p class="px-5 py-6 text-center text-[13px] text-faint">No migrations yet.</p>
-      {:else}
-        <div class="overflow-x-auto">
-          <table class="w-full text-[13px]">
-            <thead class="border-b border-line text-left">
-              <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Schema</th><th scope="col">What</th><th scope="col">Release</th><th scope="col">When</th></tr>
-            </thead>
-            <tbody class="divide-y divide-line">
-              {#each history as h, i (i)}
-                {@const back = h.to < h.from || /^restored/.test(h.note ?? '')}
-                <tr class="align-top">
-                  <td class="mono whitespace-nowrap px-5 py-3">v{h.from} <span class="text-faint">→</span> v{h.to}{#if back}<span class="ml-1.5 rounded-md bg-warn/10 px-1.5 py-0.5 font-sans text-[11px] text-warn">restore</span>{/if}</td>
-                  <td class="px-5 py-3 text-muted">{h.note || '—'}{#if h.backup}<span class="mono block text-[11.5px] text-faint">{back ? 'from' : 'backup'} {h.backup}</span>{/if}</td>
-                  <td class="mono px-5 py-3 text-[12px] text-muted">{h.by}</td>
-                  <td class="whitespace-nowrap px-5 py-3 text-[12px] text-faint" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-    </section>
   {/if}
 
   <UpdateCheck />
   <BackupRepository />
+  <BackupCopy />
   <Announcements />
   <GitHubApps />
   <GitConnections />
   <Registries />
-  <BackupCopy />
   <Policies list={policies} save={savePolicies} title="Global policies"
     intro="Rules for every project's app and database saves, before each project's own (on its settings page). Name the environments a policy covers, or leave them empty for all. A deny policy refuses a save that breaks it; a warn policy lets it through with a warning." />
+  {#if info}
+    <button type="button" class="mt-10 flex items-center gap-2 text-[16px] font-semibold tracking-tight hover:text-accent" aria-expanded={showMigrations} onclick={() => (migOpen = !showMigrations)}>
+      <Icon name={showMigrations ? 'down' : 'chevron'} class="size-4" />Data migrations
+    </button>
+    <p class="mt-1 text-[13px] text-muted">What upgrades changed in the stored data, and the backups taken before.</p>
+    {#if showMigrations}
+      {#if info.backups}
+        <section class="card mt-6 overflow-hidden" aria-labelledby="h-bak">
+          <div class="border-b border-line px-5 py-3">
+            <h2 id="h-bak" class="text-[14px] font-semibold">Backups before migrations</h2>
+            <p class="mt-0.5 text-[12.5px] text-muted">Kept in Nomad under <span class="mono">flotila/backup/</span>, the last few. To go back after an upgrade: deploy the older release (it starts read-only), then restore its backup here.</p>
+          </div>
+          {#if !backups.length}
+            <p class="px-5 py-6 text-center text-[13px] text-faint">No backups yet; one is taken before each migration.</p>
+          {:else}
+            <ul class="divide-y divide-line">
+              {#each backups as b (b.name)}
+                {@const no = why(b)}
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+                  <span class="min-w-0 flex-1">
+                    <span class="mono block text-[13px] font-medium">{b.name}</span>
+                    <span class="block text-[12px] text-faint">{b.at ? `${b.at.toLocaleString()} · ${ago(b.at)}` : ''}{b.schema !== null ? ` · schema v${b.schema}` : ''}</span>
+                    {#if no}<span class="block text-[12px] text-faint">{no}</span>{/if}
+                  </span>
+                  <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" disabled={!!no} onclick={() => ask(b)}><Icon name="rotate" class="size-3.5" />Restore…</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/if}
+
+      <section class="card mt-6 overflow-hidden" aria-labelledby="h-hist">
+        <h2 id="h-hist" class="border-b border-line px-5 py-3 text-[14px] font-semibold">History</h2>
+        {#if !history.length}
+          <p class="px-5 py-6 text-center text-[13px] text-faint">No migrations yet.</p>
+        {:else}
+          <div class="overflow-x-auto">
+            <table class="w-full text-[13px]">
+              <thead class="border-b border-line text-left">
+                <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Schema</th><th scope="col">What</th><th scope="col">Release</th><th scope="col">When</th></tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                {#each history as h, i (i)}
+                  {@const back = h.to < h.from || /^restored/.test(h.note ?? '')}
+                  <tr class="align-top">
+                    <td class="mono whitespace-nowrap px-5 py-3">v{h.from} <span class="text-faint">→</span> v{h.to}{#if back}<span class="ml-1.5 rounded-md bg-warn/10 px-1.5 py-0.5 font-sans text-[11px] text-warn">restore</span>{/if}</td>
+                    <td class="px-5 py-3 text-muted">{h.note || '—'}{#if h.backup}<span class="mono block text-[11.5px] text-faint">{back ? 'from' : 'backup'} {h.backup}</span>{/if}</td>
+                    <td class="mono px-5 py-3 text-[12px] text-muted">{h.by}</td>
+                    <td class="whitespace-nowrap px-5 py-3 text-[12px] text-faint" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </section>
+    {/if}
+  {/if}
   <a href={href.edge()} class="card mt-6 flex items-center gap-3 p-4 text-[13px] hover:border-line-strong">
     <span class="flex size-9 items-center justify-center rounded-lg bg-accent/10 text-accent"><Icon name="shield" class="size-4" /></span>
     <span class="min-w-0 flex-1"><span class="font-medium">Edge DNS, the unknown-app page and CrowdSec</span> are on the <span class="text-accent">Edge</span> page, with the edge's nodes, certificates and routes.</span>

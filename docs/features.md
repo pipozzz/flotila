@@ -7,6 +7,10 @@ outline: false
 pageClass: features-page
 ---
 
+<script setup>
+import { data as releases } from './changelog.data.mts'
+</script>
+
 <!-- Screenshots: node docs/brand/screenshots.mjs --showcase (docs/public/screenshots/features). -->
 
 # Features
@@ -20,14 +24,9 @@ pageClass: features-page
 <section class="feat-new" aria-labelledby="whats-new">
 <h2 id="whats-new">What's new</h2>
 <ul>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.68</a> <span>PostgreSQL 18, and <code>flotila addon backups</code> and <code>restore -all</code> for whole backups.</span> <a href="/guide/cli#restoring-a-backup">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.67</a> <span>A terminal UI: <code>flotila ui</code> shows apps and add-ons live, with logs, a shell, deploy and rollback by key.</span> <a href="/guide/cli#terminal-ui">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.66</a> <span>The CLI does what the UI does: create and edit records in your editor, <code>flotila api</code> for any API route, and JSON output everywhere.</span> <a href="/guide/cli#create-edit-and-delete">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.65</a> <span>Databases and services are now called add-ons, and index advice creates the missing index for you.</span> <a href="/guide/databases">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.64</a> <span>Cost anomalies the same day, restore drills for volume backups, and dashboards in TV mode.</span> <a href="/guide/costs">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.62</a> <span>HTTP caching and country rules at the edge.</span> <a href="/guide/edge">More</a></li>
+<li v-for="r in releases" :key="r.version"><a class="ver" :href="r.link">{{ r.version.replace(/\.0$/, '') }}</a> <span>{{ r.text }}</span></li>
 </ul>
-<p><a href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">The full changelog</a></p>
+<p><a href="/changelog">The full changelog</a></p>
 </section>
 
 <h2 id="deliver">Deliver</h2>

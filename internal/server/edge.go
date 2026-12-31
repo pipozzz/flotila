@@ -162,6 +162,9 @@ func (s *Server) edgeState(ctx context.Context) (nodes []edgeNodeView, job *api.
 				if n := len(ts.Events); n > 0 {
 					e := ts.Events[n-1]
 					v.LastEvent, v.LastEventAt = cmp.Or(e.DisplayMessage, e.Type), time.Unix(0, e.Time)
+					if strings.HasPrefix(v.LastEvent, "Template successfully ran script") {
+						v.LastEvent = "Configuration reloaded" // new routes, certificates or settings
+					}
 				}
 			}
 		}

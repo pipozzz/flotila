@@ -111,11 +111,12 @@ job "flotila-autoscaler" {
       }
 
       # The control plane's scrape token; Prometheus reads the file at each
-      # scrape, so a new token needs no restart.
+      # scrape, so a new token needs no restart. It runs as nobody, so the
+      # file is readable to all inside the task (only its secrets/ has it).
       template {
         destination = "secrets/flotila-metrics-token"
         change_mode = "noop"
-        perms       = "0400"
+        perms       = "0444"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ with nomadVar "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ .FLOTILA_METRICS_TOKEN.Value }}{{ end }}{{ end }}
         EOT

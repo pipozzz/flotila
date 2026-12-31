@@ -477,7 +477,7 @@
         {:else if cur.name === 'dbForm'}
           {#key cur.id ?? cur.project + '/' + cur.env}<DbForm id={cur.id} project={cur.project} env={cur.env} section={cur.section} />{/key}
         {:else if cur.name === 'users' && can.admin()}
-          <Users />
+          <Users tab={cur.tab} />
         {:else if cur.name === 'rollouts'}
           <Rollouts />
         {:else if cur.name === 'rollout'}

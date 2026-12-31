@@ -28,7 +28,13 @@
 
   async function load() {
     try { scans = await api.scans(); error = null } catch (e) { error = e }
-    try { set = await api.scanning(); if (!dirty) form = toForm(set) } catch (e) { error ||= e }
+    try {
+      const next = await api.scanning()
+      // Unsaved edits stay; compared with the settings they started from.
+      const keep = dirty
+      set = next
+      if (!keep) form = toForm(set)
+    } catch (e) { error ||= e }
   }
   $effect(() => {
     load()

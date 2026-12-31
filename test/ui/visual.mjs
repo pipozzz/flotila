@@ -83,6 +83,7 @@ const pages = [
   { name: 'inbox', route: '#/inbox', narrowDark: true },
   { name: 'inbox-panel', route: '#/', click: 'button[aria-label^="Inbox"]', narrowDark: true },
   { name: 'users', route: '#/users' },
+  { name: 'users-security', route: '#/users/security' },
   { name: 'notifications', route: '#/notifications' },
   { name: 'cluster', route: '#/cluster' },
   { name: 'cluster-capacity', route: '#/cluster', scroll: '#h-capacity' },

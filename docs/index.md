@@ -228,7 +228,7 @@ provider and the stored state are kept compatible wherever possible, and
 every release lists what needs your attention first, under **Breaking /
 action needed**. Read [Stability](/reference/stability) for what is
 covered, the
-[CHANGELOG](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md) for
+[CHANGELOG](/changelog) for
 what changed, and the
 [security policy](https://github.com/pipozzz/flotila/blob/main/SECURITY.md)
 to report a vulnerability. Apache License 2.0.

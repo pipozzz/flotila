@@ -18,7 +18,7 @@
         Since {since}{l.by ? ` by ${l.by}` : ''}{l.reason ? `: ${l.reason}` : ''}.
         {#if l.exempt}As an admin your changes still work; terminals and file copies ask why.{:else}Everything can be viewed; changes, API tokens and terminals are refused until an admin lifts it.{/if}
       </span>
-      {#if l.exempt}<a href={href.users()} class="ml-auto text-accent hover:underline">Lift it</a>{/if}
+      {#if l.exempt}<a href={href.users('security')} class="ml-auto text-accent hover:underline">Lift it</a>{/if}
     </p>
   </div>
 {/if}

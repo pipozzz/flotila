@@ -4,6 +4,7 @@
   // servers' health, drain / eligibility, a join command for new client
   // nodes, and removing nodes that are gone.
   import Icon from '../components/Icon.svelte'
+  import ActionMenu from '../components/ActionMenu.svelte'
   import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
@@ -72,7 +73,14 @@
   let metaDlg = $state()
   // Meta keys shown on a node's row: not the ones it shows already (edge,
   // public IP) or Nomad's own connect.* settings.
-  const labelsOf = (n) => Object.entries(n.meta ?? {}).filter(([k]) => k !== 'flotila_edge' && k !== 'flotila_public_ip' && !k.startsWith('connect.')).sort(([a], [b]) => a.localeCompare(b))
+  // Everything else a ready node offers sits in its menu.
+  const nodeMenu = (n) => [
+    !(n.drain || !n.eligible) && { label: 'Drain…', icon: 'box', dialog: true, disabled: !!busy, title: 'Move its app instances to other nodes', onclick: () => { deadline = 600; drainOf = n; drainOpen = true } },
+    !(n.drain || !n.eligible) && { label: 'Take no new instances', icon: 'pause', disabled: !!busy, title: 'Running ones stay', onclick: () => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new instances`) },
+    !(n.drain || !n.eligible) && { label: 'Schedule maintenance…', icon: 'clock', dialog: true, disabled: !!busy, title: 'Drain it for a window, now or later; eligible again after', onclick: () => maint?.schedule(n) },
+    { label: 'Labels (node meta)…', icon: 'settings', dialog: true, title: 'Labels such as zone=a for placement', onclick: () => metaDlg?.edit(n) },
+  ]
+  const labelsOf = (n) => Object.entries(n.meta ?? {}).filter(([k]) => !k.startsWith('flotila_') && !k.startsWith('connect.')).sort(([a], [b]) => a.localeCompare(b))
   let windows = $state([])
   const windowOf = (n) => windows.find((w) => w.node_id === n.id && w.status === 'active') ?? windows.find((w) => w.node_id === n.id && w.status === 'scheduled')
   let removeOf = $state(null)
@@ -175,31 +183,6 @@
 
     <HealthChecks />
 
-    <ControlPlane />
-
-    {#if !c.servers_error && c.servers.length}
-      <section class="card mt-4 overflow-x-auto" aria-labelledby="h-srv">
-        <h2 id="h-srv" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Servers</h2>
-        <table class="w-full text-left text-[13px]">
-          <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
-            <tr><th class="px-5 py-2.5 font-medium">Server</th><th class="px-5 py-2.5 font-medium">Address</th><th class="px-5 py-2.5 font-medium">Version</th><th class="px-5 py-2.5 font-medium">Role</th><th class="px-5 py-2.5 font-medium">Health</th></tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            {#each c.servers as s (s.name)}
-              <tr>
-                <td class="mono whitespace-nowrap px-5 py-2.5">{s.name}</td>
-                <td class="mono px-5 py-2.5 text-muted">{s.address}</td>
-                <td class="mono px-5 py-2.5 text-muted">{s.version}</td>
-                <td class="px-5 py-2.5">{#if s.leader}<span class="rounded-full bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">Leader</span>{:else}{s.voter ? 'Voter' : 'Non-voter'}{/if}</td>
-                <td class="px-5 py-2.5">{#if s.healthy}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />Healthy{#if s.stable_since}<span class="text-faint">· since {ago(s.stable_since)}</span>{/if}</span>
-                  {:else}<span class="inline-flex items-center gap-1.5 text-bad"><Icon name="alert" class="size-3.5" />{s.serf_status === 'alive' ? 'Unhealthy' : s.serf_status}</span>{/if}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </section>
-    {/if}
-
     <!-- Nodes -->
     <section class="card mt-4 overflow-x-auto" aria-labelledby="h-nodes">
       <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
@@ -243,7 +226,7 @@
               </td>
               <td class="whitespace-nowrap px-5 py-3">
                 <span class="font-medium {st.tone}">{st.label}</span>
-                <p class="mt-0.5 text-[11.5px] text-faint">{plural(n.allocs, 'allocation')}{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
+                <p class="mt-0.5 text-[11.5px] text-faint"><span title="Nomad allocations, the platform's own included">{plural(n.allocs, 'instance')}</span>{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
                 {#if windowOf(n)}
                   {@const w = windowOf(n)}
                   <p class="mt-0.5 text-[11.5px] {w.status === 'active' ? 'text-warn' : 'text-info'}" title={w.reason}>{w.status === 'active' ? `maintenance until ${new Date(w.end).toLocaleString()}` : `maintenance ${new Date(w.start).toLocaleString()}`}</p>
@@ -266,20 +249,13 @@
               </td>
               <td class="px-5 py-3">
                 <div class="flex justify-end gap-1 whitespace-nowrap">
-                  {#if n.status === 'ready'}
-                    <button type="button" class="btn-ghost h-8 text-[12.5px]" title="Labels such as zone=a for placement (node meta)" onclick={() => metaDlg?.edit(n)}>Meta</button>
-                  {/if}
                   {#if n.status === 'down' || n.status === 'disconnected'}
                     <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
                   {:else if n.drain || !n.eligible}
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}
                       onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} takes new instances again`)}>{n.drain ? 'Cancel drain' : 'Resume'}</button>
-                  {:else}
-                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Drain it for a window, now or later; eligible again after" onclick={() => maint?.schedule(n)}>Maintenance</button>
-                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Keep new app instances (Nomad allocations) off it; running ones stay"
-                      onclick={() => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new instances`)}>Pause</button>
-                    <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy} title="Move its app instances to other nodes" onclick={() => { deadline = 600; drainOf = n; drainOpen = true }}>Drain</button>
                   {/if}
+                  {#if n.status === 'ready'}<ActionMenu label="Actions for {n.name}" items={nodeMenu(n)} />{/if}
                 </div>
               </td>
             </tr>
@@ -301,6 +277,31 @@
       <h2 id="h-metrics" class="mb-1 text-[15px] font-semibold">Metrics</h2>
       <History kind="cluster" />
     </section>
+
+    <ControlPlane />
+
+    {#if !c.servers_error && c.servers.length}
+      <section class="card mt-4 overflow-x-auto" aria-labelledby="h-srv">
+        <h2 id="h-srv" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Servers</h2>
+        <table class="w-full text-left text-[13px]">
+          <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
+            <tr><th class="px-5 py-2.5 font-medium">Server</th><th class="px-5 py-2.5 font-medium">Address</th><th class="px-5 py-2.5 font-medium">Version</th><th class="px-5 py-2.5 font-medium">Role</th><th class="px-5 py-2.5 font-medium">Health</th></tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {#each c.servers as s (s.name)}
+              <tr>
+                <td class="mono whitespace-nowrap px-5 py-2.5">{s.name}</td>
+                <td class="mono px-5 py-2.5 text-muted">{s.address}</td>
+                <td class="mono px-5 py-2.5 text-muted">{s.version}</td>
+                <td class="px-5 py-2.5">{#if s.leader}<span class="rounded-full bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">Leader</span>{:else}{s.voter ? 'Voter' : 'Non-voter'}{/if}</td>
+                <td class="px-5 py-2.5">{#if s.healthy}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />Healthy{#if s.stable_since}<span class="text-faint">· since {ago(s.stable_since)}</span>{/if}</span>
+                  {:else}<span class="inline-flex items-center gap-1.5 text-bad"><Icon name="alert" class="size-3.5" />{s.serf_status === 'alive' ? 'Unhealthy' : s.serf_status}</span>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
 
     <ClusterUpgrades {nodes} onchange={load} />
 

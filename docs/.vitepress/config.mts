@@ -45,6 +45,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'API', link: '/reference/api' },
       { text: 'Design', link: '/reference/design' },
+      { text: 'Changelog', link: '/changelog' },
     ],
     sidebar: [
       {

@@ -160,7 +160,7 @@ func (v *inboxView) waiting(st *store.InboxState, now time.Time) []inboxItem {
 	}
 	for _, a := range v.s.adminApprovalsWaiting(v.id, now) {
 		add(inboxItem{ID: "admin-approval/" + a.ID, Time: a.Requested, Kind: "admin_approval_waiting", Name: a.RequestedBy,
-			Detail: fmt.Sprintf("%s, asked by %s (two-person rule)", a.Summary, a.RequestedBy), Link: "#/users"})
+			Detail: fmt.Sprintf("%s, asked by %s (two-person rule)", a.Summary, a.RequestedBy), Link: "#/users/security"})
 	}
 	if acs, err := v.s.store.ListAccess(); err == nil {
 		for _, a := range acs {

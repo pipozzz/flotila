@@ -297,7 +297,7 @@ func (s *Server) todoHealth(ctx context.Context) ([]todoItem, error) {
 // healthLinks: checks whose cause is changed elsewhere than on the
 // Cluster page.
 var healthLinks = map[string]string{"registry": "#/components", "components": "#/components", "rerender": "#/components",
-	"two_factor": "#/users", "dormancy": "#/users", "lockdown": "#/users", "job_drift": "#/security"}
+	"two_factor": "#/users/security", "dormancy": "#/users/security", "lockdown": "#/users/security", "job_drift": "#/security"}
 
 func healthTodo(rep *healthReport) []todoItem {
 	var out []todoItem

@@ -75,6 +75,6 @@
       </ul>
     </div>
   {:else if v && !v.nodes?.length}
-    <p class="px-5 py-4 text-[13px] text-faint">No volume measured yet.</p>
+    <p class="px-5 py-4 text-[13px] text-faint">{v.last_run ? 'No app or add-on has a volume.' : 'No volume measured yet.'}</p>
   {/if}
 </section>

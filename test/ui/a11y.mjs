@@ -346,6 +346,7 @@ const DIALOG = 'dialog[open],[role=dialog][aria-modal=true]'
 const app = 'shop--production--web', db = 'shop--production--main'
 // Pages found in the sidebar are added at run time; these are the rest.
 const fixed = [
+  { name: 'users-security', route: '#/users/security' },
   { name: 'overview', route: '#/' },
   { name: 'account', route: '#/account' },
   { name: 'inbox', route: '#/inbox' },

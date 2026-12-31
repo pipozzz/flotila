@@ -9,6 +9,10 @@
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { ago } from '../lib/format.js'
+  import { paged } from '../lib/lists.svelte.js'
+  import MoreRows from './MoreRows.svelte'
+
+  const page = paged(10)
 
   let list = $state(null)
   let set = $state(null)
@@ -70,7 +74,7 @@
       </select>
     </div>
     <ul class="mt-2 divide-y divide-line">
-      {#each list as r (r.id || r.time)}
+      {#each list.slice(0, page.limit) as r (r.id || r.time)}
         <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-[13px]">
           <span class="w-28 shrink-0 text-muted" title={new Date(r.time).toLocaleString()}>{ago(r.time)}</span>
           <span class="font-medium">{r.user}</span>
@@ -89,6 +93,7 @@
         <li class="px-5 py-6 text-center text-[13px] text-muted">No terminal sessions in the last {set?.retention_days ?? 30} days.</li>
       {/each}
     </ul>
+    <MoreRows shown={Math.min(page.limit, list.length)} total={list.length} what="sessions" step={10} onmore={page.more} onall={() => page.all(list.length)} />
   {:else if !error}
     <div class="m-5 h-16 animate-pulse rounded-lg bg-surface-2"></div>
   {/if}

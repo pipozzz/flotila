@@ -33,6 +33,7 @@
   import { roles, segRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
 
+  let { tab = 'people' } = $props()
   let users = $state(null)
   let error = $state(null)
   let q = $state('')
@@ -57,6 +58,7 @@
   let saving = $state(false)
   const userRe = /^[a-z][a-z0-9-]{1,30}$/
   let pwMin = $state(10)
+  $effect(() => { if (tab === 'people') api.passwordPolicy().then((p) => (pwMin = p.min_length || 10)).catch(() => {}) })
   const edPw = $derived(strength(ed?.password ?? '', { min: pwMin, personal: [ed?.name, ...Object.values(ed?.sso ?? {})] }))
   const edErr = $derived(!ed ? {} : {
     ...(ed.isNew && !userRe.test(ed.name) ? { name: '2–31 lowercase letters, digits and dashes; starts with a letter.' } : {}),
@@ -149,20 +151,27 @@
         <h1 class="inline text-[26px] font-semibold tracking-tight">Users</h1>
         <HelpLink class="ml-1" key="page.users" />
       </div>
-      <p class="mt-1 text-[13.5px] text-muted">Who can sign in, what they may do, and which projects they see.</p>
+      <p class="mt-1 text-[13.5px] text-muted">{tab === 'security' ? 'Rules for signing in, sessions and tokens, and the emergency switches.' : 'Who can sign in, what they may do, and which projects they see.'}</p>
     </div>
-    {#if (users?.length ?? 0) > 5}
+    {#if tab === 'people' && (users?.length ?? 0) > 5}
       <label class="relative">
         <span class="sr-only">Filter users</span>
         <Icon name="search" class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
         <input class="input h-9 w-48 pl-8" placeholder="Filter…" bind:value={q} />
       </label>
     {/if}
-    <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add user</button>
+    {#if tab === 'people'}<button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add user</button>{/if}
   </div>
 
   {#if error && users}<ErrorState {error} retry={load} what="the users" compact class="mt-4" />{/if}
 
+  <nav aria-label="Users sections" class="mt-5 flex gap-1 border-b border-line">
+    {#each [['people', 'People', href.users()], ['security', 'Security', href.users('security')]] as [k, label, to] (k)}
+      <a href={to} aria-current={tab === k ? 'page' : undefined} class="-mb-px border-b-2 px-3 py-2 text-[13.5px] font-medium {tab === k ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}">{label}</a>
+    {/each}
+  </nav>
+
+  {#if tab === 'people'}
   {#if error && !users}<ErrorState {error} retry={load} what="the users" class="mt-6" />{:else}
   <ul class="card mt-6 divide-y divide-line overflow-hidden" aria-busy={users === null}>
     {#if users === null}
@@ -236,24 +245,26 @@
 
   <Teams users={users ?? []} onchange={load} />
 
-  <TokenPolicy onchange={load} />
+  <SsoProviders bind:providers onchange={loadProviders} />
+  {:else}
+  <TwoFactorPolicy users={users ?? []} onchange={load} />
+
+  <PasswordPolicy users={users ?? []} />
 
   <SessionPolicy />
 
-  <RateLimits />
-
-  <TwoFactorPolicy users={users ?? []} onchange={load} />
+  <TokenPolicy onchange={load} />
 
   <DormancyPolicy onchange={load} />
 
-  <PasswordPolicy users={users ?? []} onchange={(p) => { pwMin = p.min_length || 10 }} />
-
   <Hardening />
-  <Lockdown />
 
   <AdminApproval onchange={load} />
 
-  <SsoProviders bind:providers onchange={loadProviders} />
+  <RateLimits />
+
+  <Lockdown />
+  {/if}
 </div>
 
 <Modal bind:open={edOpen} wide title={ed?.isNew ? 'Add user' : `Edit ${ed?.name ?? ''}`}>

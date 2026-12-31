@@ -1080,7 +1080,7 @@ func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string
 	if err != nil {
 		return ""
 	}
-	allocs, _, err := s.nomad.Allocations().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
+	allocs, _, err := s.nomad.Allocations().List(&api.QueryOptions{Namespace: "*", Params: map[string]string{"resources": "true"}})
 	if err != nil {
 		return ""
 	}

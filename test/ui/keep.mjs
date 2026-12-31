@@ -37,7 +37,7 @@ const forms = [
   { name: 'add-on form', route: '#/addons/shop--production--main/edit' },
   { name: 'app env', route: web + '/config' },
   { name: 'account', route: '#/account' },
-  { name: 'users', route: '#/users' },
+  { name: 'users-security', route: '#/users/security' },
   { name: 'edge', route: '#/edge' },
   { name: 'channel', route: '#/notifications', open: 'Add channel' },
   { name: 'alert rule', route: '#/notifications', open: 'Add rule' },
