@@ -13,6 +13,22 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-31
+
+Autoscaling groups count only the servers they make, so a group beside your own nodes reacts to load.
+
+### Breaking / action needed
+
+- **The range of a cluster autoscaling group (`min`, `max`, `desired`) counts
+  only the servers the group made**, not the nodes you added to the pool
+  yourself. The upgrade lowers the range of existing groups by those other
+  nodes, so no pool gets bigger on its own: 3–6 beside three nodes of your
+  own becomes 0–3. Check the range under **Autoscaling**, and change `min`
+  and `max` in Terraform before the next `terraform apply`, which would
+  otherwise set the old numbers with their new meaning.
+- The data schema moves to v6: until the upgrade is done, replicas of the
+  older version are read-only.
+
 ### Added
 
 - **Logos and stars in the template gallery.** Templates from the official
@@ -20,6 +36,17 @@ the full text with links to the docs.
   link the repository and website, and a project its authors archived is
   marked. They arrive with the registry's next refresh; other registries can
   add them with [two optional files](https://flotila.dev/guide/templates#logos-and-stars).
+
+### Changed
+
+- An autoscaling group's page lists the servers it made; the pool's other
+  nodes are folded below, and the load says how many nodes it is spread
+  over.
+
+### Fixed
+
+- A group whose pool had more nodes of your own than its desired count never
+  added a server, however full the pool was. It now does.
 
 ## [0.89.0] - 2026-12-31
 

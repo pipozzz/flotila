@@ -217,11 +217,11 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 	return snap, nil
 }
 
-// groupRoom: the group may add a node (fewer nodes in its pool than its max).
+// groupRoom: the group may add a node (fewer servers it made than its max).
 func groupRoom(g *store.ScalingGroup, stubs []*api.NodeListStub) bool {
 	n := 0
 	for _, st := range stubs {
-		if cmp.Or(st.NodePool, app.DefaultPool) == g.NodePool && !nodeDown(st.Status) {
+		if cmp.Or(st.NodePool, app.DefaultPool) == g.NodePool && !nodeDown(st.Status) && madeName(g.Name, st.Name) {
 			n++
 		}
 	}
