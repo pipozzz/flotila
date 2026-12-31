@@ -177,6 +177,7 @@ var routeScopes = map[string]string{
 	"GET /api/clouds":                                   scopeRead,
 	"GET /api/clouds/{name}":                            scopeRead,
 	"GET /api/clouds/{name}/options":                    scopeRead,
+	"GET /api/shared-storage/clouds/{name}":             scopeRead,
 	"GET /api/cluster":                                  scopeRead,
 	"GET /api/cluster/control-plane":                    scopeRead,
 	"GET /api/cluster/maintenance":                      scopeRead,

@@ -509,6 +509,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/shared-storage", s.need(A, s.putSharedStorage))
 	mux.HandleFunc("DELETE /api/shared-storage", s.need(A, s.deleteSharedStorage))
 	mux.HandleFunc("POST /api/shared-storage/servers", s.need(A, s.addStorageServer))                 // the command that installs a database server
+	mux.HandleFunc("GET /api/shared-storage/clouds/{name}", s.need(A, s.storageCloudOffer))           // what a cloud account has for a new one
 	mux.HandleFunc("DELETE /api/shared-storage/servers/{name}", s.need(A, s.removeStorageServer))     // ?force=true
 	mux.HandleFunc("POST /api/shared-storage/backup", s.need(A, s.backupSharedStorage))               // of the metadata, now
 	mux.HandleFunc("POST /api/shared-storage/copy", s.need(A, s.copySharedStorage))                   // the files to the second bucket, now

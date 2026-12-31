@@ -2649,6 +2649,20 @@ function sharedStorageMock(method, p, body) {
   }
   if (!shared) { if (method === 'GET') return { configured: false }; fail(404, 'shared storage is not set up') }
   const age = (h) => Date.now() - h.since, up = shared.hosts.filter((h) => age(h) > 12000)
+  if (part[0] === 'clouds') {
+    const a = clouds.find((c) => c.name === part[1]) ?? fail(404, 'no such cloud account')
+    if (a.provider === 'digitalocean') return { provider: 'digitalocean', network: 'cluster-fra1', location: 'fra1', locations: [{ name: 'fra1', title: 'Frankfurt 1', nodes: 3 }], ssh_keys: doOptions.ssh_keys.map((k) => k.name),
+      types: doOptions.sizes.filter((t) => t.vcpus >= 2 && t.memory >= 4 && t.regions.includes('fra1')).map((t) => ({ name: t.slug, cores: t.vcpus, memory_gb: t.memory, disk_gb: t.disk, prices: { fra1: t.price_monthly }, currency: 'USD' })) }
+    return { provider: 'hetzner', network: 'cluster', location: 'nbg1', ssh_keys: cloudOptions.ssh_keys.map((k) => k.name),
+      locations: [{ name: 'nbg1', title: 'Nuremberg', nodes: 3 }, { name: 'fsn1', title: 'Falkenstein' }, { name: 'hel1', title: 'Helsinki' }],
+      types: cloudOptions.server_types.map((t) => ({ name: t.name, cores: t.cores, memory_gb: t.memory, disk_gb: t.disk, prices: t.monthly_prices, currency: 'EUR' })).sort((x, y) => x.prices.nbg1 - y.prices.nbg1) }
+  }
+  if (part[0] === 'servers' && method === 'POST' && body.cloud) {
+    const h = { name: `storage-${++shared.last}`, address: `10.0.0.${40 + shared.last}`, since: Date.now(),
+      machine: { cloud: body.cloud, provider: clouds.find((c) => c.name === body.cloud)?.provider, id: '58212399', name: `flotila-storage-${shared.last}-1f62`, type: body.type, location: body.location } }
+    shared.hosts.push(h)
+    return { name: h.name, address: h.address, machine: h.machine }
+  }
   if (part[0] === 'servers' && method === 'POST') {
     if (!/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/.test(body.address)) fail(422, "address: the server's IPv4 address in the cluster's private network")
     let h = shared.hosts.find((x) => x.address === body.address)
@@ -2671,11 +2685,12 @@ function sharedStorageMock(method, p, body) {
   if (method === 'DELETE') { if (shared.volumes.length) fail(409, `there are shared volumes (${shared.volumes.length}): delete them first`); shared = null; return null }
   if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()
   const last = shared.backed && shared.backup ? new Date(shared.backed).toISOString() : undefined
-  const installed = shared.hosts.map((h) => ({ name: h.name, address: h.address, ...(age(h) < 6000 ? { state: 'waiting' }
+  const installed = shared.hosts.map((h) => ({ name: h.name, address: h.address, machine: h.machine, ...(age(h) < 6000 ? { state: h.machine ? 'installing' : 'waiting' }
     : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9 }) }))
   const problems = []
   if (!up.length) problems.push(shared.hosts.length ? 'the metadata database: no primary database server; mounted volumes cannot write until it is back' : 'no database server yet: add two')
   for (const h of installed) if (h.state === 'waiting') problems.push(`database server ${h.name} (${h.address}) is not installed yet: run its command there`)
+    else if (h.state === 'installing') problems.push(`database server ${h.name} is being installed`)
   if (shared.hosts.length === 1) problems.push('one database server: losing it stops every shared volume; add a second')
   if (!shared.backup) problems.push('the metadata is not backed up: losing the database servers loses every shared volume')
   if (up.length && shared.backup?.files) shared.copied ??= Date.now()

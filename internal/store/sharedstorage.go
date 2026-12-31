@@ -56,6 +56,17 @@ type StorageHost struct {
 	Address string    `json:"address"`
 	AddedBy string    `json:"added_by,omitempty"`
 	AddedAt time.Time `json:"added_at,omitzero"`
+	// Machine: flotila made the machine in a cloud account.
+	Machine *StorageMachine `json:"machine,omitempty"`
+}
+
+type StorageMachine struct {
+	Cloud    string `json:"cloud"` // the account's name
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Location string `json:"location"`
 }
 
 // StorageBackup is another bucket, best at another provider, where the metadata

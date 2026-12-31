@@ -13,9 +13,10 @@ Nomad. Databases do not use it; they have
 
 ## What it needs
 
-- **Two machines outside the cluster** for the metadata database, with
-  Debian 12 or 13 or Ubuntu 22.04 or later, in the private network of the
-  nodes. They are not Nomad nodes: storage must not need the cluster that
+- **Two machines outside the cluster** for the metadata database, in the
+  private network of the nodes. flotila creates them at Hetzner or
+  DigitalOcean, or you bring your own with Debian 12 or 13 or Ubuntu 22.04 or
+  later. They are not Nomad nodes: storage must not need the cluster that
   needs the storage. Two CPUs, 4 GB of memory and a fast disk are a good
   start. With one machine everything works, but losing it stops every shared
   volume.
@@ -33,9 +34,14 @@ again on every node first ([Upgrading](/guide/upgrading)).
 1. Open **Shared storage** in the sidebar (or on the Components page) and
    choose **Set up**. Enter both buckets with their keys. flotila writes a
    test object to each before it saves anything.
-2. **Add server**: enter the private address of the first machine, copy the
-   command and run it there as root. The page shows when the server runs, in
-   about two minutes. Do the same with the second one.
+2. **Add server**, twice. Choose where the machine comes from:
+   - **Create it for me**: flotila creates it in a
+     [cloud account](/guide/autoscaling#cloud-accounts) and it installs itself.
+     See [below](#servers-flotila-creates).
+   - **My own machine**: enter its private address, copy the command and run it
+     there as root.
+
+   The page shows when the server runs, in about three minutes.
 3. The nodes need nothing: each installs JuiceFS and the daemon that mounts
    volumes by itself.
 
@@ -48,11 +54,29 @@ primary, the next one follows it synchronously.
 The keys are never shown again. The bucket for the files and its keys cannot
 change while there are volumes.
 
+### Servers flotila creates
+
+It takes the account the cluster runs in. flotila finds the private network
+that the cluster's servers are in, suggests the location most of them are in,
+and offers sizes from 2 CPUs and 4 GB of memory, the cheapest first. All SSH
+keys of the account get access to the server; without any, the provider mails you
+a root password.
+
+The machine is named `flotila-storage-…` and runs the install command at its
+first boot. If it has not started after 15 minutes, the page says what
+to look at: `/var/log/flotila-storage.log` on the machine. When the machine
+gets no private address, flotila deletes it again and says so.
+
+**Remove** deletes the machine only when its database never started. Later the
+machine keeps the data and costs money until you delete it at the provider.
+
 Over the API:
 
 ```sh
 flotila api PUT /api/shared-storage -d @shared.json
 flotila api POST /api/shared-storage/servers -d '{"address":"10.0.0.31"}'
+flotila api /api/shared-storage/clouds/hetzner        # locations and sizes
+flotila api POST /api/shared-storage/servers -d '{"cloud":"hetzner","location":"nbg1","type":"cpx22"}'
 flotila api /api/shared-storage
 ```
 

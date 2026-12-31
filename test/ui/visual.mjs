@@ -90,6 +90,7 @@ const pages = [
   { name: 'cluster-rebalance', route: '#/cluster', click: '#rebalance' },
   { name: 'edge', route: '#/edge' },
   { name: 'storage', route: '#/storage' },
+  { name: 'storage-add', route: '#/storage', click: '#add-server' },
   { name: 'components', route: '#/components' },
   { name: 'autoscaling', route: '#/autoscaling' },
   { name: 'autoscaling-group', route: '#/autoscaling/workers' },

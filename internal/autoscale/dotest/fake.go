@@ -87,6 +87,8 @@ type Fake struct {
 	// or deleted: the bootstrap test boots and removes containers.
 	OnCreate func(d Droplet)
 	OnDelete func(d Droplet)
+	// NoAddress: droplets never get an address in the VPC.
+	NoAddress bool
 	// Deleted lists the IDs DELETE was called for.
 	Deleted []int64
 }
@@ -188,7 +190,14 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(map[string]any{"droplet": cp})
+			v4 := []any{map[string]any{"ip_address": "203.0.113.9", "type": "public"}}
+			if !f.NoAddress {
+				v4 = append(v4, map[string]any{"ip_address": fmt.Sprintf("10.114.0.%d", 100+id), "type": "private"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"droplet": struct {
+				Droplet
+				Networks map[string]any `json:"networks"`
+			}{cp, map[string]any{"v4": v4}}})
 		case "DELETE":
 			if f.OnDelete != nil {
 				f.OnDelete(cp)

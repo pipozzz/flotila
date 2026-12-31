@@ -325,7 +325,15 @@ func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string
 		r := reports[h.Name]
 		v := storageHostView{StorageHost: h, State: "waiting"}
 		if r == nil {
-			warn("database server %s (%s) is not installed yet: run its command there", h.Name, h.Address)
+			switch m := h.Machine; {
+			case m == nil:
+				warn("database server %s (%s) is not installed yet: run its command there", h.Name, h.Address)
+			case now.Sub(h.AddedAt) < storageInstallFor:
+				v.State = "installing"
+				warn("database server %s is being installed", h.Name)
+			default:
+				warn("database server %s has not reported since it was made: its log is /var/log/flotila-storage.log on %s; run its command there, or remove it and add another", h.Name, m.Name)
+			}
 			out = append(out, v)
 			continue
 		}
@@ -405,12 +413,14 @@ func (s *Server) saveStorageHosts(w http.ResponseWriter, rec *store.SharedStorag
 	return true
 }
 
-// POST /api/shared-storage/servers (admin) {address}: takes a machine in as a
+// POST /api/shared-storage/servers (admin) {address} or {cloud, location,
+// type} (storagecloud.go): takes a machine in as a
 // database server and answers the command to run on it. The same address
 // again: a new command for that server.
 func (s *Server) addStorageServer(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Address string `json:"address"`
+		storageCloudChoice
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil {
 		httpErr(w, 400, err)
@@ -420,23 +430,21 @@ func (s *Server) addStorageServer(w http.ResponseWriter, r *http.Request) {
 	if rec == nil {
 		return
 	}
+	if b.Cloud != "" {
+		if b.Address != "" {
+			httpErr(w, 422, errors.New("address: the cloud gives the server its address; send either address or cloud"))
+			return
+		}
+		s.createStorageServer(w, r, rec, b.storageCloudChoice)
+		return
+	}
 	a, err := netip.ParseAddr(strings.TrimSpace(b.Address))
 	if err != nil || !a.Is4() || !a.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(a) {
 		httpErr(w, 422, errors.New("address: the server's IPv4 address in the cluster's private network"))
 		return
 	}
-	js, err := s.store.ClusterJoin()
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		httpErr(w, 502, err)
-		return
-	}
-	if js.StorageScript == "" || js.Key == "" {
-		httpErr(w, 409, errors.New("this cluster is not prepared for database servers of shared storage: run this release's bootstrap.sh again on the first node"))
-		return
-	}
-	cluster, err := s.clusterServers()
-	if err != nil {
-		httpErr(w, 502, err)
+	js, cluster, ok := s.storageJoin(w)
+	if !ok {
 		return
 	}
 	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{AllowStale: true})
@@ -455,16 +463,11 @@ func (s *Server) addStorageServer(w http.ResponseWriter, r *http.Request) {
 	if i >= 0 {
 		h = rec.Hosts[i]
 	} else {
-		if len(rec.Hosts) >= storageHostsMax {
-			httpErr(w, 409, fmt.Errorf("there are %d database servers already: remove one first", len(rec.Hosts)))
+		name, ok := s.newStorageName(w, rec)
+		if !ok {
 			return
 		}
-		names, err := s.store.ListStorageServers()
-		if err != nil {
-			httpErr(w, 502, err)
-			return
-		}
-		h = store.StorageHost{Name: nextStorageName(names), Address: a.String(), AddedBy: who(r).Name, AddedAt: time.Now().UTC()}
+		h = store.StorageHost{Name: name, Address: a.String(), AddedBy: who(r).Name, AddedAt: time.Now().UTC()}
 		if !s.saveStorageHosts(w, rec, append(slices.Clone(rec.Hosts), h), who(r).Name) {
 			return
 		}
@@ -481,10 +484,43 @@ func (s *Server) addStorageServer(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 	slog.Info("shared storage: database server added", "name", h.Name, "address", h.Address, "by", who(r).Name)
 	writeJSON(w, map[string]any{"name": h.Name, "address": h.Address, "expires": time.Now().Add(storageJoinFor).UTC(),
-		"command": "curl -fsSL " + q(js.StorageScript) + " | sudo sh -s -- \\\n  --join " + cluster[0] + " --join-token " + q(token) + " \\\n  --pin " + q(js.Pin) + " --name " + h.Name})
+		"command": "curl -fsSL " + shQuote(js.StorageScript) + " | sudo sh -s -- \\\n  --join " + cluster[0] + " --join-token " + shQuote(token) + " \\\n  --pin " + shQuote(js.Pin) + " --name " + h.Name})
+}
+
+func shQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+
+// storageJoin is what a new database server needs to join, or answers why
+// there is none.
+func (s *Server) storageJoin(w http.ResponseWriter) (js store.JoinSettings, cluster []string, ok bool) {
+	js, err := s.store.ClusterJoin()
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 502, err)
+		return js, nil, false
+	}
+	if js.StorageScript == "" || js.Key == "" {
+		httpErr(w, 409, errors.New("this cluster is not prepared for database servers of shared storage: run this release's bootstrap.sh again on the first node"))
+		return js, nil, false
+	}
+	if cluster, err = s.clusterServers(); err != nil {
+		httpErr(w, 502, err)
+		return js, nil, false
+	}
+	return js, cluster, true
+}
+
+func (s *Server) newStorageName(w http.ResponseWriter, rec *store.SharedStorage) (string, bool) {
+	if len(rec.Hosts) >= storageHostsMax {
+		httpErr(w, 409, fmt.Errorf("there are %d database servers already: remove one first", len(rec.Hosts)))
+		return "", false
+	}
+	names, err := s.store.ListStorageServers()
+	if err != nil {
+		httpErr(w, 502, err)
+		return "", false
+	}
+	return nextStorageName(names), true
 }
 
 func nextStorageName(names []string) string {
@@ -511,12 +547,13 @@ func (s *Server) removeStorageServer(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, fmt.Errorf("no database server %s", name))
 		return
 	}
+	gone := rec.Hosts[i]
+	reports, err := s.store.StorageReports()
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
 	if r.URL.Query().Get("force") != "true" {
-		reports, err := s.store.StorageReports()
-		if err != nil {
-			httpErr(w, 502, err)
-			return
-		}
 		if reports[name] != nil { // else it was never installed
 			var ok bool
 			if c != nil {
@@ -540,6 +577,12 @@ func (s *Server) removeStorageServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("shared storage: database server removed", "name", name, "by", who(r).Name)
+	if gone.Machine != nil && reports[name] == nil {
+		if err := s.removeStorageMachine(r.Context(), gone.Machine); err != nil {
+			httpErr(w, 502, fmt.Errorf("%s is removed, but its machine %s in the cloud account %s could not be deleted: delete it there (%w)", name, gone.Machine.Name, gone.Machine.Cloud, err))
+			return
+		}
+	}
 	w.WriteHeader(204)
 }
 
