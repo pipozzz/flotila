@@ -26,7 +26,7 @@
 
 <section class="card mt-6 overflow-hidden" aria-labelledby="h-upd">
   <div class="flex flex-wrap items-start gap-3 border-b border-line px-5 py-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-upd" class="text-[14px] font-semibold">Updates</h2>
       <p class="mt-0.5 text-[12.5px] text-muted">The control plane asks GitHub for new flotila releases once a day (a plain request, nothing about this cluster is sent) and tells admins and the notification channels (<span class="mono">flotila_update_available</span>).</p>
     </div>

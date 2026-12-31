@@ -72,7 +72,7 @@
 
 <section class="mt-10" aria-labelledby="h-ann" id="announcements">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-ann" class="text-[18px] font-semibold tracking-tight">Announcements</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">Banners on every page while they are active: planned maintenance, changes, incidents. For everyone or the users of some projects; public ones also on the sign-in page.</p>
     </div>
@@ -91,7 +91,7 @@
         {@const tone = levelTone[a.level] ?? levelTone.info}
         <li class="flex flex-wrap items-start gap-3 px-4 py-3 text-[13px]">
           <span class="mt-0.5 {tone.text}"><Icon name={tone.icon} class="size-4" /></span>
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="flex flex-wrap items-center gap-2"><span class="font-medium">{a.title}</span><span class="rounded-md px-1.5 py-0.5 text-[11px] {stateTone[st]}">{st}</span>{#if a.public}<span class="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">sign-in page</span>{/if}{#if !a.dismissible}<span class="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">not dismissible</span>{/if}</p>
             <p class="mt-0.5 text-[12px] text-faint">
               {a.level} · {a.projects?.length ? `projects ${a.projects.join(', ')}` : 'everyone'} · {fmt(a.starts)} → {a.ends ? fmt(a.ends) : 'until removed'}

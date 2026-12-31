@@ -102,7 +102,7 @@
         <li class="px-4 py-3.5">
           <div class="flex flex-wrap items-start gap-3">
             <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-info/10 text-info"><Icon name={kindIcon[a.kind] ?? 'settings'} class="size-4" /></span>
-            <div class="min-w-0 flex-1">
+            <div class="row-text">
               <p class="text-[14px] font-medium">
                 {#if targetHref(a)}<a class="hover:text-accent" href={targetHref(a)}>{a.summary}</a>{:else}{a.summary}{/if}
               </p>

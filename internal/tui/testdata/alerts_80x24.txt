@@ -1,0 +1,24 @@
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ shop / production                                             updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  ! crash_loop  shop--production--web  12m
+    worker restarted 4 times in 10 min
+  ! node_down (silenced)    -
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ q close

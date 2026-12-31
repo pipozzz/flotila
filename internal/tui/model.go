@@ -85,9 +85,10 @@ type Model struct {
 	busy   atomic.Int64 // commands running
 	shells atomic.Int64 // sessions that have the terminal
 
-	w, h int
-	view screen
-	help bool
+	w, h   int
+	view   screen
+	help   bool
+	firing bool // the list of firing alerts is shown
 
 	user       User
 	projects   []Project
@@ -546,6 +547,12 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if m.firing {
+		if s == "q" || s == "esc" || s == "a" || s == "enter" {
+			m.firing = false
+		}
+		return nil
+	}
 	switch m.view {
 	case screenLogs:
 		return m.logKey(k, s)
@@ -591,6 +598,9 @@ func (m *Model) listKey(k tea.KeyPressMsg, s string) tea.Cmd {
 		return tea.Quit
 	case "?":
 		m.help = true
+		return nil
+	case "a":
+		m.firing = true
 		return nil
 	case "tab":
 		m.onSide = !m.onSide
@@ -646,6 +656,8 @@ func (m *Model) detailKey(s string) tea.Cmd {
 		m.view, m.detail, m.info, m.note = screenList, Target{}, nil, note{}
 	case "?":
 		m.help = true
+	case "a":
+		m.firing = true
 	case "up", "k":
 		m.page = 0
 		m.moveInstance(-1)

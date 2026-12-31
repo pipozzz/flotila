@@ -108,7 +108,7 @@
     {#each res.groups as g (g.id)}
       <li>
         <div class="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <button type="button" class="min-w-0 flex-1 text-left" aria-expanded={open === g.id} onclick={() => show(g)}>
+          <button type="button" class="row-text text-left" aria-expanded={open === g.id} onclick={() => show(g)}>
             <p class="flex flex-wrap items-center gap-1.5 text-[13px]">
               <span class="break-all font-medium">{g.title}</span>
               {#if g.new && g.regression}<span class="chip !text-[11px] border-bad/50 bg-bad/10 text-bad">regression</span>{:else if g.new}<span class="chip !text-[11px] border-warn/50 bg-warn/10 text-warn">new</span>{/if}

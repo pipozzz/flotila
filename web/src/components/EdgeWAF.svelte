@@ -32,7 +32,7 @@
 
 <section class="mt-10" aria-labelledby="h-ewaf">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-ewaf" class="text-[18px] font-semibold tracking-tight">Web application firewall</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">Requests the OWASP Core Rule Set matched on services with a firewall, from the end of each edge node's log. <b>Would block</b>: a service in detect mode let a request through that block mode would stop. A rule that misfires for an app can be excluded in its app form.</p>
     </div>

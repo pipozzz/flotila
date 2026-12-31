@@ -61,7 +61,7 @@
 <section class="card p-5" aria-labelledby="h-upg">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="rotate" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-upg" class="text-[14px] font-semibold">Upgrade to a new major version</h2>
       <p class="mt-1 text-[13px] text-muted">A new database runs the new version next to {db.name} ({db.version}). flotila backs {db.name} up, copies it over with the newer dump tools and compares the row counts of every table; then the apps switch over. {db.name} is only read and stays until you delete it.</p>
     </div>

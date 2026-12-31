@@ -26,7 +26,7 @@
 <form class="card mt-6 p-5" onsubmit={submit} novalidate aria-labelledby="h-pins">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="pin" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-pins" class="text-[15px] font-semibold">Pinned backups</h2>
       <p class="mt-0.5 text-[13px] text-muted">A pinned snapshot is kept by the retention policy (in both repositories) until someone unpins it; pin one on a database's or app's Backups tab, or start a pinned backup there. This limits how many each database or app keeps per repository.</p>
     </div>

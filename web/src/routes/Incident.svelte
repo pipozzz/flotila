@@ -132,7 +132,7 @@
     <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h1 class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[24px] font-semibold tracking-tight">
           <span class="size-3 shrink-0 rounded-full {st === 'open' ? 'bg-bad animate-ping-soft' : st === 'acknowledged' ? 'bg-warn' : 'bg-ok'}" aria-hidden="true"></span>
           {evTitle(inc.event)}{#if inc.name}<span class="mono text-[18px] font-normal text-muted">{inc.name.replaceAll('--', '/')}</span>{/if}

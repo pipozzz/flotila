@@ -72,7 +72,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Uptime</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <div>
         <h1 class="inline text-[26px] font-semibold tracking-tight">Uptime</h1>
         <HelpLink class="ml-1" key="page.uptime" />
@@ -110,7 +110,7 @@
             {#each checks as c (c.id)}
               {@const st = checkStatus[c.status] ?? checkStatus.pending}
               <tr class="group hover:bg-surface-2/60">
-                <td class="max-w-0 px-5 py-3">
+                <td class="max-w-0 px-5 py-3 max-sm:min-w-56">
                   <a href={href.check(c.id)} class="flex items-center gap-2.5">
                     <span class="size-2.5 shrink-0 rounded-full {st.dot}" title={st.label}></span>
                     <span class="min-w-0">
@@ -133,8 +133,8 @@
   </section>
 
   <section class="mt-10" aria-labelledby="pages-h">
-    <div class="flex items-end gap-3">
-      <div class="flex-1">
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="row-text">
         <h2 id="pages-h" class="text-[15px] font-semibold">Status pages</h2>
         <p class="mt-0.5 text-[13px] text-muted">Pages with the checks you pick, 90 days of uptime and the incidents you write. Public, behind a password or only for your project's users; optionally on their own domain.</p>
       </div>
@@ -145,7 +145,7 @@
         {#each pages as p (p.name)}
           {@const open = p.incidents.filter((i) => i.status !== 'resolved').length}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
-            <a href={href.statusPage(p.name)} class="min-w-0 flex-1">
+            <a href={href.statusPage(p.name)} class="row-text">
               <span class="block font-medium hover:text-accent">{p.title} <span class="font-normal text-faint">· {p.project}</span>{#if p.access && p.access !== 'public'}<span class="ml-2 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 align-middle text-[11px] font-normal text-muted"><Icon name="lock" class="size-3" />{p.access === 'password' ? 'Password' : 'Sign-in'}</span>{/if}</span>
               <span class="text-[12px] text-faint">{plural(p.components.length, 'component')}{open ? ` · ${open} open incident${open === 1 ? '' : 's'}` : ''}</span>
             </a>

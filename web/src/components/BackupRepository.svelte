@@ -89,7 +89,7 @@
 
 <section class={embedded ? '' : 'mt-10'} aria-labelledby={embedded ? undefined : 'h-brepo'} aria-label={embedded ? 'Backup repository' : undefined} id="backup-repository">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       {#if !embedded}<h2 id="h-brepo" class="text-[18px] font-semibold tracking-tight">Backup repository</h2>{/if}
       <p class="{embedded ? '' : 'mt-1'} max-w-2xl text-[13px] text-muted">The encrypted restic repository every database and volume backup goes to, and the hourly snapshots of flotila's own state. S3-compatible storage (AWS, Backblaze B2, Cloudflare R2, MinIO) or a restic REST server.</p>
     </div>

@@ -20,7 +20,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-psec">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="shieldCheck" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-psec" class="text-[15px] font-semibold">Security score</h2>
       <p class="mt-0.5 text-[13px] text-muted">How hardened each app is: non-root, a read-only root filesystem, no-new-privileges, dropped capabilities, no secrets in plain config files, HTTPS with security headers, a pinned or signed and scanned image. The lowest scores come first; an app's Security tab lists its checks with one-click fixes where they are safe.</p>
     </div>

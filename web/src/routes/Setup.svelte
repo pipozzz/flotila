@@ -224,7 +224,7 @@
     {#if st.complete}
       <section role="status" class="card mt-6 flex flex-wrap items-center gap-4 border-ok/40 p-5">
         <span class="flex size-10 items-center justify-center rounded-full bg-ok/15 text-ok"><Icon name="check" class="size-5" /></span>
-        <div class="min-w-0 flex-1">
+        <div class="row-text">
           <p class="text-[15px] font-semibold">flotila is set up.</p>
           <p class="text-[13px] text-muted">{steps.some((s) => s.state === 'skipped') ? 'Skipped steps stay here: open one to do it later.' : 'Everything on the list is in place.'}</p>
         </div>

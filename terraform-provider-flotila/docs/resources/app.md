@@ -94,7 +94,7 @@ Optional:
 - `cpu` (Number) MHz per instance.
 - `depends_on` (Attributes List) Services of this app (with a port), services of other apps of the environment and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
 - `disk_mb` (Number) MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300.
-- `domains` (List of String)
+- `domains` (List of String) Domains the edge routes to the service. auto: a name under the cluster's apps domain, made by flotila.
 - `entrypoint` (List of String) Replaces the image's ENTRYPOINT (the image's CMD is dropped too, so command is all its arguments), e.g. ["sh", "-c"]. Release, runs and cron entries take the first service's.
 - `env` (Map of String, Sensitive) The service's own environment variables, over the app's env and env groups for this service only (e.g. a worker's QUEUE). Values may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}. flotila never returns values: a refresh detects added or removed keys, not changed values.
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).

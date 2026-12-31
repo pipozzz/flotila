@@ -169,7 +169,7 @@
               {#if n.state}
                 <span class="inline-flex items-center gap-1.5 {stateTone[n.state] ?? ''}"><Icon name={n.state === 'error' ? 'alert' : n.state === 'applied' ? 'check' : 'pause'} class="size-3.5" />{n.state === 'applied' ? (n.in_sync ? 'Applied' : 'Updating') : n.state === 'off' ? 'Off' : 'Error'}</span>
               {:else}<span class="text-faint">—</span>{/if}
-              {#if n.problem}<p class="mt-0.5 max-w-80 text-[11.5px] {n.state === 'error' ? 'text-bad' : 'text-warn'}">{n.problem}</p>{/if}
+              {#if n.problem}<p class="mt-0.5 max-w-80 max-sm:min-w-52 text-[11.5px] {n.state === 'error' ? 'text-bad' : 'text-warn'}">{n.problem}</p>{/if}
             </td>
             <td class="px-5 py-2.5 tabular-nums">{n.state === 'applied' ? n.containers : '—'}{#if n.unknown}<span class="text-[12px] text-muted"> · {n.unknown} unknown</span>{/if}</td>
             <td class="px-5 py-2.5 text-[12px] text-faint">{#if n.time}<span title={new Date(n.time).toLocaleString()}>{ago(n.time)}</span>{:else}never{/if}</td>

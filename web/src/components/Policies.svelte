@@ -183,7 +183,7 @@
       {#each list as p, i (p.name)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
           <span class="rounded-md px-1.5 py-0.5 text-[11px] font-medium {p.mode === 'warn' ? 'bg-warn/10 text-warn' : 'bg-bad/10 text-bad'}">{p.mode === 'warn' ? 'warn' : 'deny'}</span>
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="mono text-[13.5px] font-medium">{p.name}</p>
             <p class="text-[12.5px] text-muted">
               {#if p.projects?.length}{#each p.projects as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each} · {/if}{#if p.environments?.length}{#each p.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if} · {rules(p)}

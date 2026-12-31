@@ -49,7 +49,9 @@ func stateOf(r UsageRow) state {
 		return mk("updating", "◐", cyan.Styled, 5)
 	case "awaiting build":
 		return mk("no build", "◌", cyan.Styled, 4)
-	case "dead", "missing", "failed":
+	case "degraded": // the server's judgement: too few healthy instances
+		return mk("degraded", "◐", yellow.Styled, 6)
+	case "dead", "missing", "failed", "down":
 		return mk(r.Status, "✗", red.Styled, 7)
 	}
 	return mk(cmp.Or(clean(r.Status), "unknown"), "◌", yellow.Styled, 4)
@@ -74,7 +76,7 @@ func makeRows(us []UsageRow) []row {
 		if s := stateOf(u); len(r.services) == 1 || s.rank > r.state.rank {
 			r.state = s
 		}
-		r.sum.Running += u.Running
+		r.sum.Running += u.Running - u.Unhealthy // the ones that serve
 		r.sum.Desired += u.Desired
 		r.sum.Restarts += u.Restarts
 		r.sum.CPUReserved += u.CPUReserved

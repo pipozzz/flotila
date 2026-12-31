@@ -38,7 +38,7 @@
 <section class="card mt-6 overflow-hidden" aria-labelledby="h-blocks">
   <div class="flex flex-wrap items-start gap-4 border-b border-line p-5">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="shield" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-blocks" class="text-[15px] font-semibold">Address blocks</h2>
       <p class="mt-0.5 text-[12.5px] text-muted">Addresses and networks the API refuses for a while (403), signed in or not. The root token is never blocked. Private ranges and the edge's proxies cannot be blocked.{#if data?.your_address} Your address: <span class="mono">{data.your_address}</span>.{/if}</p>
     </div>

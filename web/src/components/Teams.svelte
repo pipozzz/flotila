@@ -71,7 +71,7 @@
 
 <section class="mt-10" aria-labelledby="h-teams">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-teams" class="text-[18px] font-semibold tracking-tight">Teams</h2>
       <p class="mt-1 text-[13px] text-muted">Give a group of users a role in projects. A member's role in a project is the highest of their own and their teams'.</p>
     </div>

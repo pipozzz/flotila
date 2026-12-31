@@ -62,7 +62,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-cost-reports">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="chart" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-cost-reports" class="text-[15px] font-semibold">Monthly cost reports</h2>
       <p class="mt-0.5 text-[13px] text-muted">Each month's reserved and used cost per environment and app, from hourly samples of the estimate, against the budget. Kept 24 months; for chargeback as CSV.</p>
     </div>

@@ -33,7 +33,7 @@
 
 <section class="card mt-6 p-5" aria-labelledby="pj-title">
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="pj-title" class="flex flex-wrap items-center gap-2 text-[15px] font-semibold">Platform jobs
         {#if st}
           {#if st.done}<span class="rounded-md bg-ok/10 px-1.5 py-0.5 text-[11.5px] font-semibold text-ok">Current</span>

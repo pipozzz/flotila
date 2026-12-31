@@ -781,12 +781,13 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
 GET    /api/usage?project=&environment=  live usage (viewer; projects the caller sees,
                                  a project not seen 404): {"at","rows":[{kind:app|addon,id,
                                  project,environment,name,service (apps),addon_kind (add-ons),status,
-                                 running,desired,cpu,cpu_reserved (MHz),memory_mb,
+                                 running,desired,unhealthy,cpu,cpu_reserved (MHz),memory_mb,
                                  memory_reserved_mb,memory_max_mb,restarts}],"metrics_error"};
                                  one row per app service and per database, used = summed over
                                  the running instances from the metrics (cpu/memory_mb absent
                                  without them), restarts of the current instances,
-                                 status "degraded" or "down" with too few running, "updating"
+                                 status "degraded" or "down" with too few running and
+                                 healthy, "updating"
                                  while a deploy starts them; `flotila top`
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|addon|external,name,status,services,detail}],

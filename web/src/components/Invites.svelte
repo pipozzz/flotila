@@ -78,7 +78,7 @@
 
 <section class="mt-10" aria-labelledby="h-invites">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-invites" class="text-[18px] font-semibold tracking-tight">Invites</h2>
       <p class="mt-1 text-[13px] text-muted">A single-use link: the invitee picks their own username and password, or signs in with single sign-on. No password to pass on.</p>
     </div>

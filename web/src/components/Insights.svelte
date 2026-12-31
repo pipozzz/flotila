@@ -82,7 +82,7 @@
             <tbody>
               {#each queries as q (q.id)}
                 <tr class="border-t border-line align-top">
-                  <td class="mono max-w-[60ch] px-5 py-2"><span class="line-clamp-3 break-all" title={q.query}>{q.query}</span></td>
+                  <td class="mono max-sm:min-w-52 max-w-[60ch] px-5 py-2"><span class="line-clamp-3 break-all" title={q.query}>{q.query}</span></td>
                   <td class="px-3 py-2 text-right tabular-nums">{q.calls}</td>
                   <td class="px-3 py-2 text-right tabular-nums">{ms(q.mean_ms)}</td>
                   <td class="px-3 py-2 text-right tabular-nums">{ms(q.total_ms)}</td>
@@ -135,7 +135,7 @@
                   <td class="mono px-5 py-2">{c.pid}</td>
                   <td class="px-3 py-2"><span class="mono">{c.user}</span>{#if c.application}<span class="text-muted"> · {c.application}</span>{/if}<div class="text-[11.5px] text-faint">{c.client ?? 'local'}{c.started ? ` · connected ${ago(c.started)}` : ''}</div></td>
                   <td class="px-3 py-2">{c.state ?? '—'}{#if c.wait}<div class="text-[11.5px] text-warn">waits: {c.wait}</div>{/if}{#if c.state === 'active' && c.query_start}<div class="text-[11.5px] text-faint">for {ago(c.query_start).replace(' ago', '')}</div>{/if}</td>
-                  <td class="mono max-w-[50ch] px-3 py-2"><span class="line-clamp-2 break-all" title={c.query}>{c.query || '—'}</span></td>
+                  <td class="mono max-sm:min-w-52 max-w-[50ch] px-3 py-2"><span class="line-clamp-2 break-all" title={c.query}>{c.query || '—'}</span></td>
                   <td class="whitespace-nowrap px-5 py-2 text-right">
                     {#if can.admin(id)}
                       {#if c.state === 'active'}<button type="button" class="btn-outline h-7 px-2 text-[12px]" onclick={() => { pick = { pid: c.pid, action: 'cancel' }; open = true }}>Cancel query</button>{/if}

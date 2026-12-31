@@ -32,7 +32,7 @@
   <section class="card animate-rise mt-7 overflow-hidden" aria-labelledby="h-setup">
     <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
       <span class="flex size-9 items-center justify-center rounded-xl bg-accent/15 text-accent"><Icon name="rocket" /></span>
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <h2 id="h-setup" class="text-[15px] font-semibold">{started ? 'Make it production-ready' : 'Setup checklist'}</h2>
         <p class="text-[12.5px] text-muted">{st.done} of {st.total} done or skipped. {started ? 'Backups, alerts, builds and app addresses: a few minutes now saves a bad day later.' : 'Your admin account and a first app, then a few steps that keep it safe.'}</p>
       </div>

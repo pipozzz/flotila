@@ -278,7 +278,49 @@ func projectDoc(p *app.Project) map[string]any {
 	if p.Secrets != nil {
 		doc["secrets"] = p.Secrets
 	}
+	if p.Signatures != nil {
+		sp := *p.Signatures
+		sp.PublicKey = "" // the cluster's own
+		doc["signatures"] = &sp
+	}
+	if p.Access != nil {
+		doc["access"] = p.Access
+	}
+	if p.Digest != nil {
+		doc["digest"] = p.Digest
+	}
+	if p.Pipeline != nil {
+		doc["pipeline"] = p.Pipeline
+	}
+	if p.Costs != nil {
+		doc["costs"] = p.Costs
+	}
 	return doc
+}
+
+// dropEmptySettings clears the project settings that say {} (removed).
+func dropEmptySettings(p *app.Project) {
+	if p.Budget.Empty() {
+		p.Budget = nil
+	}
+	if p.Terminal != nil && *p.Terminal == (app.TerminalPolicy{}) {
+		p.Terminal = nil
+	}
+	if sp := p.Signatures; sp != nil && !sp.Require && !sp.SignBuilds && len(sp.Keys) == 0 && len(sp.Environments) == 0 {
+		p.Signatures = nil // as putProject
+	}
+	if p.Access != nil && *p.Access == (app.AccessPolicy{}) {
+		p.Access = nil
+	}
+	if p.Digest != nil && p.Digest.Frequency == "" && len(p.Digest.Channels) == 0 {
+		p.Digest = nil
+	}
+	if p.Pipeline.Empty() {
+		p.Pipeline = nil
+	}
+	if p.Costs.Empty() {
+		p.Costs = nil
+	}
 }
 
 func isPreview(env string) bool { return strings.HasPrefix(env, "pr-") || app.IsBranchPreviewEnv(env) }
@@ -641,16 +683,19 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs, IdleDays: d.IdleDays, Backups: d.Backups, Secrets: d.Secrets}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs, IdleDays: d.IdleDays, Backups: d.Backups, Secrets: d.Secrets,
+		Signatures: d.Signatures, Access: d.Access, Digest: d.Digest, Pipeline: d.Pipeline, Costs: d.Costs}
+	if want.Signatures != nil {
+		sp := *want.Signatures
+		sp.PublicKey = "" // the cluster's own
+		want.Signatures = &sp
+	}
 	if want.Quota != nil { // {} removes it (sent as {}: omitted would keep it)
 		if err := want.Quota.Validate(); err != nil {
 			return nil, err
 		}
 	}
 	quotaChanged := false
-	if want.Budget.Empty() {
-		want.Budget = nil // {} removes it
-	}
 	want.Budget.Normalize()
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
@@ -659,9 +704,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		want.Previews.MaxBranches = app.DefaultMaxBranches
 	}
 	if old == nil {
-		if want.Terminal != nil && *want.Terminal == (app.TerminalPolicy{}) {
-			want.Terminal = nil
-		}
+		dropEmptySettings(&want)
 		want.Environments = envs
 		if err := want.Validate(); err != nil {
 			return nil, err
@@ -708,21 +751,30 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		} else if !reflect.DeepEqual(norm(old.Policies), norm(want.Policies)) {
 			fields = append(fields, "policies")
 		}
-		if d.Budget == nil {
-			want.Budget = old.Budget // omitted: kept
-		} else if !reflect.DeepEqual(norm(old.Budget), norm(want.Budget)) {
-			fields = append(fields, "budget")
-		}
-		if d.Terminal == nil {
-			want.Terminal = old.Terminal // omitted: kept
-		} else {
-			if *d.Terminal == (app.TerminalPolicy{}) {
-				want.Terminal = nil // {} removes it
-			}
-			if !reflect.DeepEqual(old.Terminal, want.Terminal) {
-				fields = append(fields, "terminal")
+		// Omitted: kept; {} removes it (sent as {}: the PUT keeps what is
+		// missing), so it is compared as nothing.
+		left := want
+		dropEmptySettings(&left)
+		setting := func(name string, omitted bool, old, left any, keep func()) {
+			if omitted {
+				keep()
+			} else if !reflect.DeepEqual(norm(old), norm(left)) {
+				fields = append(fields, name)
 			}
 		}
+		setting("budget", d.Budget == nil, old.Budget, left.Budget, func() { want.Budget = old.Budget })
+		setting("terminal", d.Terminal == nil, old.Terminal, left.Terminal, func() { want.Terminal = old.Terminal })
+		setting("access", d.Access == nil, old.Access, left.Access, func() { want.Access = old.Access })
+		setting("digest", d.Digest == nil, old.Digest, left.Digest, func() { want.Digest = old.Digest })
+		setting("pipeline", d.Pipeline == nil, old.Pipeline, left.Pipeline, func() { want.Pipeline = old.Pipeline })
+		setting("costs", d.Costs == nil, old.Costs, left.Costs, func() { want.Costs = old.Costs })
+		oldSigs := old.Signatures
+		if oldSigs != nil {
+			sp := *oldSigs
+			sp.PublicKey = "" // the cluster's own
+			oldSigs = &sp
+		}
+		setting("signatures", d.Signatures == nil, oldSigs, left.Signatures, func() { want.Signatures = old.Signatures })
 		if want.TrashDays != nil && *want.TrashDays == app.DefaultTrashDays {
 			want.TrashDays = nil // the default
 		}
@@ -765,7 +817,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			fields = append(fields, "quota")
 			quotaChanged = true
 		}
-		if err := want.Validate(); err != nil {
+		left = want
+		dropEmptySettings(&left)
+		if err := left.Validate(); err != nil {
 			return nil, err
 		}
 		if len(fields) > 0 {

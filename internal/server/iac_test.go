@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -172,5 +173,62 @@ func TestDesiredAppAutoDomain(t *testing.T) {
 	}
 	if got := want.Services[0].Domains; len(got) != 1 || got[0] != "auto" {
 		t.Fatalf("domains %v", got)
+	}
+}
+
+// {} in the file removes a setting: it goes to the PUT as {} (a missing one
+// is kept there) and is compared and checked as nothing.
+func TestDropEmptySettings(t *testing.T) {
+	p := app.Project{Name: "shop", Environments: []string{"prod"}, Budget: &app.Budget{}, Terminal: &app.TerminalPolicy{}, Signatures: &app.SignaturePolicy{},
+		Access: &app.AccessPolicy{}, Digest: &app.Digest{}, Pipeline: &app.Pipeline{}, Costs: &app.CostSettings{}}
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"budget", "terminal", "signatures", "access", "digest", "pipeline", "costs"} {
+		if !strings.Contains(string(b), `"`+k+`":{`) {
+			t.Errorf("%s is not in the PUT: %s", k, b)
+		}
+	}
+	dropEmptySettings(&p)
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if doc := projectDoc(&p); len(doc) != 1 {
+		t.Errorf("left: %v", doc)
+	}
+}
+
+// Export writes every setting of a project a PUT takes: a new field of
+// app.Project belongs in projectDoc (and ProjectFile) too.
+func TestProjectDocCoversProject(t *testing.T) {
+	notInFile := map[string]string{"name": "project", "environments": "their own part", "archived": "its routes only", "unarchived": "its routes only"}
+	days := 3
+	p := &app.Project{Description: "d", Previews: &app.Previews{}, Quota: &app.Quota{}, Protected: []app.ProtectedEnv{{}}, Freezes: []app.Freeze{{}},
+		Signatures: &app.SignaturePolicy{PublicKey: "ours"}, Policies: []app.Policy{{}}, Access: &app.AccessPolicy{}, Budget: &app.Budget{}, Terminal: &app.TerminalPolicy{},
+		Digest: &app.Digest{}, Backups: &app.BackupPolicy{}, Secrets: &app.SecretAge{}, TrashDays: &days, IdleDays: &days, Pipeline: &app.Pipeline{},
+		Logs: &app.ProjectLogs{Exclude: []app.LogExclusion{{}}}, Costs: &app.CostSettings{}}
+	doc := projectDoc(p)
+	for typ, i := reflect.TypeFor[app.Project](), 0; i < typ.NumField(); i++ {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "-" || notInFile[name] != "" {
+			continue
+		}
+		if _, ok := doc[name]; !ok {
+			t.Errorf("%s: not exported", name)
+		}
+	}
+	file := map[string]bool{}
+	for typ, i := reflect.TypeFor[app.ProjectFile](), 0; i < typ.NumField(); i++ {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		file[name] = true
+	}
+	for k := range doc {
+		if !file[k] {
+			t.Errorf("%s: exported, but the file does not take it", k)
+		}
+	}
+	if doc["signatures"].(*app.SignaturePolicy).PublicKey != "" || p.Signatures.PublicKey == "" {
+		t.Error("the cluster's own public key belongs in the record, not in the file")
 	}
 }

@@ -4,6 +4,7 @@
  Everywhere
    ↑ ↓  k j   move or scroll (also PgUp, PgDn, Home, End)
    q  esc     back; q quits from the list, Ctrl-C from anywhere
+   a          the alerts that fire now
  The list
    tab  ← →   switch between projects and apps
    enter      show the project or environment, or the app's details
@@ -16,7 +17,6 @@
    o          open it in the browser
  Logs
    /          show only lines with a text; G or End follows again
-
 
 
 

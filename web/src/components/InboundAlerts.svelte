@@ -97,7 +97,7 @@
       {#each list as e (e.id)}
         <li class="px-5 py-3.5">
           <div class="flex flex-wrap items-start gap-3">
-            <div class="min-w-0 flex-1">
+            <div class="row-text">
               <p class="text-[13.5px] font-semibold"><span class="font-normal text-muted">{e.project} /</span> {e.name} <span class="ml-1 rounded bg-surface-2 px-1.5 py-0.5 text-[11.5px] font-normal text-muted">{formats[e.format] ?? e.format}</span></p>
               <p class="mt-1 text-[12px] text-faint">
                 pages {e.policy.replace(`${e.project}--`, '')} ·

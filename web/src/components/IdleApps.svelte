@@ -63,7 +63,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-idle">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="clock" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-idle" class="text-[15px] font-semibold">Idle apps</h2>
       <p class="mt-0.5 text-[13px] text-muted">Apps nobody seems to use: no requests at the edge (bots aside), no deploy and low CPU over the window. Each one shows what it costs a month and what to do with it. The <code class="mono">app_idle</code> event goes out once per window an app stays idle, and the digest lists them.</p>
     </div>

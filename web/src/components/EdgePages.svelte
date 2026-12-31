@@ -44,7 +44,7 @@
 
 <section class="mt-10" aria-labelledby="h-epages">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-epages" class="text-[18px] font-semibold tracking-tight">Unknown app page</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">What the edge answers (404) for a domain no app has, over plain HTTP and on wildcard domains. A service's own maintenance and error pages are in its app form (Edit → service → Maintenance & error pages).</p>
     </div>

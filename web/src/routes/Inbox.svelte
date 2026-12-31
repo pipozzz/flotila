@@ -27,7 +27,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Inbox</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="flex-1">
+    <div class="row-text">
       <h1 class="inline text-[26px] font-semibold tracking-tight">Inbox</h1>
       <HelpLink class="ml-1" key="page.inbox" />
     </div>

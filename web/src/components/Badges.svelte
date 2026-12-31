@@ -96,7 +96,7 @@
       {#each list as b (b.id)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
           {@render pill(b)}
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="truncate text-[12.5px] text-muted">{what(b)}</p>
             <p class="text-[12px] text-faint">{b.by ?? ''} {ago(b.created)}</p>
           </div>

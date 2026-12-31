@@ -35,7 +35,7 @@
       {#each shown as x, i (i)}
         <li class="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
           <Icon name={x.result === 'ok' ? 'check' : 'x'} class="size-4 {x.result === 'ok' ? 'text-ok' : 'text-bad'}" />
-          <div class="min-w-0 flex-1">
+          <div class="row-text">
             <p class="flex flex-wrap items-center gap-2 text-[13.5px] font-medium">
               {x.agent || 'Unknown device'}
               {#if x.new_device}<span class="chip !text-[10.5px] text-warn">new device</span>{/if}

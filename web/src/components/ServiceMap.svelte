@@ -78,7 +78,7 @@
 <section class="card mt-6 p-5" aria-labelledby="h-map">
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="layers" class="size-5" /></span>
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-map" class="text-[15px] font-semibold">Service map</h2>
       <p class="mt-0.5 text-[13px] text-muted">What talks to what: routes from the edge, database links, env references{m?.traces === 'on' ? ', and the calls traced over the window' : ''}. Click an app or a database to open it.</p>
     </div>

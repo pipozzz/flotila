@@ -34,6 +34,9 @@ type usageRow struct {
 	Status      string `json:"status"`
 	Running     int    `json:"running"`
 	Desired     int    `json:"desired"`
+	// Unhealthy: running, but failing the health check (or not judged yet
+	// in the version being deployed).
+	Unhealthy int `json:"unhealthy,omitempty"`
 	// CPU (MHz) and MemoryMB are used now; absent without metrics.
 	CPU              *int `json:"cpu,omitempty"`
 	CPUReserved      int  `json:"cpu_reserved"`
@@ -67,7 +70,8 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	out := usageList{At: time.Now().UTC().Truncate(time.Second), Rows: []usageRow{}}
 
-	updating := s.updating()
+	deps := s.deployments()
+	updating, unhealthy := updatingJobs(deps), s.unhealthy(deps)
 	status := map[string]string{} // job ID → Nomad's job status
 	if jobs, _, err := s.nomad.Jobs().List(store.Stale); err == nil {
 		for _, j := range jobs {
@@ -122,6 +126,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 		if g := groups[allocUse{row.ID, group}]; g != nil {
 			row.Running += g.running
 			row.Restarts += g.restarts
+			row.Unhealthy += min(unhealthy[[2]string{row.ID, group}], g.running)
 		}
 		if used == nil {
 			return
@@ -280,15 +285,17 @@ func (s *Server) groupsRunning(ctx context.Context, project string, allocs map[s
 	return out, nil
 }
 
-// judge names a service whose job runs with too few instances: Nomad calls
-// a job "running" also while every instance of it crashes. updating: they are
+// judge names a service whose job runs with too few healthy instances: Nomad
+// calls a job "running" also while every instance of it crashes or fails its
+// health check. updating: they are
 // being started by a deployment that goes well so far.
 func (r *usageRow) judge(updating bool) {
+	serving := r.Running - r.Unhealthy
 	switch {
-	case r.Status != "running" || r.Running >= r.Desired:
+	case r.Status != "running" || serving >= r.Desired:
 	case updating:
 		r.Status = "updating"
-	case r.Running == 0:
+	case serving <= 0:
 		r.Status = "down"
 	default:
 		r.Status = "degraded"

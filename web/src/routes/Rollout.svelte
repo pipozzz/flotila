@@ -64,7 +64,7 @@
     <Skeleton rows={4} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-4">
-      <div class="min-w-0 flex-1">
+      <div class="row-text">
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="mono text-[22px] font-semibold tracking-tight">{patchSummary(r.patch).join(' · ') || 'Rollout'}</h1>
           <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium {st.tone}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>

@@ -56,7 +56,7 @@
 
 <section class="mt-10" aria-labelledby="h-reg">
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-0 flex-1">
+    <div class="row-text">
       <h2 id="h-reg" class="text-[18px] font-semibold tracking-tight">Registries</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">Credentials for private images. Every app whose image is on the host pulls with them, and image watches list its tags. Changes apply at the next pull, without a redeploy.</p>
     </div>

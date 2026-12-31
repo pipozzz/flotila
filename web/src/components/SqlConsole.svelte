@@ -159,7 +159,7 @@
   {#if picked}
     <div class="grid gap-3 border-b border-line bg-surface-2/50 p-5">
       <div class="flex flex-wrap items-start gap-2">
-        <div class="min-w-0 flex-1">
+        <div class="row-text">
           <p class="text-[13.5px] font-semibold">{picked.name}
             <span class="chip ml-1">{picked.builtin ? 'built-in' : picked.shared ? 'shared' : 'mine'}</span>
             {#if picked.write}<span class="chip ml-1 text-warn">writes</span>{:else}<span class="chip ml-1">read-only</span>{/if}</p>

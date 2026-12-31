@@ -88,7 +88,7 @@
               {#if w.status === 'active' && !w.applied}<p class="mt-1 text-[11.5px] text-faint">draining…</p>{/if}
               {#if w.ended}<p class="mt-1 text-[11.5px] text-faint">{w.status === 'cancelled' ? 'cancelled' : 'ended'} {ago(w.ended)}{w.ended_by && w.ended_by !== 'schedule' ? ` by ${w.ended_by}` : ''}</p>{/if}
             </td>
-            <td class="px-5 py-2.5 text-muted">{w.reason || '—'}<p class="mt-0.5 text-[11.5px] text-faint">by {w.by}</p></td>
+            <td class="max-sm:min-w-52 px-5 py-2.5 text-muted">{w.reason || '—'}<p class="mt-0.5 text-[11.5px] text-faint">by {w.by}</p></td>
             <td class="px-5 py-2.5">
               <div class="flex justify-end gap-1 whitespace-nowrap">
                 {#if w.status === 'active'}

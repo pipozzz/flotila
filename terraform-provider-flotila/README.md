@@ -72,7 +72,9 @@ provider_installation {
 RC
 ```
 
-With `dev_overrides` skip `terraform init`.
+With `dev_overrides` skip `terraform init`. Pulumi uses the same binary:
+`pulumi package add terraform-provider ~/.terraform.d/flotila-dev/terraform-provider-flotila`
+([docs](https://flotila.dev/guide/as-code#pulumi)).
 
 ## Releases
 
