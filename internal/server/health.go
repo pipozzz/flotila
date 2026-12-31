@@ -883,13 +883,13 @@ func (s *Server) checkDrills() healthCheck {
 	case len(stale) > 0:
 		c.Status, c.Items = "warn", stale
 		c.Finding = "no restore drill in 45 days: " + strings.Join(stale, ", ")
-		c.Hint = "set backup.drill on the database (or the app with volume backups), or run one from its page"
+		c.Hint = "run one from the Backups tab of the database (or of the app with volume backups), or schedule it: Edit, Backups, Restore drill"
 	case n == 0 && !s.anyDB():
 		c.Finding = "no databases yet"
 	case n == 0:
 		c.Status = "warn"
 		c.Finding = "no database has run a restore drill"
-		c.Hint = "set backup.drill on the databases that matter: it restores the latest backup into a throwaway database and checks it"
+		c.Hint = "turn on Restore drill under Backups in the settings of the databases that matter: it restores the latest backup into a throwaway database and checks it"
 	default:
 		c.Finding = fmt.Sprintf("%d database(s) drilled, the last drills passed", n)
 	}

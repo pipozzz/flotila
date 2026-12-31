@@ -738,6 +738,12 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 	}
 	pools := map[string]string{}
 	for _, e := range evals {
+		// A system job runs once on each node it fits: another node gives a
+		// blocked one no room (the edge waits for port 80 on a node that has
+		// just come back).
+		if e.Type == api.JobTypeSystem || e.Type == api.JobTypeSysbatch {
+			continue
+		}
 		k := e.Namespace + "/" + e.JobID
 		p, ok := pools[k]
 		if !ok {

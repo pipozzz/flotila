@@ -412,7 +412,9 @@ GET    /api/cluster/capacity     per node pool (admin; ?trend=false, ?refresh=tr
                                  "nodes","cpu","cpu_reserved","memory_mb","memory_reserved_mb",
                                  "disk_mb","disk_reserved_mb","cpu_percent","memory_percent",
                                  "disk_percent","largest_free_node","autoscaling_groups","grows",
-                                 "trend":[{"name":"cpu|memory","points"}],"full_in_days","full_of"}],
+                                 "trend":[{"name":"cpu|memory","points"}],"full_in_days","full_of",
+                                 "used_by":[{"kind":"app|database","id","instances",
+                                 "requires"}]}],
                                  "low_percent"}; see [Capacity](/guide/cluster#capacity)
 GET    /api/cluster/metrics?range=1h  as the app history: node_cpu, node_memory,
                                  node_disk (percent, a series per node), edge_requests,

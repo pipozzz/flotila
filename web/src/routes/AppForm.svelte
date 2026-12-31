@@ -3003,14 +3003,14 @@
         {:else if envMode === 'clear'}
           <p class="mt-3 text-[13px] text-bad">After saving, the app will have no variables of its own.</p>
         {/if}
-        <div class="mt-5 grid gap-5 sm:grid-cols-2">
+        {#if all || secretKeys.length || notSecretKeys.length}<div class="mt-5 grid gap-5 sm:grid-cols-2">
           <Field label="Secret keys" id="f-seck" hint="Always secrets: masked in output and in stale secret reminders. KEY, or service:KEY.">
             <TagInput id="f-seck" bind:values={secretKeys} lower={false} max={200} mono placeholder="PUBLIC_ID" validate={(k) => secretKeyError(k, secretKeys, notSecretKeys)} />
           </Field>
           <Field label="Not secret keys" id="f-nseck" hint="Never secrets, though a pattern names them or the value looks like a credential.">
             <TagInput id="f-nseck" bind:values={notSecretKeys} lower={false} max={200} mono placeholder="DEMO_TOKEN" validate={(k) => secretKeyError(k, notSecretKeys, secretKeys)} />
           </Field>
-        </div>
+        </div>{/if}
         {#if all}<div class="mt-5" id="sec-env-schema">
           <p class="text-[13px] font-medium">Env schema</p>
           <p class="mt-0.5 mb-2 text-[12.5px] text-muted">Keys the app needs and their formats, checked on every save. A save that leaves a required key missing is refused; an invalid value is a warning. Values from references and links are checked for presence only.</p>

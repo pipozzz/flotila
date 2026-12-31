@@ -2126,7 +2126,8 @@ the pool's biggest node), a guardrail policy's `capacity: true` refuses
 /api/cluster/capacity` per pool with largest free node, 30-day trend of
 `nomad_client_(un)allocated_*` by `node_pool` and `app.FullInDays`;
 `capacity_low` alert (85%) and health check `capacity` skip growable
-pools; Capacity card on the Cluster page, policy form toggle, Terraform
+pools; Node pools card on the Cluster page (nodes, groups, `used_by`:
+apps and databases per pool, `server/pooluse.go`), policy form toggle, Terraform
 `policies.capacity`; `app/capacity.go`, `server/capacity.go`,
 `ClusterCapacity.svelte`, docs/guide/cluster.md#capacity).
 contextual help (#798: a "?" `HelpLink.svelte` beside page titles, card

@@ -57,7 +57,7 @@ const showcase = [
   { name: 'profiles', route: '#/apps/shop--production--web/profiles', text: 'Flame graph', from: '[role=tablist]', h: 640, settle: 3000 },
   { name: 'traffic', route: '#/apps/shop--production--web/traffic', text: 'Requests by status class', from: '[role=tablist]', h: 640, settle: 3000 },
   { name: 'dashboards', route: '#/dashboards/shop', text: 'Check checkout', click: ['Production overview'], from: 'h1', h: 700, settle: 3000 },
-  { name: 'errors', route: '#/apps/shop--production--web/errors', text: 'TypeError', from: '[role=tablist]', h: 240 },
+  { name: 'errors', route: '#/apps/shop--production--web/errors', text: 'TypeError', from: '[role=tablist]', h: 300 },
   { name: 'incidents', route: '#/incidents', text: 'Response times', from: 'h1', h: 640 },
   { name: 'oncall', route: '#/oncall', text: 'Schedules', from: 'h1', h: 820 },
   { name: 'uptime', route: '#/uptime', text: 'storefront', from: 'h1', h: 540 },
@@ -71,7 +71,7 @@ const showcase = [
   { name: 'show-as-code', route: '#/apps/shop--production--web', text: 'shop.example.com', click: ['css:#main button[aria-label^="More actions"]', 'Show as code'], crop: 'dialog[open]', settle: 2500 },
   { name: 'plan', route: '#/plan', text: 'Plan from file', type: [['#main textarea', 'project: shop\nenvironments:\n  production:\n    apps:\n      web:\n        image: ghcr.io/acme/shop:1.15.0\n']], click: ['Plan'], from: 'h1', h: 680, settle: 2500 },
   { name: 'cluster', route: '#/cluster', text: 'Health', from: 'h1', h: 640 },
-  { name: 'capacity', route: '#/cluster', text: 'Health', card: 'Capacity', maxHeight: 700 },
+  { name: 'capacity', route: '#/cluster', text: 'Health', click: ['css:#pool-workers summary'], card: 'Node pools', maxHeight: 560, settle: 3000 },
   { name: 'autoscaling', route: '#/autoscaling', text: 'Cloud accounts', from: 'h1', h: 560 },
   { name: 'costs', route: '#/p/shop/settings/cost/costs', text: 'Cost estimate', card: 'Cost estimate', width: 1680, maxHeight: 250, settle: 2500 },
 ]
