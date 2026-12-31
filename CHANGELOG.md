@@ -13,6 +13,12 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An app shows as Updating while a deploy adds instances**, not
+  Degraded; Degraded and Down are for instances that crashed or failed
+  to start.
+
 ## [0.88.0] - 2026-12-30
 
 Shorter database and app pages.

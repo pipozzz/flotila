@@ -3,6 +3,7 @@
 //   node --test test/ui/listviews.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { appHealth } from '../../web/src/lib/format.js'
 import { fromQuery, toQuery, blankView, sameView, toSaved, fromSaved, viewId, rowsOf, filterRows, sortRows, groupRows, labelKeys, DEFAULT_COLUMNS } from '../../web/src/lib/listviews.js'
 
 const svc = (running, count) => ({ name: 'web', running, count })
@@ -12,6 +13,15 @@ const apps = [
   { id: 'p--dev--api', name: 'api', project: 'p', environment: 'dev', status: 'running', services: [svc(1, 1)], image: 'api:3', deployed_at: '2026-12-24T10:00:00Z' },
 ]
 const dbs = [{ id: 'p--prod--main', name: 'main', project: 'p', environment: 'prod', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'n1' }]
+
+test('missing instances are updating while a deploy starts them, else degraded', () => {
+  const app = (running, count, updating) => appHealth({ status: 'running', updating, services: [svc(running, count)] })
+  assert.equal(app(1, 2, true), 'updating')
+  assert.equal(app(0, 1, true), 'deploying')
+  assert.equal(app(2, 2, true), 'healthy')
+  assert.equal(app(1, 2), 'degraded')
+  assert.equal(app(0, 1), 'down')
+})
 
 test('the address round-trips a view and leaves defaults out', () => {
   assert.deepEqual(toQuery(blankView()), {})

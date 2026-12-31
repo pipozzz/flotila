@@ -24720,7 +24720,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
 		task := api.NewTask("build", "docker")
 		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c",
-			"echo 'flotila: commit " + sha + "'; echo '" + render.BuildInputMark + "dockerfile " + input + "'"}}
+			"echo 'flotila: commit " + sha + "'; echo '" + render.BuildInputMark + "dockerfile " + input + "'; sleep 1"}}
 		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
 		tg.AddTask(task)
 		fake.AddTaskGroup(tg)
@@ -25022,7 +25022,8 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
 		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
 		task := api.NewTask("build", "docker")
-		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c", "echo '" + stdout + "'; echo '" + stderr + "' >&2"}}
+		// The sleep: Nomad can miss the output of a container that ends at once.
+		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c", "echo '" + stdout + "'; echo '" + stderr + "' >&2; sleep 1"}}
 		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
 		tg.AddTask(task)
 		fake.AddTaskGroup(tg)
@@ -25480,7 +25481,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		task := api.NewTask("build", "docker")
 		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c",
 			`echo "flotila: builder dockerfile"; echo '#10 [build 3/6] RUN npm ci' >&2; echo '#10 3.1 npm error 401 Unauthorized - GET https://npm.example.com/@acme%2fui (token npm_s3cretvalue123)' >&2; ` +
-				`echo '#10 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1' >&2; exit 1`}}
+				`echo '#10 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1' >&2; sleep 1; exit 1`}}
 		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
 		tg.AddTask(task)
 		fake.AddTaskGroup(tg)

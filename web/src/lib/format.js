@@ -1,23 +1,25 @@
 // Health of an app or database, derived from the Nomad job status and the
-// running/desired instance counts. One vocabulary for the whole UI.
-export function health(status, running, count) {
+// running/desired instance counts; updating: a deployment starts the missing
+// ones and none of them failed. One vocabulary for the whole UI.
+export function health(status, running, count, updating = false) {
   if (status === 'awaiting build') return 'building'
   if (status === 'restoring') return 'restoring' // a point-in-time restore fills the volume
   if (status === 'failed') return 'down'
   if (status === 'pending') return 'deploying'
   if (status === 'dead' || status === 'missing') return 'stopped'
+  if (updating && running < count) return running ? 'updating' : 'deploying'
   if (count > 0 && running === 0) return 'down'
   if (running < count) return 'degraded'
   return 'healthy'
 }
 
 export const healthLabel = {
-  healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying',
+  healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying', updating: 'Updating',
   building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep', paused: 'Paused', failed: 'Failed',
 }
 
 export const healthTone = {
-  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted', paused: 'muted', failed: 'bad',
+  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', updating: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted', paused: 'muted', failed: 'bad',
 }
 
 // An instance's state: one that failed says so, one replaced or scaled away
@@ -29,13 +31,13 @@ export function appHealth(a) {
   if (a.paused) return 'paused' // scaled to 0 on purpose until resumed
   const count = a.services.reduce((n, s) => n + s.count, 0)
   const running = a.services.reduce((n, s) => n + s.running, 0)
-  const h = health(a.status, running, count)
+  const h = health(a.status, running, count, a.updating)
   // Every service with traffic asleep (sleep_after): waiting for a request.
   return h === 'healthy' && a.services.some((s) => s.sleeping) && !a.services.some((s) => s.port && !s.sleeping) ? 'asleep' : h
 }
 
 // A database with replicas runs one server per member.
-export const dbHealth = (d) => health(d.status, d.running, 1 + (d.replicas ?? 0))
+export const dbHealth = (d) => health(d.status, d.running, 1 + (d.replicas ?? 0), d.updating)
 
 export function bytes(n) {
   if (!n) return '0 B'
