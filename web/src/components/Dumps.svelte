@@ -11,7 +11,7 @@
   import { bytes, since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { id, hasBackup } = $props()
+  let { id, kind, hasBackup } = $props()
 
   let info = $state(null)
   const list = $derived(info?.dumps ?? null)
@@ -19,6 +19,14 @@
   let err = $state('')
   let loading = $state(false)
   let starting = $state('')
+  // Databases inside the add-on: one dump holds one of them.
+  let inner = $state([])
+  let database = $state('')
+  $effect(() => {
+    database = ''
+    inner = []
+    if (['postgres', 'mysql', 'mariadb'].includes(kind)) api.dbDatabases(id).then((r) => (inner = r.databases.filter((x) => !x.main).map((x) => x.name))).catch(() => (inner = []))
+  })
   async function load() {
     loading = true; err = ''
     try { info = await api.dumps(id) } catch (e) { err = e } finally { loading = false }
@@ -33,8 +41,8 @@
 
   async function start(snapshot) {
     starting = snapshot || 'live'
-    const m = info?.masking ? masked : undefined
-    try { await api.createDump(id, snapshot, m); toast(m ? 'Masked dump started' : 'Dump started'); await load() } catch (e) { toast(e.message, 'bad') } finally { starting = '' }
+    const m = info?.masking ? masked && !database : undefined // the rules are the main database's
+    try { await api.createDump(id, snapshot, m, database); toast(m ? 'Masked dump started' : 'Dump started'); await load() } catch (e) { toast(e.message, 'bad') } finally { starting = '' }
   }
   async function download(d) {
     try {
@@ -58,8 +66,14 @@
     {#if can.deploy(id)}
       {#if info?.masking}
         <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title={info.can_unmask ? 'Run the masking rules on a throwaway copy before dumping' : "Unmasked dumps need the project's admin"}>
-          <input type="checkbox" bind:checked={masked} disabled={!info.can_unmask} />Masked
+          <input type="checkbox" checked={masked && !database} onchange={(e) => (masked = e.currentTarget.checked)} disabled={!info.can_unmask || !!database} />Masked
         </label>
+      {/if}
+      {#if inner.length}
+        <select class="input h-8 w-auto text-[12.5px]" aria-label="Database to dump" bind:value={database}>
+          <option value="">Main database</option>
+          {#each inner as n (n)}<option value={n}>{n}</option>{/each}
+        </select>
       {/if}
       {#if hasBackup}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => start('latest')} disabled={!!starting || running}>{starting === 'latest' ? 'Starting…' : 'From latest backup'}</button>
@@ -85,6 +99,7 @@
             </span>
             <span class="text-muted" title={when(d.created)}>{since(d.created)}</span>
             <span class="text-faint">{d.source === 'live' ? 'live database' : d.source === 'latest' ? 'latest backup' : `snapshot ${d.source}`}</span>
+            {#if d.database}<span class="mono text-[12px] text-muted">{d.database}</span>{/if}
             {#if d.masked}<span class="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11.5px] text-muted">masked</span>{/if}
             <span class="text-faint">by {d.by}</span>
             {#if d.size}<span class="text-faint">{bytes(d.size)}</span>{/if}

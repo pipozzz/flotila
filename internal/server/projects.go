@@ -938,7 +938,8 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			if err != nil || src.Project != p.Name || src.Environment != from {
 				continue // a link out of the environment is not copied
 			}
-			c.Databases = append(c.Databases, app.DBLink{DB: newID(src.Name), Env: l.Env})
+			c.Databases = append(c.Databases, app.DBLink{DB: newID(src.Name), Env: l.Env,
+				EnvParts: maps.Clone(l.EnvParts), Role: l.Role, Database: l.Database})
 		}
 		c.DropUnlinkedDependencies()
 		if f := a.FollowsApp(); f != "" {

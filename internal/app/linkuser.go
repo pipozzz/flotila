@@ -38,6 +38,9 @@ func LinkUser(appID string) string {
 func LinkUserKey(db string) string { return "user--" + db }
 
 func (l DBLink) ValidateRole() error {
+	if err := l.validateDatabase(); err != nil {
+		return err
+	}
 	if l.Role == "" {
 		return nil
 	}

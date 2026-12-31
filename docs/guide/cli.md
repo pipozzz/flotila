@@ -1045,6 +1045,7 @@ See [Major version upgrades](/guide/database-replicas#major-version-upgrades).
 flotila addon dump shop/production/main                        # the live database
 flotila addon dump shop/production/main -backup latest -o main.dump
 flotila addon dump shop/production/main -o - | gunzip | less   # mysql/mariadb SQL to stdout
+flotila addon dump shop/production/main -database blog         # an app's own database inside the add-on
 flotila addon dump shop/production/main -unmasked              # without the masking rules (admins)
 ```
 

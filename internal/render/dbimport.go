@@ -156,15 +156,15 @@ echo "%[1]sthe source has $(wc -l < /alloc/data/src.tsv) tables"
 
 	load := "set -e\n"
 	if sql {
-		load += upgradeCount(d.Kind, d.Name) + "\n"
+		load += upgradeCount(d.Kind) + "\n"
 	}
 	load += fmt.Sprintf(`echo "%[1]sloading into %[2]s"
 `, ImportLine, d.ID) + restoreScript(d) + "\n" + fmt.Sprintf(`echo "%[1]sloaded"
 `, ImportLine)
 	if sql {
-		load += fmt.Sprintf(`if ! count "$DBHOST" "$DBPORT" "$PASSWORD" > /alloc/data/dst.tsv; then echo "%[1]sthe database's rows could not be counted" >&2; : > /alloc/data/dst.tsv; fi
+		load += fmt.Sprintf(`if ! count "$DBHOST" "$DBPORT" "$PASSWORD" %[2]s > /alloc/data/dst.tsv; then echo "%[1]sthe database's rows could not be counted" >&2; : > /alloc/data/dst.tsv; fi
 awk -F '\t' 'NR == FNR { n[$1] = $2; next } { b = ($1 in n) ? n[$1] : "-"; print "%[1]stable " $2 " " b " " $1 }' /alloc/data/dst.tsv /alloc/data/src.tsv
-`, ImportLine)
+`, ImportLine, d.Name)
 	}
 	rt := api.NewTask("restore", "docker").
 		SetConfig("image", d.Image()).

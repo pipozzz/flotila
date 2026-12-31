@@ -72,11 +72,11 @@
   <div class="min-w-0">
     <dt class="label mb-1.5">Add-ons</dt>
     <dd class="min-w-0">
-    {#each app?.addons ?? [] as l (l.addon)}
+    {#each app?.addons ?? [] as l, i (i)}
       {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
       <a class="flex min-w-0 items-center gap-1.5 hover:text-accent" href={href.db(l.addon)}>
         <span aria-hidden="true" class="mono flex size-4 shrink-0 items-center justify-center rounded text-[8.5px] font-bold text-white" style="background:{k.color}">{k.short}</span>
-        <span class="truncate">{l.name}</span><span class="sr-only"> ({k.label})</span>
+        <span class="truncate">{l.name}{l.database ? `/${l.database}` : ''}</span><span class="sr-only"> ({k.label})</span>
       </a>
     {:else}
       <p class="text-faint">None</p>

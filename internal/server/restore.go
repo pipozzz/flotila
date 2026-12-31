@@ -205,6 +205,11 @@ func (s *Server) beginRestore(name, snapshot string, secrets map[string]string, 
 		return "", 500, err
 	}
 	id := newBuildID()
+	// The loop gives the apps' users their rights again when it ends
+	// (dbusers.go): a restored table is a new one.
+	if err := s.noteRestore(name, id); err != nil {
+		return "", 500, err
+	}
 	if _, _, err := s.nomad.Jobs().Register(job(id), sysW); err != nil {
 		return "", 502, err
 	}
@@ -268,7 +273,7 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id, code, err := s.beginRestore(name, body.Snapshot, secrets,
-		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot) })
+		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot, body.Mask) })
 	if err != nil {
 		httpErr(w, code, err)
 		return

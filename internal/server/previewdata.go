@@ -261,8 +261,13 @@ func (s *Server) previewRestore(rec *store.PreviewData, late bool, finish func(s
 	if err != nil {
 		return
 	}
+	// A masked copy takes the main database only (the rules are its).
+	src, err := s.store.GetDB(rec.Source)
+	if err != nil {
+		return
+	}
 	id, _, err := s.beginRestore(rec.DB, newest.ID, map[string]string{"PASSWORD": pw},
-		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID) })
+		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID, len(src.Masking) > 0) })
 	if err != nil {
 		rec.Reason = "starting the restore: " + err.Error()
 		if late {

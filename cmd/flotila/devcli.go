@@ -2502,7 +2502,7 @@ func cmdDB(args []string) error {
 var dumpPoll = 3 * time.Second
 
 // cmdDBDump: flotila addon dump DB [-o FILE] [-backup latest|ID]
-// [-masked|-unmasked] starts a dump, waits until its file is ready and
+// [-masked|-unmasked] [-database NAME] starts a dump, waits until its file is ready and
 // downloads it through a short-lived link.
 func cmdDBDump(args []string) error {
 	fs := flag.NewFlagSet("addon dump", flag.ContinueOnError)
@@ -2510,6 +2510,7 @@ func cmdDBDump(args []string) error {
 	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
 	masked := fs.Bool("masked", false, "apply the database's masking rules (the default when it has any)")
 	unmasked := fs.Bool("unmasked", false, "without the masking rules (the project's admins)")
+	database := fs.String("database", "", "one of the databases inside the add-on instead of its main one")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -2527,6 +2528,9 @@ func cmdDBDump(args []string) error {
 	req := map[string]any{"snapshot": *backup}
 	if *masked || *unmasked {
 		req["masked"] = *masked
+	}
+	if *database != "" {
+		req["database"] = *database
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {

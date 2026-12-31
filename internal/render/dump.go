@@ -38,8 +38,12 @@ const DumpHoldSeconds = 3600
 const DumpReady = "/alloc/data/flotila-dump-ready"
 
 // DumpFileOf is the file a kind's dump ends up as (plain SQL gzipped).
-func DumpFileOf(kind string) string {
+// (database: one inside the add-on).
+func DumpFileOf(kind, database string) string {
 	f := DumpFile[kind]
+	if database != "" {
+		f = InnerDumpFile(kind, database)
+	}
 	if strings.HasSuffix(f, ".sql") {
 		f += ".gz"
 	}
@@ -52,11 +56,22 @@ const DumpMasked = "/alloc/data/flotila-masked"
 
 // DumpJob renders the job. snapshot "" dumps the running database;
 // "latest" or a snapshot ID restores the file from its backups. masked
-// runs d's masking rules on a throwaway copy and dumps that.
-func DumpJob(d *app.Database, dumpID, snapshot string, masked bool) (*api.Job, error) {
+// runs d's masking rules on a throwaway copy and dumps that. database
+// names one inside the add-on instead of its main one (never masked: the
+// rules are the main one's).
+func DumpJob(d *app.Database, dumpID, snapshot string, masked bool, database string) (*api.Job, error) {
 	file, ok := DumpFile[d.Kind]
 	if !ok || dumpDir[d.Kind] {
 		return nil, fmt.Errorf("%s has no single-file dump", d.Kind)
+	}
+	if database != "" {
+		if err := app.ValidInnerDB(d.Kind, d.Name, database); err != nil {
+			return nil, err
+		}
+		if masked {
+			return nil, fmt.Errorf("masking rules are for the main database, not %s", database)
+		}
+		file = InnerDumpFile(d.Kind, database)
 	}
 	id := DumpJobID(d.ID)
 	var dump *api.Task
@@ -64,7 +79,7 @@ func DumpJob(d *app.Database, dumpID, snapshot string, masked bool) (*api.Job, e
 		// The backup job's dump task, reading this job's variable.
 		c := *d
 		c.Backup = &app.DBBackup{Schedule: "0 3 * * *"}
-		bj := DBBackupJob(&c)
+		bj := dbBackupJob(&c, false)
 		for _, t := range bj.TaskGroups[0].Tasks {
 			if t.Name == "dump" {
 				dump = t
@@ -76,6 +91,9 @@ func DumpJob(d *app.Database, dumpID, snapshot string, masked bool) (*api.Job, e
 		for _, tm := range dump.Templates {
 			s := strings.ReplaceAll(*tm.EmbeddedTmpl, `"nomad/jobs/`+BackupJobID(d.ID)+`"`, `"nomad/jobs/`+id+`"`)
 			tm.EmbeddedTmpl = &s
+		}
+		if database != "" {
+			dump.SetConfig("args", batchScript("set -e; "+dumpOne(d.Kind, "DB", "PASSWORD", database, "/alloc/data/"+file)))
 		}
 	} else {
 		which := snapshot

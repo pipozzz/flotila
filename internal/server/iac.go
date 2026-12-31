@@ -335,8 +335,11 @@ func canonApp(a *app.App, token string) map[string]any {
 		if l.Pooled {
 			m["pooled"] = true
 		}
-		if l.Role != "" {
+		if l.Role != "" && (l.Database == "" || l.Role != "owner") {
 			m["role"] = l.Role
+		}
+		if l.Database != "" { // its owner unless a role says otherwise
+			m["database"] = l.Database
 		}
 		links = append(links, m)
 	}

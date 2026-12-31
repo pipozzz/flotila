@@ -1082,8 +1082,10 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  depends-on, at most 20 characters; cpu 100 and memory_mb 128 by
                                  default; see [Sidecar and init tasks](/guide/sidecars))
                                  links: "addons": [{"addon","env","env_parts","replica","pooled",
-                                 "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
-                                 app's own; see [Databases](/guide/database-users#users-per-app))
+                                 "role":"owner"|"readwrite"|"readonly","database"}] (role: a
+                                 user of the app's own; database: a database of its own inside
+                                 a postgres, mysql or mariadb add-on, made on save, role owner
+                                 by default; see [Databases](/guide/database-users#users-per-app))
                                  web services: "path":"/api" (a prefix of the service's domains,
                                  shared with other services at other paths; the longest wins),
                                  "strip_prefix":true (the service gets /users for /api/users);
@@ -2833,7 +2835,10 @@ GET    /api/addons/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"li
                                  database has masking rules),"can_unmask" (the caller is
                                  the project's admin)}
 POST   /api/addons/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID,
-                                 "masked":bool}; "" dumps the running database; masked
+                                 "masked":bool,"database"}; "" dumps the running database;
+                                 "database" is one the app links made inside the add-on
+                                 (default the main one; with masking rules only
+                                 "masked":false); masked
                                  (default: the database has masking rules) runs them on a
                                  throwaway copy first; 409 while one runs, 422 for
                                  clickhouse/s3, a snapshot without backups or masked
@@ -2870,6 +2875,15 @@ POST   /api/addons/{id}/users/{user}/rotate   (admin) a new password, the old on
                                  at once → {"user","password","connection"}; 422 for a
                                  link's user, 404 unknown
 DELETE /api/addons/{id}/users/{user}   (admin) end its sessions and drop it; 204
+GET    /api/addons/{id}/databases  databases inside a postgres, mysql or mariadb add-on:
+                                 {"addon","kind","databases":[{"name","main","size",
+                                 "apps":[{"app","role"}]}]}, the main one first; an app
+                                 makes one with "database" on its link; 409 while the
+                                 add-on is not running
+                                 ([Databases](/guide/database-users#a-database-per-app))
+DELETE /api/addons/{id}/databases/{database}   (admin) drop one with its data; 204;
+                                 409 while an app (also one in the trash) links to it,
+                                 422 for the main one
 GET    /api/addons/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/addons/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
@@ -3315,7 +3329,9 @@ the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
 (read-only) instead; link it twice for both
 (`{"addon": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
 `"pooled": true` connects through a postgres database's pooler (PgBouncer;
-the database needs `pooler`; not together with `replica`).
+the database needs `pooler`; not together with `replica` or `database`).
+`"database": "blog"` gives the app a database of its own inside the add-on
+([A database per app](/guide/database-users#a-database-per-app)).
 
 ```json
 PUT /api/apps/web

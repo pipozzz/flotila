@@ -42,6 +42,7 @@
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
   import DbUsers from '../components/DbUsers.svelte'
+  import InnerDatabases from '../components/InnerDatabases.svelte'
   import TempCredentials from '../components/TempCredentials.svelte'
   import SqlConsole from '../components/SqlConsole.svelte'
   import SchemaBrowser from '../components/SchemaBrowser.svelte'
@@ -373,7 +374,7 @@
           <div class="mt-6"><DbImport {id} name={detail.addon.name} kind={detail.addon.kind} /></div>
         {/if}
         {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(detail.addon.kind)}
-          <div class="mt-6"><Dumps {id} hasBackup={!!detail.addon.backup} /></div>
+          <div class="mt-6"><Dumps {id} kind={detail.addon.kind} hasBackup={!!detail.addon.backup} /></div>
         {/if}
       {:else}
         <div class="card h-40 animate-pulse"></div>
@@ -389,6 +390,7 @@
       <!-- What is set up once: who may use it, the engine, the version. -->
       <div class="grid gap-6 lg:grid-cols-2">
         <DbUsers db={id} />
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<InnerDatabases db={id} />{/if}
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
         {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
         {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}<DbParams {id} />{/if}

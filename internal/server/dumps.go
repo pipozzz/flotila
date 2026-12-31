@@ -48,6 +48,7 @@ type dumpRec struct {
 	Source   string    `json:"source"` // live | latest | a snapshot ID
 	Status   string    `json:"status"` // running | ready | failed | expired
 	Masked   bool      `json:"masked,omitempty"`
+	Database string    `json:"database,omitempty"` // one inside the add-on; "": its main one
 	Error    string    `json:"error,omitempty"`
 	File     string    `json:"file"`
 	Size     int64     `json:"size,omitempty"`
@@ -208,7 +209,10 @@ func dumpMasked(db *app.Database, asked *bool, admin bool) (bool, int, error) {
 }
 
 // createDump: POST /api/addons/{name}/dumps {"snapshot": "" | "latest" | ID,
-// "masked": bool (default: whether the database has masking rules)}.
+// "masked": bool (default: whether the database has masking rules),
+// "database": one inside the add-on}. Masking rules are the main
+// database's: a dump of another one is unmasked, for the project's admin
+// when there are rules.
 func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -217,6 +221,7 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Snapshot string `json:"snapshot"`
 		Masked   *bool  `json:"masked"`
+		Database string `json:"database"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
@@ -235,6 +240,19 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	if body.Snapshot != "" && db.Backup == nil {
 		httpErr(w, 422, errors.New("the database has no backups"))
 		return
+	}
+	if body.Database == db.Name {
+		body.Database = ""
+	}
+	if body.Database != "" {
+		if err := app.ValidInnerDB(db.Kind, db.Name, body.Database); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		if len(db.Masking) > 0 && body.Masked == nil {
+			httpErr(w, 422, fmt.Errorf("the masking rules do not cover the database %s: ask for an unmasked dump (masked: false, the project's admin)", body.Database))
+			return
+		}
 	}
 	masked, code, err := dumpMasked(db, body.Masked, who(r).roleIn(db.Project).Allows(auth.Admin))
 	if err != nil {
@@ -255,11 +273,14 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d := &dumpRec{ID: "dump-" + now.Format("20060102-150405") + "-" + randomHex(2), Source: "live", Status: "running",
-		File: render.DumpFileOf(db.Kind), By: who(r).Name, Created: now, Masked: masked}
+		File: render.DumpFileOf(db.Kind, body.Database), By: who(r).Name, Created: now, Masked: masked, Database: body.Database}
 	if body.Snapshot != "" {
 		d.Source = body.Snapshot
 	}
 	note := "dump " + d.ID + " from " + d.Source
+	if d.Database != "" {
+		note += " of the database " + d.Database
+	}
 	if masked {
 		note = "masked " + note
 	} else if len(db.Masking) > 0 {
@@ -267,7 +288,7 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	}
 	addAuditNote(r, note)
 	snap := body.Snapshot
-	job, err := render.DumpJob(db, d.ID, snap, masked)
+	job, err := render.DumpJob(db, d.ID, snap, masked, d.Database)
 	if err != nil {
 		httpErr(w, 422, err)
 		return
@@ -366,10 +387,14 @@ func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// dumpName is the download's file name: <db>[-masked]-<time>.<ext>.
+// dumpName is the download's file name: <db>[-<database>][-masked]-<time>.<ext>.
 func dumpName(db *app.Database, d *dumpRec) string {
-	ext := strings.TrimPrefix(d.File, "dump")
+	_, ext, _ := strings.Cut(d.File, ".")
+	ext = "." + ext
 	name := strings.ReplaceAll(db.ID, app.Sep, "-")
+	if d.Database != "" {
+		name += "-" + d.Database
+	}
 	if d.Masked {
 		name += "-masked"
 	}

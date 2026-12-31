@@ -498,13 +498,13 @@
   const queueDbs = $derived(Object.entries(links).filter(([, l]) => l.on).map(([id]) => envDbs.find((d) => d.id === id) ?? fleet.dbs.find((d) => d.id === id))
     .filter((d) => d && ['redis', 'valkey', 'rabbitmq'].includes(d.kind)).map((d) => ({ name: dbShort(d.id), kind: d.kind })))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', database: '', more: [], ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
   let cas = $state({}) // the saved client_auth CAs' facts per service (GET client_cas)
   function loadApp() {
     loading = true; loadError = null
-    for (const k of Object.keys(links)) links[k] = { ...links[k], on: false, role: '', ro: { ...links[k].ro, on: false } } // a reload starts from the stored links
+    for (const k of Object.keys(links)) links[k] = { ...links[k], on: false, role: '', database: '', more: [], ro: { ...links[k].ro, on: false } } // a reload starts from the stored links
     api.app(id).then(({ app: a, env_keys, service_env_keys, etag: et, client_cas }) => {
       etag = et ?? ''
       cas = client_cas ?? {}
@@ -523,16 +523,26 @@
       })
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
-      for (const l of a.addons ?? []) {
+      // The primary's links first: a replica's link shows next to its own.
+      for (const l of [...(a.addons ?? [])].sort((x, y) => !!x.replica - !!y.replica)) {
+        const cur = links[l.addon]
+        // The form edits one link per add-on; others (say, a second
+        // database inside it) are kept as they are.
+        if (cur && (l.replica ? cur.ro?.on || (cur.on && (cur.database ?? '') !== (l.database ?? '')) : cur.on)) {
+          const { name: _n, kind: _k, ...rest } = l
+          links[l.addon].more = [...(cur.more ?? []), rest]
+          continue
+        }
         const env = l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL')
         if (l.replica) { // the read-only endpoint, next to (or without) the primary's link
-          links[l.addon] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
+          links[l.addon] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, role: '', database: '', more: [] }
           links[l.addon].ro = { on: true, env }
           if (l.role) links[l.addon].role = l.role
+          if (l.database) links[l.addon].database = l.database
           continue
         }
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.addon] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, role: l.role ?? '', ro: links[l.addon]?.ro ?? { on: false, env: replicaEnv(env) } }
+        links[l.addon] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, role: l.role ?? '', database: l.database ?? '', more: cur?.more ?? [], ro: links[l.addon]?.ro ?? { on: false, env: replicaEnv(env) } }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -574,8 +584,27 @@
   const isAuto = (s) => !!sys.info?.apps_domain && s.domains.some((d) => d.endsWith('.' + sys.info.apps_domain))
 
   // ---- validation ----
+  // The name offered for an app's own database: the app's, unless it is
+  // the add-on's main one.
+  function innerName(app, main) {
+    const n = (String(app || 'app').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'app').slice(0, 44)
+    return n === main ? `${n}_app` : n
+  }
+  // A link's own user and database; a database of its own always has a user.
+  function linkUser(db, l) {
+    if (!roleKinds.includes(envDbs.find((d) => d.id === db)?.kind)) return { role: '', database: '' }
+    const database = l.ownDb || l.database ? (l.database ?? '').trim() : ''
+    return { role: l.role || (database ? 'owner' : ''), database }
+  }
   const errors = $derived.by(() => {
     const e = {}
+    for (const [db, l] of Object.entries(links)) {
+      const d = envDbs.find((x) => x.id === db)
+      if (!d || !roleKinds.includes(d.kind) || !(l.on || l.ro?.on) || !(l.ownDb || l.database)) continue
+      const n = (l.database ?? '').trim()
+      if (!/^[a-z][a-z0-9_]{0,47}$/.test(n)) e[`link.${db}.database`] = 'A lowercase letter, then lowercase letters, digits or _.'
+      else if (n === d.name) e[`link.${db}.database`] = "That is the add-on's main database."
+    }
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
     if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
@@ -1051,13 +1080,14 @@
     b.labels = tagsToLabels(labels)
     b.addons = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
-      const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
-      const pooled = !role && l.pooled && envDbs.find((d) => d.id === db)?.pooler
-      return { addon: db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}), ...(role ? { role } : {}) }
+      const { role, database } = linkUser(db, l)
+      const pooled = !role && !database && l.pooled && envDbs.find((d) => d.id === db)?.pooler
+      return { addon: db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}), ...(role ? { role } : {}), ...(database ? { database } : {}) }
     })
     for (const [db, l] of Object.entries(links)) {
-      const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
-      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.addons.push({ addon: db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}) })
+      const { role, database } = linkUser(db, l)
+      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.addons.push({ addon: db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}), ...(database ? { database } : {}) })
+      if (l.on || l.ro?.on) b.addons.push(...(l.more ?? []))
     }
     b.env_groups = envGroups
     b.secret_keys = secretKeys
@@ -1142,7 +1172,7 @@
       for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       toast(`Created ${nd.name}; saving the app…`)
       await refresh()
-      links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(nd.env.trim()) } }
+      links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', database: '', more: [], ro: { on: false, env: replicaEnv(nd.env.trim()) } }
       newDb = null
       return true
     } catch (e) {
@@ -2826,16 +2856,39 @@
                   {#if comp.length}<p class="basis-full text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
                 {/if}
                 {#if roleKinds.includes(d.kind) && (l.on || l.ro?.on)}
+                  {@const own = !!(l.ownDb || l.database)}
+                  {@const de = err(`link.${d.id}.database`)}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
-                    <label for="dbrole-{d.id}" class="text-[13px] font-medium">User</label>
+                    <label for="dbdb-{d.id}" class="w-16 text-[13px] font-medium">Database</label>
+                    <select id="dbdb-{d.id}" class="input h-9 w-56 text-[13px]" value={own ? 'own' : ''} onchange={(e) => {
+                      l.ownDb = e.currentTarget.value === 'own'
+                      l.database = l.ownDb ? innerName(name, d.name) : ''
+                      if (l.ownDb) { l.pooled = false; l.role ||= 'owner' }
+                    }}>
+                      <option value="">Main ({d.name})</option>
+                      <option value="own">One inside the add-on</option>
+                    </select>
+                    {#if own}
+                      <label class="sr-only" for="dbdbn-{d.id}">Name of the database inside {d.name}</label>
+                      <input id="dbdbn-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.database} maxlength="48" autocomplete="off" spellcheck="false"
+                        aria-invalid={!!de} aria-describedby={de ? `dbdbn-${d.id}-err` : undefined} />
+                      <span class="min-w-48 flex-1 text-[12.5px] text-muted">Made when you save, closed to apps that do not link to it. Give another app the same name to share it.</span>
+                      {#if de}<p id="dbdbn-{d.id}-err" class="basis-full text-[12px] text-bad">{de}</p>{/if}
+                    {/if}
+                  </div>
+                  <div class="flex basis-full flex-wrap items-center gap-3">
+                    <label for="dbrole-{d.id}" class="w-16 text-[13px] font-medium">User</label>
                     <select id="dbrole-{d.id}" class="input h-9 w-56 text-[13px]" bind:value={l.role} onchange={() => { if (l.role) l.pooled = false }}>
-                      <option value="">Shared (full access)</option>
+                      {#if !own}<option value="">Shared (full access)</option>{/if}
                       <option value="owner">Own user: owner</option>
                       <option value="readwrite">Own user: read and write</option>
                       <option value="readonly">Own user: read only</option>
                     </select>
                     <span class="min-w-48 flex-1 text-[12.5px] text-muted">{l.role === 'owner' ? 'Creates and changes tables (migrations); owns them. One owner per database.' : l.role === 'readwrite' ? 'Reads and writes rows; cannot change the schema.' : l.role === 'readonly' ? 'Only reads: for reports and dashboards.' : 'The database\'s own user, like every app with the shared user.'}</span>
                   </div>
+                  {#if l.more?.length}
+                    <p class="basis-full text-[12.5px] text-faint">Also linked, kept as it is: {#each l.more as x, i (i)}{i ? ', ' : ''}<span class="mono">{x.env || 'DATABASE_URL'}</span>{x.database ? ` (database ${x.database})` : ''}{/each}. Change it in flotila.yaml or the API.</p>
+                  {/if}
                 {/if}
                 {#if d.pooler && l.on && !l.role}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">

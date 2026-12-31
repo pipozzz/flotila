@@ -23,6 +23,7 @@ flotila addon connect shop/production/main -ttl 30 -m "fix order 1234"   # a use
 | Section | For |
 | --- | --- |
 | [Users per app](#users-per-app) | each app its own user with owner, readwrite or readonly rights; [users made by hand](#users-made-by-hand) for tools |
+| [A database per app](#a-database-per-app) | several apps on one add-on, each with a database of its own |
 | [Temporary credentials](#temporary-credentials) | a person's own user for 15 minutes to a day, revoked on time |
 | [Password rotation](#password-rotation) | a new password on a schedule, apps restarted with it |
 | [Data masking](#data-masking) | rules that rewrite personal data in previews, copies, clones and dumps |
@@ -119,6 +120,61 @@ rotate, delete for admins), with `flotila addon users DB` and managed with
 - Deleting ends the user's sessions and drops it; Postgres hands what it
   owned to the shared user. Creating, rotating and deleting are
   `db_user` events and in the audit log.
+
+## A database per app
+
+Small apps rarely need a database server each. Link them to the same
+Postgres, MySQL or MariaDB add-on and give each link a `database`: the app
+gets a database of its own inside the add-on, with its own user, and cannot
+open the others.
+
+```
+PUT /api/apps/shop--production--blog
+{"addons": [{"addon": "shop--production--main", "database": "blog"}], …}
+
+PUT /api/apps/shop--production--wiki
+{"addons": [{"addon": "shop--production--main", "database": "wiki"}], …}
+
+GET /api/addons/shop--production--main/databases
+{"addon": "…", "kind": "postgres", "databases": [
+  {"name": "main", "main": true, "size": 412000000, "apps": []},
+  {"name": "blog", "size": 8200000, "apps": [{"app": "shop--production--blog", "role": "owner"}]}, …]}
+```
+
+In the UI: app → Edit → Add-ons → a linked database → **Database**. The
+add-on's Settings tab lists the databases inside, their sizes and the apps
+that use them. In `flotila.yaml` and Terraform it is the link's `database`.
+
+- **Made on save.** flotila makes the database and the app's user when you
+  save the app, before it deploys. `DATABASE_URL` and `env_parts` name them.
+- **Names**: a lowercase letter, then lowercase letters, digits or `_` (at
+  most 48), not the add-on's main database.
+- **Sharing one.** Give a second app the same `database` and the
+  [role](#users-per-app) `readwrite` or `readonly`. Without a role a link
+  with a `database` is its `owner`, and each database has one owner.
+- **Closed to each other.** An app's user can only connect to the databases
+  the app links to. On Postgres the main database closes to them too; users
+  that existed before keep their access to it. An app without a role still
+  signs in as the shared user `app`, which administers the whole server on
+  Postgres and may use every database on MySQL and MariaDB: give links on a
+  shared add-on a role or a database.
+- **Backups hold them all.** A snapshot has every database of the add-on, and
+  restores, clones, restore drills and major upgrades bring them all back.
+  See [Backups](/guide/database-backups#databases-inside-an-add-on).
+- **Never dropped by flotila.** Unlinking or deleting the app leaves its
+  database. The project's admin deletes one no app links to: **Databases
+  inside** → Delete, or `DELETE /api/addons/{id}/databases/{database}`. An app
+  in the trash still counts as linked.
+
+The apps share more than the disk: memory, connections, restarts, password
+rotation and major upgrades are the add-on's. Keep an app that is busy, or
+must not go down with the others, on an add-on of its own.
+
+These work with the main database only: the SQL console, the schema browser,
+query insights, [temporary credentials](#temporary-credentials),
+[masking](#data-masking), imports, restoring single tables, the connection
+pooler and <code v-pre>${{db.URL}}</code> references. `flotila dev` skips a
+link with a `database`.
 
 ## Temporary credentials
 

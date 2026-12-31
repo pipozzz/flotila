@@ -519,6 +519,8 @@ var routeScopes = map[string]string{
 	"DELETE /api/addons/{name}/dumps/{id}":                   scopeDB,
 	"POST /api/addons/{name}/dumps/{id}/link":                scopeDB,
 	"GET /api/addons/{name}/extensions":                      scopeDB,
+	"GET /api/addons/{name}/databases":                       scopeDB,
+	"DELETE /api/addons/{name}/databases/{database}":         scopeDB,
 	"DELETE /api/addons/{name}/extensions/{ext}":             scopeDB,
 	"GET /api/addons/{name}/insights":                        scopeDB,
 	"GET /api/addons/{name}/insights/indexes/advice":         scopeDB,

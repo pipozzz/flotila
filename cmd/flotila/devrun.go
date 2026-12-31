@@ -205,6 +205,10 @@ func cmdDevRun(args []string) error {
 			fmt.Fprintf(os.Stderr, "Skipped %s (%s): no temporary credentials for %s (postgres, mysql and mariadb only)\n", name, l.Kind, l.Kind)
 			continue
 		}
+		if l.Database != "" {
+			fmt.Fprintf(os.Stderr, "Skipped %s: temporary credentials are for its main database, the link uses %s\n", name, l.Database)
+			continue
+		}
 		conn, ok := conns[l.DB]
 		if !ok {
 			if interrupted() {

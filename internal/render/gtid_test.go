@@ -33,7 +33,7 @@ func TestMysqldumpWithoutGTID(t *testing.T) {
 			}
 		}
 	}
-	if n < 5 {
+	if n < 4 {
 		t.Fatalf("%d calls found", n)
 	}
 }
