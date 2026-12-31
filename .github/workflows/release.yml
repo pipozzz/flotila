@@ -96,7 +96,7 @@ jobs:
               tar -C "$d" -czf "dist/flotila_${v}_${os}_${arch}.tar.gz" flotila
             done
           done
-          cp deploy/bootstrap.sh dist/
+          cp deploy/bootstrap.sh deploy/storage-server.sh dist/
           cd dist && sha256sum -- * > SHA256SUMS
       - name: Release
         env:

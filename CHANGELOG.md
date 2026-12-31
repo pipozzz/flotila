@@ -16,15 +16,18 @@ the full text with links to the docs.
 ### Breaking / action needed
 
 - The control plane's ACL policy (`deploy/acl/flotila-cp.hcl`) has new
-  rules for shared storage; `bootstrap.sh` applies it as usual.
+  rules for shared storage; `bootstrap.sh` applies it as usual. Shared
+  storage works only on nodes where this release's `bootstrap.sh` ran.
 
 ### Added
 
-- **Shared storage, first part (preview, API only)**: volumes that are not
+- **Shared storage, first part (preview)**: volumes that are not
   tied to a node, on JuiceFS with an S3 bucket and a Postgres pair outside
-  Nomad. The control plane signs the nodes in, runs the CSI plugin and moves
-  a volume when Nomad reports its node down. Apps cannot use it yet, and
-  the servers and node daemons are not installed by flotila yet
+  Nomad. flotila installs the database servers (one command per machine,
+  `storage-server.sh`) with Patroni, a firewall, certificates and backups to
+  a second bucket, and the daemon on each node; the new Shared storage page
+  sets it up and shows its state. It moves a volume when Nomad
+  reports its node down. Apps cannot use it yet
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
 - **Logos and stars in the template gallery.** Templates from the official
   registry show their project's logo and GitHub stars, sort by them or A–Z,

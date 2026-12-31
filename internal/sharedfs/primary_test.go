@@ -85,7 +85,7 @@ func TestPrimary(t *testing.T) {
 	}()
 	trust := atomic.Value{}
 	trust.Store(good.pem())
-	p := NewPrimary([]string{"127.0.0.1"}, func() []byte { return trust.Load().([]byte) })
+	p := NewPrimary([]string{"127.0.0.1", "127.0.0.1"}, func() []byte { return trust.Load().([]byte) })
 	_, p.PGPort, _ = net.SplitHostPort(pg.Addr().String())
 	_, p.APIPort, _ = net.SplitHostPort(api.Listener.Addr().String())
 	var told []string

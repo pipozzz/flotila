@@ -42,6 +42,7 @@ export const navSections = [
     { id: 'notifications', title: 'Notifications', icon: 'send', to: () => href.notifications(), match: (c) => c.name === 'notifications' },
     { id: 'cluster', title: 'Cluster', find: 'Cluster: nodes and servers', icon: 'server', to: () => href.cluster(), match: (c) => c.name === 'cluster' },
     { id: 'edge', title: 'Edge', find: 'Edge: nodes, certificates, routes, CrowdSec', icon: 'globe', to: () => href.edge(), match: (c) => c.name === 'edge' },
+    { id: 'storage', title: 'Shared storage', find: 'Shared storage: volumes not tied to a node', icon: 'layers', to: () => href.storage(), match: (c) => c.name === 'storage' },
     { id: 'components', title: 'Components', find: 'Components: edge, logs, tracing, autoscaler, registry, snapshots', icon: 'box', to: () => href.components(), match: (c) => c.name === 'components' },
     { id: 'autoscaling', title: 'Autoscaling', find: 'Cluster autoscaling', icon: 'scale', feature: 'autoscaling', to: () => href.groups(), match: (c) => c.name.startsWith('group') },
     { id: 'system', title: 'System', find: 'System: release, schema, backups', icon: 'info', to: () => href.system(), match: (c) => c.name === 'system' },

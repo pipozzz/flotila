@@ -7,10 +7,30 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/pipozzz/flotila/internal/sharedfs"
 )
+
+// localListener is the socket systemd keeps for the daemon
+// (flotila-storage.socket): while the daemon restarts, connections of the
+// mounts wait in its queue. Refused ones would be I/O errors in the apps.
+func localListener(addr string) (net.Listener, error) {
+	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) || os.Getenv("LISTEN_FDS") != "1" {
+		return net.Listen("tcp", addr)
+	}
+	const fd = 3            // SD_LISTEN_FDS_START
+	syscall.CloseOnExec(fd) // the mounts are children
+	f := os.NewFile(fd, "flotila-storage.socket")
+	defer f.Close()
+	l, err := net.FileListener(f)
+	if err == nil && l.Addr().String() != addr {
+		return nil, errors.Join(errors.New("flotila-storage.socket listens on "+l.Addr().String()+", not on "+addr), l.Close())
+	}
+	return l, err
+}
 
 func storageNode(ctx context.Context, path string) error {
 	c, err := readStorageConfig(path)
@@ -27,12 +47,13 @@ func storageNode(ctx context.Context, path string) error {
 	p := sharedfs.NewPrimary(servers, func() []byte { b, _ := os.ReadFile(c.CA); return b })
 	p.Changed = func(l []string) { writeServers(c.StateDir, l) }
 	go p.Run(ctx)
-	local, err := net.Listen("tcp", c.Local)
+	local, err := localListener(c.Local)
 	if err != nil {
 		return err
 	}
 	fail := make(chan error, 2)
-	go func() { fail <- p.Serve(local) }()
+	served := make(chan struct{})
+	go func() { defer close(served); fail <- p.Serve(ctx, local) }()
 
 	db, err := sharedfs.Open(ctx, p, c.Role, c.Password, 8)
 	if err != nil {
@@ -59,7 +80,8 @@ func storageNode(ctx context.Context, path string) error {
 	}()
 	slog.Info("shared storage daemon", "node", c.NodeID)
 	select {
-	case <-ctx.Done(): // the mounts go on
+	case <-ctx.Done(): // the mounts go on, once their transactions are done
+		<-served
 		return nil
 	case err := <-fail:
 		return err

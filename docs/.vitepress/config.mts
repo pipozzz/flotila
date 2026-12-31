@@ -14,19 +14,18 @@ export default defineConfig({
   // https://flotila.dev/bootstrap.sh is deploy/bootstrap.sh from main and
   // /v<version>/bootstrap.sh the one from each release tag (the join command a
   // node prints pins its own release). pages.yml rebuilds the site when the
-  // script changes and release.yml after each tag.
+  // script changes and release.yml after each tag. The same for
+  // storage-server.sh, which installs a database server of shared storage.
   buildEnd(site) {
-    copyFileSync(resolve(site.root, '../deploy/bootstrap.sh'), resolve(site.outDir, 'bootstrap.sh'))
+    const scripts = ['bootstrap.sh', 'storage-server.sh']
+    for (const s of scripts) copyFileSync(resolve(site.root, '../deploy', s), resolve(site.outDir, s))
     const git = (...args: string[]) => execFileSync('git', args, { cwd: site.root, encoding: 'utf8' })
     for (const tag of git('tag', '--list', 'v*').split('\n').filter(Boolean)) {
-      let script: string
-      try {
-        script = git('show', `${tag}:deploy/bootstrap.sh`)
-      } catch {
-        continue // a release from before bootstrap.sh
+      for (const s of scripts) {
+        if (!git('ls-tree', '--name-only', tag, `:/deploy/${s}`)) continue // a release from before it
+        mkdirSync(resolve(site.outDir, tag), { recursive: true })
+        writeFileSync(resolve(site.outDir, tag, s), git('show', `${tag}:deploy/${s}`))
       }
-      mkdirSync(resolve(site.outDir, tag), { recursive: true })
-      writeFileSync(resolve(site.outDir, tag, 'bootstrap.sh'), script)
     }
   },
   head: [

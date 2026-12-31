@@ -54,6 +54,7 @@ const pages = [
   { name: 'templates', route: '#/templates' },
   { name: 'logs', route: '#/logs' },
   { name: 'edge', route: '#/edge' },
+  { name: 'storage', route: '#/storage' },
   { name: 'events', route: '#/events' },
   { name: 'uptime', route: '#/uptime' },
   { name: 'incidents', route: '#/incidents' },

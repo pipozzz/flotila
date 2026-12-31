@@ -481,13 +481,24 @@ GET    /api/shared-storage       configured, servers, user, endpoint, region, bu
                                  passwords and keys), ca_expires, status (ok, warn, fail),
                                  problems, primary, members (the database servers with role,
                                  state, lag), nodes (sign_in, ready), volumes (state, the node
-                                 that holds it, the node that waits) (admin); see
-                                 [Shared storage](/guide/shared-storage)
+                                 that holds it, the node that waits); with managed also hosts,
+                                 backup (without keys) and installed (each server flotila
+                                 installs: state, role, versions, last_backup, backup_error,
+                                 disk) (admin); see [Shared storage](/guide/shared-storage)
 PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","password","ca":"<PEM>",
                                  "endpoint","region","bucket","access_key","secret_key"}: signs in
                                  and writes a test object before saving (422); omitted secrets and
                                  CA are kept; 409 for another bucket or keys while there are
-                                 volumes (admin)
+                                 volumes. {"managed":true,"endpoint","bucket",…,"backup":
+                                 {"endpoint","region","bucket","path","access_key","secret_key"}}:
+                                 flotila installs the database servers and makes the CA and the
+                                 passwords itself (admin)
+POST   /api/shared-storage/servers   {"address":"10.0.0.31"} → {name, address, command, expires}:
+                                 a database server; run the command on it as root within a
+                                 day. The same address again: a new command (admin)
+DELETE /api/shared-storage/servers/{name}   its database stops, its data stays; 409 while no
+                                 other server is known to have all the data (?force=true) (admin)
+POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
 DELETE /api/shared-storage       409 while there are volumes, or while it is not known whether
                                  there are (?force=true removes it then); the servers and the
                                  bucket stay (admin)
@@ -3401,4 +3412,3 @@ Every response carries browser security headers (`Content-Security-Policy`,
 `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and
 `Strict-Transport-Security` over https); routes with a policy of their own,
 such as public status pages, keep theirs. They only matter to browsers:
-see [hardening](/guide/hardening#browser-security-headers).

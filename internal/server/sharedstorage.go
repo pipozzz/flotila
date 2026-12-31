@@ -247,6 +247,14 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, sharedLease-10*time.Second) // within the lease
 	defer cancel()
+	if rec.Managed {
+		if err := s.syncStorageServers(rec, now); err != nil {
+			return err
+		}
+		if len(rec.Servers) == 0 {
+			return nil // none installed yet
+		}
+	}
 	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c))
 }
 
@@ -258,6 +266,9 @@ func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage,
 		return err
 	}
 	servers := slices.Sorted(slices.Values(c.primary.Servers()))
+	if rec.Managed {
+		servers = slices.Sorted(slices.Values(rec.Servers))
+	}
 	if !sameServers(servers, rec.Servers) { // one was replaced
 		next := *rec
 		next.Servers = servers
@@ -301,7 +312,7 @@ func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage,
 		if there[id] {
 			continue
 		}
-		if err := errors.Join(c.store.RemoveNode(ctx, role), s.store.DeleteStorageNode(id)); err != nil {
+		if err := errors.Join(c.store.RemoveNode(ctx, role), s.store.DeleteStorageNode(id), s.store.DeleteStorageReport(id)); err != nil {
 			errs = append(errs, fmt.Errorf("removing node %s: %w", id, err))
 			continue
 		}
@@ -317,14 +328,14 @@ func (s *Server) syncStorageNode(ctx context.Context, id string, servers []strin
 	if err != nil {
 		return err
 	}
-	if cur != nil && cur.Ready && known && slices.Equal(cur.Servers, servers) && cur.CA == ca {
+	if cur != nil && cur.Ready && known && slices.Equal(cur.Servers, servers) && cur.CA == ca && cur.Version == releaseVersion() {
 		return nil
 	}
 	next := &store.StorageNode{NodeID: id, Role: storageRole(id), Password: store.NewPassword()}
 	if cur != nil {
 		next = cur
 	}
-	next.Servers, next.CA = servers, ca
+	next.Servers, next.CA, next.Version = servers, ca, releaseVersion()
 	put := func() error {
 		if err := s.store.PutStorageNode(next); err != nil {
 			return err
@@ -399,6 +410,9 @@ type sharedNodeView struct {
 	SignIn bool `json:"sign_in"`
 	// Ready: its storage daemon answers Nomad, so volumes mount there.
 	Ready bool `json:"ready"`
+	// Agent: what the node agent says about the daemon it installs.
+	Agent   string `json:"agent,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type sharedVolumeView struct {
@@ -415,6 +429,7 @@ type sharedStorageView struct {
 	Problems  []string           `json:"problems,omitempty"` // the worst first
 	Primary   string             `json:"primary,omitempty"`
 	Members   []sharedfs.Member  `json:"members,omitempty"`
+	Installed []storageHostView  `json:"installed,omitempty"`
 	Nodes     []sharedNodeView   `json:"nodes,omitempty"`
 	Volumes   []sharedVolumeView `json:"volumes,omitempty"`
 }
@@ -445,8 +460,17 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 	for _, n := range nodes {
 		names[n.ID] = n.Name
 	}
+	reports, rerr := s.store.StorageReports()
+	if rerr != nil {
+		warn("reports: %v", rerr)
+	}
+	if rec.Managed {
+		v.Installed = storageHosts(rec, reports, time.Now(), fail, warn)
+	}
 	if c == nil {
 		fail("%v", err)
+	} else if rec.Managed && len(rec.Servers) == 0 {
+		// storageHosts said so
 	} else {
 		known, dbErr := s.sharedDatabase(ctx, rec, c, v, names)
 		if dbErr != nil {
@@ -471,10 +495,15 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 		}
 		var not []string
 		for _, n := range nodes {
-			nv := sharedNodeView{ID: n.ID, Name: n.Name, Status: n.Status, SignIn: known[n.ID] != "", Ready: healthy[n.ID]}
+			nv := sharedNodeView{ID: n.ID, Name: n.Name, Status: n.Status, SignIn: known[n.ID] != "", Ready: healthy[n.ID],
+				Agent: reports[n.ID]["state"], Message: reports[n.ID]["message"]}
 			v.Nodes = append(v.Nodes, nv)
 			if n.Status == api.NodeStatusReady && !nv.Ready && perr == nil {
-				not = append(not, n.Name)
+				why := n.Name
+				if nv.Message != "" {
+					why += " (" + nv.Message + ")"
+				}
+				not = append(not, why)
 			}
 		}
 		if len(not) > 0 {
@@ -587,21 +616,25 @@ func (s *Server) getSharedStorage(w http.ResponseWriter, r *http.Request) {
 }
 
 type sharedStorageBody struct {
-	Servers   []string `json:"servers"`
-	User      string   `json:"user"`
-	Password  string   `json:"password"`
-	CA        string   `json:"ca"`
-	Endpoint  string   `json:"endpoint"`
-	Region    string   `json:"region"`
-	Bucket    string   `json:"bucket"`
-	AccessKey string   `json:"access_key"`
-	SecretKey string   `json:"secret_key"`
+	// Managed: flotila installs the database servers; servers, user,
+	// password and ca are its own then.
+	Managed   bool               `json:"managed"`
+	Backup    *storageBackupBody `json:"backup"`
+	Servers   []string           `json:"servers"`
+	User      string             `json:"user"`
+	Password  string             `json:"password"`
+	CA        string             `json:"ca"`
+	Endpoint  string             `json:"endpoint"`
+	Region    string             `json:"region"`
+	Bucket    string             `json:"bucket"`
+	AccessKey string             `json:"access_key"`
+	SecretKey string             `json:"secret_key"`
 }
 
 var pgUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
 func checkSharedStorage(r *store.SharedStorage) error {
-	if len(r.Servers) == 0 || len(r.Servers) > 5 {
+	if len(r.Servers) == 0 && !r.Managed || len(r.Servers) > 5 {
 		return errors.New("servers: the IP addresses of the database servers (1 to 5)")
 	}
 	for i, h := range r.Servers {
@@ -628,19 +661,23 @@ func checkSharedStorage(r *store.SharedStorage) error {
 	if time.Until(caExpiry(r.CA)) <= 0 {
 		return errors.New("ca: expired")
 	}
-	if !s3BucketRe.MatchString(r.Bucket) {
+	return checkStorageBucket(r.Endpoint, r.Region, r.Bucket, r.AccessKey, r.SecretKey)
+}
+
+func checkStorageBucket(endpoint, region, bucket, access, secret string) error {
+	if !s3BucketRe.MatchString(bucket) {
 		return errors.New("bucket: not a bucket name")
 	}
-	if r.Region != "" && !s3RegionRe.MatchString(r.Region) {
+	if region != "" && !s3RegionRe.MatchString(region) {
 		return errors.New("region: not a region")
 	}
-	if r.AccessKey == "" || r.SecretKey == "" {
+	if access == "" || secret == "" {
 		return errors.New("access_key and secret_key are required")
 	}
-	if r.Endpoint == "" {
+	if endpoint == "" {
 		return nil
 	}
-	u, err := url.Parse(r.Endpoint)
+	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil || u.Fragment != "" {
 		return errors.New("endpoint: https://<host> of the S3 service, without the bucket")
 	}
@@ -649,7 +686,7 @@ func checkSharedStorage(r *store.SharedStorage) error {
 			return errors.New("endpoint: https is required (http only to a private IP address)")
 		}
 	}
-	if err := netguard.Private.CheckURL(r.Endpoint); err != nil {
+	if err := netguard.Private.CheckURL(endpoint); err != nil {
 		return fmt.Errorf("endpoint: %w", err)
 	}
 	return nil
@@ -658,13 +695,30 @@ func checkSharedStorage(r *store.SharedStorage) error {
 // trySharedStorage signs in and writes a test object, so that a wrong
 // setting never gets to the nodes.
 func (s *Server) trySharedStorage(ctx context.Context, r *store.SharedStorage) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if !r.Managed { // its own servers may be starting right now
+		if err := s.tryDatabase(ctx, r); err != nil {
+			return err
+		}
+	}
+	if err := s3check.Check(ctx, s3check.Config{Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket, AccessKey: r.AccessKey, SecretKey: r.SecretKey}, "", nil); err != nil {
+		return fmt.Errorf("bucket: %w", err)
+	}
+	if b := r.Backup; b != nil {
+		if err := s3check.Check(ctx, s3check.Config{Endpoint: b.Endpoint, Region: b.Region, Bucket: b.Bucket, AccessKey: r.BackupAccessKey, SecretKey: r.BackupSecretKey}, b.Path+"/", nil); err != nil {
+			return fmt.Errorf("backup: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Server) tryDatabase(ctx context.Context, r *store.SharedStorage) error {
 	c, err := s.openShared(r)
 	if err != nil {
 		return err
 	}
 	defer c.stop()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	if err := c.primary.Await(ctx); err != nil {
 		return fmt.Errorf("servers: %w answers on port 8008 of %s with a certificate of this CA", err, strings.Join(r.Servers, ", "))
 	}
@@ -674,9 +728,6 @@ func (s *Server) trySharedStorage(ctx context.Context, r *store.SharedStorage) e
 	}
 	if !super {
 		return fmt.Errorf("user: %s must be a superuser of this database server (it makes a role per mount and ends its sessions)", r.User)
-	}
-	if err := s3check.Check(ctx, s3check.Config{Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket, AccessKey: r.AccessKey, SecretKey: r.SecretKey}, "", nil); err != nil {
-		return fmt.Errorf("bucket: %w", err)
 	}
 	return nil
 }
@@ -713,6 +764,10 @@ func (s *Server) putSharedStorage(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(b.CA) == "" {
 			next.CA = old.CA
 		}
+	}
+	if err := manageStorage(next, old, &b, time.Now()); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	if err := checkSharedStorage(next); err != nil {
 		httpErr(w, 422, err)
@@ -792,7 +847,10 @@ func (s *Server) deleteSharedStorage(w http.ResponseWriter, r *http.Request) {
 	ids, err := s.store.ListStorageNodes()
 	errs = append(errs, err)
 	for _, id := range ids {
-		errs = append(errs, s.store.DeleteStorageNode(id))
+		errs = append(errs, s.store.DeleteStorageNode(id), s.store.DeleteStorageReport(id))
+	}
+	for _, h := range rec.Hosts {
+		errs = append(errs, s.retireStorageServer(h.Name))
 	}
 	if err := errors.Join(errs...); err != nil {
 		httpErr(w, 502, err)

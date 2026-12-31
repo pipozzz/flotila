@@ -16,6 +16,7 @@ working without it.
 | Continuous profiling | `flotila-profiles` (flotila-system) | [flame graphs](/guide/profiling) per app and service; while it runs, deploys set the `PYROSCOPE_*` env |
 | Autoscaler and metrics | `flotila-autoscaler` (flotila-system) | app autoscaling, metrics history, `error_rate`, `latency_high` and [SLO](/guide/slo) alerts |
 | Raft snapshots | `flotila-snapshot` (flotila-ops) | [disaster recovery](/guide/disaster-recovery); installed by `bootstrap.sh`, not from this page |
+| Shared storage | `flotila-storage-csi` (flotila-system) | [volumes not tied to a node](/guide/shared-storage) (preview; managed on the Shared storage page) |
 | CrowdSec | `flotila-crowdsec` (flotila-system) | blocking attackers at the edge (managed on the Edge page) |
 
 Each card shows the health:

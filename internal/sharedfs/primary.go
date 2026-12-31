@@ -37,7 +37,13 @@ type Primary struct {
 
 // NewPrimary: servers are IP addresses, ca returns PEM certificates.
 func NewPrimary(servers []string, ca func() []byte) *Primary {
-	return &Primary{CA: ca, PGPort: "5432", APIPort: "8008", Every: time.Second, servers: slices.Clone(servers), conns: map[net.Conn]string{}}
+	var l []string // each once: two that say "primary" are a change under way
+	for _, h := range servers {
+		if !slices.Contains(l, h) {
+			l = append(l, h)
+		}
+	}
+	return &Primary{CA: ca, PGPort: "5432", APIPort: "8008", Every: time.Second, servers: l, conns: map[net.Conn]string{}}
 }
 
 func (p *Primary) tls(host string) *tls.Config {
@@ -259,29 +265,4 @@ func (p *Primary) Dial(ctx context.Context) (net.Conn, error) {
 	}
 	p.conns[t] = host
 	return &tracked{t, p}, nil
-}
-
-// Serve passes local connections (the mounts') to the primary.
-func (p *Primary) Serve(l net.Listener) error {
-	for {
-		a, err := l.Accept()
-		if err != nil {
-			return err
-		}
-		go func() {
-			defer a.Close()
-			b, err := p.Dial(context.Background())
-			if err != nil {
-				time.Sleep(200 * time.Millisecond) // JuiceFS tries again at once
-				return
-			}
-			defer b.Close()
-			go func() {
-				io.Copy(b, a)
-				b.Close()
-				a.Close()
-			}()
-			io.Copy(a, b)
-		}()
-	}
 }

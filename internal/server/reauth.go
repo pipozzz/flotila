@@ -104,6 +104,8 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"PUT /api/backups/repository":                      nil,
 	"PUT /api/shared-storage":                          nil,
 	"DELETE /api/shared-storage":                       nil,
+	"POST /api/shared-storage/servers":                 nil,
+	"DELETE /api/shared-storage/servers/{name}":        nil,
 	"POST /api/shared-storage/volumes/{name}/detach":   nil,
 	"POST /api/backups/repositories/{repo}/rotate-key": nil,
 	// Keeping a job someone changed outside flotila (jobdrift.go).

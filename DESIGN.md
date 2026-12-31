@@ -4310,6 +4310,22 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
 - **The mounts belong to a daemon outside Nomad**; the CSI plugin job only
   passes calls to its socket. Updating or losing the plugin's container
   does not touch a mount, and the job needs no privileges.
+- **Database servers are set up from a document.** flotila keeps one per
+  server in `flotila/cluster/storage/servers/<name>` (strings only) and
+  `deploy/storage-server.sh`, as an agent on the machine, applies it: it
+  checks every value against a pattern before it reaches a configuration
+  file. A server joins with a JWT for its name only, then reads with a token
+  that sees these documents and nothing else. What flotila may not read, the
+  cluster's Consul key, comes from `bootstrap/join-storage`, written by
+  bootstrap.sh. Names are never used twice, and each setup has an ID in the
+  Patroni scope and the backup path, so an old server or an earlier setup's
+  data cannot mix with a new one.
+- **Mounts reach Postgres through the daemon, which speaks its protocol**
+  (`sharedfs/proxy.go`). JuiceFS hands a lost connection to the app as an I/O
+  error and repeats a transaction only for "bad connection". The proxy
+  answers that when the primary goes away, but not once a COMMIT was sent:
+  whether that one happened is unknown. systemd holds the listening socket,
+  so a restart of the daemon (each release) makes connections wait.
 - **The bucket and its keys are fixed while volumes exist**: JuiceFS keeps
   them in each volume's metadata. Rotating them is not solved yet.
 

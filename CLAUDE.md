@@ -2708,8 +2708,18 @@ secrets in `flotila/shared-storage`, a node's sign-in in
 `flotila/cluster/storage/nodes/<id>` (written not ready, then the role, then
 ready); grants every second on every replica without a lease (check-and-set;
 only from a node Nomad calls down), a 30 s sync under one; health check
-`shared_storage`; the bucket and keys fixed while volumes exist; not yet:
-installing servers and daemons, UI, app volumes; `server/sharedstorage.go`,
+`shared_storage`; the bucket and keys fixed while volumes exist; `managed`:
+flotila makes the CA, certificates and passwords and installs up to 3
+database servers (`POST/DELETE .../servers[/{name}]`, `POST .../backup`)
+with `deploy/storage-server.sh` (install and agent in one; settings from
+`flotila/cluster/storage/servers/<name>`, reports in
+`flotila/cluster/storage/reports/`, `setup` separates setups, names never
+reused); the node agent's `storage_step` (`AGENT_VERSION=4`) installs JuiceFS
+and the daemon with `flotila-storage.socket`; the daemon's Postgres proxy
+turns a lost primary into JuiceFS' "bad connection" unless a COMMIT is under
+way (`sharedfs/proxy.go`); page `#/storage` `routes/Storage.svelte` (mock
+`?mock&nostorage`); not yet: app volumes, restore, copies of the
+data bucket; `server/sharedstorage.go`, `server/storageservers.go`,
 `store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
 docs/guide/shared-storage.md).
 

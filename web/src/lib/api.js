@@ -1096,6 +1096,15 @@ export const api = {
   enableScim: (name) => req('POST', `/api/sso/providers/${enc(name)}/scim`),
   disableScim: (name) => req('DELETE', `/api/sso/providers/${enc(name)}/scim`),
   registries: () => req('GET', '/api/registries'),
+  // Shared storage (admin): {configured, managed, status, problems, installed, members, nodes, volumes, backup}.
+  // A server's answer has the command to run on it; force: although the data may lose its last copy.
+  sharedStorage: () => req('GET', '/api/shared-storage'),
+  putSharedStorage: (body) => req('PUT', '/api/shared-storage', body),
+  deleteSharedStorage: (force) => req('DELETE', `/api/shared-storage${force ? '?force=true' : ''}`),
+  addStorageServer: (address) => req('POST', '/api/shared-storage/servers', { address }),
+  removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
+  backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
+  detachSharedVolume: (name) => req('POST', `/api/shared-storage/volumes/${enc(name)}/detach`),
   // The edge (admin): nodes, settings, routes, certificates (checked from
   // outside; cached 2 min unless refresh).
   edge: () => req('GET', '/api/edge'),

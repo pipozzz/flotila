@@ -12,10 +12,14 @@ import (
 //
 //	flotila/shared-storage               the database servers and the bucket
 //	flotila/cluster/storage/nodes/<id>   what the daemon on a node signs in with
+//	flotila/cluster/storage/servers/<n>  a database server flotila installed (deploy/storage-server.sh)
+//	flotila/cluster/storage/reports/<x>  what a node's agent or such a server says
 //	flotila/cluster/storage/lease        the loop that keeps the nodes in line
 const (
 	sharedStoragePath     = "flotila/shared-storage"
 	sharedStorageNodes    = "flotila/cluster/storage/nodes/"
+	sharedStorageServers  = "flotila/cluster/storage/servers/"
+	sharedStorageReports  = "flotila/cluster/storage/reports/"
 	sharedStorageSecrets  = "secrets"
 	sharedStorageSettings = "settings"
 )
@@ -29,6 +33,15 @@ type SharedStorage struct {
 	Region   string   `json:"region,omitempty"`
 	Bucket   string   `json:"bucket"`
 
+	// Managed: flotila installs the servers (Hosts) and made the CA and the
+	// passwords; Servers are the Hosts' addresses.
+	Managed bool `json:"managed"`
+	// Setup names this setup of managed servers: a later one on the same
+	// machines and bucket must not meet its data, passwords and backups.
+	Setup  string         `json:"setup,omitempty"`
+	Hosts  []StorageHost  `json:"hosts,omitempty"`
+	Backup *StorageBackup `json:"backup,omitempty"`
+
 	ChangedBy string    `json:"changed_by,omitempty"`
 	ChangedAt time.Time `json:"changed_at,omitzero"`
 
@@ -36,11 +49,37 @@ type SharedStorage struct {
 	Index                uint64 `json:"-"`
 }
 
+// StorageHost is a database server flotila installed.
+type StorageHost struct {
+	Name    string    `json:"name"`
+	Address string    `json:"address"`
+	AddedBy string    `json:"added_by,omitempty"`
+	AddedAt time.Time `json:"added_at,omitzero"`
+}
+
+// StorageBackup is where the metadata database is backed up: another bucket,
+// best at another provider.
+type StorageBackup struct {
+	Endpoint string `json:"endpoint,omitempty"`
+	Region   string `json:"region,omitempty"`
+	Bucket   string `json:"bucket"`
+	Path     string `json:"path"`
+	// Asked changes when somebody wants a backup now.
+	Asked string `json:"asked,omitempty"`
+}
+
 // SharedStorageSecrets are never answered by the API.
 type SharedStorageSecrets struct {
 	Password  string `json:"password"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
+
+	// Managed servers only.
+	CAKey           string `json:"ca_key,omitempty"`
+	ReplPassword    string `json:"repl_password,omitempty"`
+	BackupAccessKey string `json:"backup_access_key,omitempty"`
+	BackupSecretKey string `json:"backup_secret_key,omitempty"`
+	BackupCipher    string `json:"backup_cipher,omitempty"`
 }
 
 // GetSharedStorage reads the record (nil when it is not set up). q: Stale
@@ -85,6 +124,7 @@ type StorageNode struct {
 	Role     string   `json:"role"`
 	Password string   `json:"password"`
 	CA       string   `json:"-"`
+	Version  string   `json:"-"` // the release whose daemon the agent installs
 	// Ready: the database knows the role and password.
 	Ready bool   `json:"-"`
 	Index uint64 `json:"-"`
@@ -96,7 +136,7 @@ func (s *Store) GetStorageNode(id string) (*StorageNode, error) {
 	if err != nil || v == nil {
 		return nil, err
 	}
-	n := &StorageNode{CA: v.Items["ca"], Ready: v.Items["ready"] == "true", Index: v.ModifyIndex}
+	n := &StorageNode{CA: v.Items["ca"], Version: v.Items["version"], Ready: v.Items["ready"] == "true", Index: v.ModifyIndex}
 	return n, json.Unmarshal([]byte(v.Items["config"]), n)
 }
 
@@ -106,7 +146,7 @@ func (s *Store) PutStorageNode(n *StorageNode) error {
 	if err != nil {
 		return err
 	}
-	items := api.VariableItems{"config": string(b), "ca": n.CA}
+	items := api.VariableItems{"config": string(b), "ca": n.CA, "version": n.Version}
 	if n.Ready {
 		items["ready"] = "true"
 	}
@@ -115,15 +155,64 @@ func (s *Store) PutStorageNode(n *StorageNode) error {
 
 // ListStorageNodes returns the IDs of the nodes that have a sign-in.
 func (s *Store) ListStorageNodes() ([]string, error) {
-	metas, _, err := s.c.Variables().PrefixList(sharedStorageNodes, nil)
+	return s.namesUnder(sharedStorageNodes)
+}
+
+func (s *Store) namesUnder(prefix string) ([]string, error) {
+	metas, _, err := s.c.Variables().PrefixList(prefix, nil)
 	if err != nil {
 		return nil, err
 	}
 	out := []string{}
 	for _, m := range metas {
-		out = append(out, strings.TrimPrefix(m.Path, sharedStorageNodes))
+		out = append(out, strings.TrimPrefix(m.Path, prefix))
 	}
 	return out, nil
+}
+
+// GetStorageServer reads what an installed database server is given (nil
+// when there is no such server).
+func (s *Store) GetStorageServer(name string) (map[string]string, uint64, error) {
+	v, _, err := s.c.Variables().Peek(sharedStorageServers+name, nil)
+	if err != nil || v == nil {
+		return nil, 0, err
+	}
+	return v.Items, v.ModifyIndex, nil
+}
+
+// PutStorageServer writes it check-and-set.
+func (s *Store) PutStorageServer(name string, items map[string]string, index uint64) error {
+	return s.checkedPut(&api.Variable{Path: sharedStorageServers + name, ModifyIndex: index, Items: items})
+}
+
+// ListStorageServers returns the names, those of removed servers too: a name
+// is never used again.
+func (s *Store) ListStorageServers() ([]string, error) { return s.namesUnder(sharedStorageServers) }
+
+// StorageReports: what each node's agent (by node ID) and each installed
+// database server (by name) said last.
+func (s *Store) StorageReports() (map[string]map[string]string, error) {
+	names, err := s.namesUnder(sharedStorageReports)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]string{}
+	for _, n := range names {
+		v, _, err := s.c.Variables().Peek(sharedStorageReports+n, Stale)
+		if err != nil {
+			return nil, err
+		}
+		if v != nil {
+			out[n] = v.Items
+		}
+	}
+	return out, nil
+}
+
+// DeleteStorageReport forgets one.
+func (s *Store) DeleteStorageReport(name string) error {
+	_, err := s.c.Variables().Delete(sharedStorageReports+name, nil)
+	return err
 }
 
 // DeleteStorageNode forgets a node's sign-in.
