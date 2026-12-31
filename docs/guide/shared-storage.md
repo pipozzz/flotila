@@ -24,7 +24,9 @@ Nomad. Databases do not use it; they have
   address).
 - **A second S3 bucket** for backups of the metadata and a copy of the files,
   over https, best at another provider. Without the metadata the files in the first bucket
-  cannot be read.
+  cannot be read. The cluster's
+  [backup repository](/guide/database-backups#the-backup-repository) can be
+  that bucket, with nothing to enter.
 
 A cluster made by an older release needs this release's `bootstrap.sh` run
 again on every node first ([Upgrading](/guide/upgrading)).
@@ -32,14 +34,15 @@ again on every node first ([Upgrading](/guide/upgrading)).
 ## Set it up
 
 1. Open **Shared storage** in the sidebar (or on the Components page) and
-   choose **Set up**. Enter both buckets with their keys. flotila writes a
-   test object to each before it saves anything.
-2. **Add server**, twice. Choose where the machine comes from:
+   choose **Set up**. Enter the bucket for the files and choose where the
+   [backup](#backups) goes: the cluster's backup repository or another bucket.
+   flotila writes a test object to each before it saves anything.
+2. **Add server**. Choose where the machine comes from:
    - **Create it for me**: flotila creates it in a
-     [cloud account](/guide/autoscaling#cloud-accounts) and it installs itself.
+     [cloud account](/guide/autoscaling#cloud-accounts) and it installs itself. The first time it creates both servers.
      See [below](#servers-flotila-creates).
    - **My own machine**: enter its private address, copy the command and run it
-     there as root.
+     there as root. Then add the second one.
 
    The page shows when the server runs, in about three minutes.
 3. The nodes need nothing: each installs JuiceFS and the daemon that mounts
@@ -60,7 +63,8 @@ It takes the account the cluster runs in. flotila finds the private network
 that the cluster's servers are in, suggests the location most of them are in,
 and offers sizes from 2 CPUs and 4 GB of memory, the cheapest first. All SSH
 keys of the account get access to the server; without any, the provider mails you
-a root password.
+a root password. At Hetzner the servers are in the placement group
+`flotila-storage`, which keeps them on different physical machines.
 
 The machine is named `flotila-storage-…` and runs the install command at its
 first boot. If it has not started after 15 minutes, the page says what
@@ -113,15 +117,17 @@ services:
   a minute, a new volume's too. Volumes on a node have no limit.
 - Files are cached on the node (up to 10 GB per volume). Reading them again
   is fast, but every small write that must be safe (`fsync`) goes to S3 and
-  Postgres. Uploads, media and documents fit well; a database, SQLite too,
-  belongs on a node's disk.
+  Postgres. Uploads, media and documents fit well; a database belongs on a
+  node's disk, and so does an app that keeps SQLite in its volume, such as
+  Uptime Kuma, Vaultwarden or PocketBase: `storage: node`.
 - Backups and restores work as for other volumes. A backup runs beside the
   app and reads the volume without stopping it.
 
 ### Move existing volumes
 
-A save never moves data. **Move volumes…** on the app's page does, in both
-directions, or:
+A save never moves data. The Shared storage page lists the services whose
+volumes are still on a node's disk, each with **Move here…**. **Move volumes…**
+on the app's page moves in both directions, or:
 
 ```sh
 flotila apps move-volumes shop/production/blog -to shared -wait
@@ -153,6 +159,14 @@ The page asks again before it removes the only server that has all the data.
 A removed server's database stays on its disk.
 
 ## Backups
+
+**The cluster's backup repository** is the simplest place: when it is an S3
+bucket on https, flotila takes its address and keys (`"backup":
+{"repository": true}` in the API) and follows when an admin changes them. The
+files go beside restic's, under `flotila-shared-storage`. Existing shared storage
+without a backup gets it with one button, **Back up there**. Not possible
+when the volumes are in that same bucket. The database servers then hold the
+repository's keys: with **Another bucket** they get only that bucket's.
 
 The primary backs the metadata up every day (a full backup once a week, four
 of them kept) and sends each change within a minute, encrypted. **Back up

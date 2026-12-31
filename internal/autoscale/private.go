@@ -67,6 +67,31 @@ func (h *Hetzner) Places(ctx context.Context, addresses []string) (map[string]in
 	return out, nil
 }
 
+// SpreadGroup finds or makes the placement group of the name, whose servers
+// Hetzner keeps on different physical machines.
+func (h *Hetzner) SpreadGroup(ctx context.Context, name string) (int64, error) {
+	type group struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	items, err := h.all(ctx, "/placement_groups", url.Values{"name": {name}}, "placement_groups")
+	if err != nil {
+		return 0, err
+	}
+	for _, it := range items {
+		var g group
+		if json.Unmarshal(it, &g) == nil && g.Name == name && g.Type == "spread" {
+			return g.ID, nil
+		}
+	}
+	var r struct {
+		Group group `json:"placement_group"`
+	}
+	err = h.do(ctx, "POST", "/placement_groups", map[string]any{"name": name, "type": "spread", "labels": map[string]string{GroupLabel: name}}, &r)
+	return r.Group.ID, err
+}
+
 // PrivateIP is the droplet's address in its VPC, "" while it has none yet.
 func (c *DigitalOcean) PrivateIP(ctx context.Context, id string) (string, error) {
 	if !doIDRe.MatchString(id) {

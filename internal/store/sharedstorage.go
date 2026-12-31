@@ -72,10 +72,13 @@ type StorageMachine struct {
 // StorageBackup is another bucket, best at another provider, where the metadata
 // database is backed up (when flotila runs it) and the files are copied.
 type StorageBackup struct {
-	Endpoint string `json:"endpoint,omitempty"`
-	Region   string `json:"region,omitempty"`
-	Bucket   string `json:"bucket"`
-	Path     string `json:"path"`
+	// Repository: the bucket and keys are the cluster's backup repository's and
+	// follow it.
+	Repository bool   `json:"repository,omitempty"`
+	Endpoint   string `json:"endpoint,omitempty"`
+	Region     string `json:"region,omitempty"`
+	Bucket     string `json:"bucket"`
+	Path       string `json:"path"`
 	// Files: the volumes' files are copied there too (server/storagecopy.go).
 	Files bool `json:"files"`
 	// Asked changes when somebody wants a backup now.

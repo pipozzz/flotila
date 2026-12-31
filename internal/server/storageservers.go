@@ -46,12 +46,15 @@ const (
 )
 
 type storageBackupBody struct {
-	Endpoint  string `json:"endpoint"`
-	Region    string `json:"region"`
-	Bucket    string `json:"bucket"`
-	Path      string `json:"path"`
-	AccessKey string `json:"access_key"`
-	SecretKey string `json:"secret_key"`
+	// Repository: into the cluster's backup repository's bucket, with its keys;
+	// endpoint, region, bucket and keys are not given then.
+	Repository bool   `json:"repository"`
+	Endpoint   string `json:"endpoint"`
+	Region     string `json:"region"`
+	Bucket     string `json:"bucket"`
+	Path       string `json:"path"`
+	AccessKey  string `json:"access_key"`
+	SecretKey  string `json:"secret_key"`
 	// Files: copy the volumes' files there too (default true).
 	Files *bool `json:"files"`
 }
@@ -105,15 +108,17 @@ func storageBackup(next, old *store.SharedStorage, b *sharedStorageBody) error {
 	if b.Backup == nil {
 		return nil // none, or no longer
 	}
-	x := &store.StorageBackup{Endpoint: strings.TrimSuffix(strings.TrimSpace(b.Backup.Endpoint), "/"), Region: cmpOrStr(strings.TrimSpace(b.Backup.Region), "us-east-1"),
+	x := &store.StorageBackup{Repository: b.Backup.Repository, Endpoint: strings.TrimSuffix(strings.TrimSpace(b.Backup.Endpoint), "/"), Region: cmpOrStr(strings.TrimSpace(b.Backup.Region), "us-east-1"),
 		Bucket: strings.TrimSpace(b.Backup.Bucket), Path: strings.Trim(cmpOrStr(strings.TrimSpace(b.Backup.Path), "flotila-shared-storage"), "/"), Files: true}
 	next.Backup, next.BackupAccessKey, next.BackupSecretKey = x, b.Backup.AccessKey, b.Backup.SecretKey
 	if old != nil {
 		if old.Backup != nil {
 			x.Asked, x.Files = old.Backup.Asked, old.Backup.Files
 		}
-		next.BackupAccessKey = cmpOrStr(next.BackupAccessKey, old.BackupAccessKey)
-		next.BackupSecretKey = cmpOrStr(next.BackupSecretKey, old.BackupSecretKey)
+		if old.Backup == nil || !old.Backup.Repository || x.Repository { // the repository's keys are not carried to another bucket
+			next.BackupAccessKey = cmpOrStr(next.BackupAccessKey, old.BackupAccessKey)
+			next.BackupSecretKey = cmpOrStr(next.BackupSecretKey, old.BackupSecretKey)
+		}
 		next.BackupCipher = old.BackupCipher
 	}
 	if b.Backup.Files != nil {

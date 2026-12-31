@@ -90,6 +90,7 @@ type hetznerFake struct {
 	reads   int
 	bodies  []map[string]any
 	fail    string // the message POST fails with
+	groups  []any  // placement groups
 }
 
 func newHetznerFake(t *testing.T) *hetznerFake {
@@ -107,6 +108,14 @@ func newHetznerFake(t *testing.T) *hetznerFake {
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/servers/")
 		switch {
+		case r.URL.Path == "/placement_groups" && r.Method == "GET":
+			json.NewEncoder(w).Encode(map[string]any{"placement_groups": f.groups})
+		case r.URL.Path == "/placement_groups":
+			var g map[string]any
+			json.NewDecoder(r.Body).Decode(&g)
+			g["id"] = 70 + len(f.groups)
+			f.groups = append(f.groups, g)
+			json.NewEncoder(w).Encode(map[string]any{"placement_group": g})
 		case r.Method == "POST":
 			var b map[string]any
 			json.NewDecoder(r.Body).Decode(&b)
@@ -177,6 +186,9 @@ func TestStorageServerHetzner(t *testing.T) {
 		t.Fatalf("add: %d %s", code, raw)
 	}
 	b := f.bodies[0]
+	if fmt.Sprint(b["placement_group"]) != "70" || len(f.groups) != 1 || f.groups[0].(map[string]any)["type"] != "spread" {
+		t.Errorf("placement group %v of %v", b["placement_group"], f.groups)
+	}
 	ud := b["user_data"].(string)
 	rec, err := s.store.GetSharedStorage(nil)
 	if err != nil {

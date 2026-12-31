@@ -38,6 +38,9 @@ type Template struct {
 	Network     string   `json:"network"`             // private network ID (the cluster's)
 	Firewalls   []string `json:"firewalls,omitempty"` // Hetzner firewall IDs
 	SSHKeys     []string `json:"ssh_keys,omitempty"`  // names or IDs (no root password mail)
+
+	// PlacementGroup: a spread group's ID (SpreadGroup), 0 for none.
+	PlacementGroup int64 `json:"-"`
 }
 
 type Hetzner struct {
@@ -160,6 +163,9 @@ func (h *Hetzner) Create(ctx context.Context, group, name, userData string, t Te
 	}
 	if len(t.SSHKeys) > 0 {
 		body["ssh_keys"] = t.SSHKeys
+	}
+	if t.PlacementGroup > 0 {
+		body["placement_group"] = t.PlacementGroup
 	}
 	if len(t.Firewalls) > 0 {
 		var fw []map[string]int64
