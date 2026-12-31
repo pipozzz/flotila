@@ -25,6 +25,12 @@ the full text with links to the docs.
   mail. Ghost sites you already run stay as they are; template updates offer
   them the change, back up first.
 
+### Fixed
+
+- An autoscaling group added a server when a node came back after an outage:
+  the edge waited a moment for its port there, which counted as an instance
+  without room. Jobs that run once on every node do not count now.
+
 ## [0.90.2] - 2026-12-31
 
 Edge DNS fails over as fast for names you had before, and CrowdSec leaves people signed in with a token alone.
