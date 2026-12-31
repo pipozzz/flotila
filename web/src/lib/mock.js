@@ -96,7 +96,7 @@ const links = {
   'blog--production--ghost': [['blog--production--db', 'DATABASE_URL']],
   'sites--production--acme': [['sites--production--mysql', 'DATABASE_URL']],
   'sites--production--bistro': [['sites--production--mysql', 'DATABASE_URL']],
-  'sites--production--studio': [['sites--production--mysql', 'DATABASE_URL']],
+  'sites--production--studio': [['sites--production--mysql', 'DATABASE_URL', { role: 'owner', database: 'studio' }]],
   'sites--production--clinic': [['sites--production--mysql', 'DATABASE_URL']],
   'sites--staging--acme': [['sites--staging--mysql', 'DATABASE_URL']],
   'analytics--production--plausible': [['analytics--production--events', 'DATABASE_URL'], ['analytics--production--clickhouse', 'REDIS_URL']],
@@ -499,7 +499,7 @@ function putApp(id, b) {
   if (b.source?.from_app && (!from || !from.builds || from.project !== project)) fail(422, `source.from_app ${b.source.from_app}: not a git app of project ${project}`)
   if (b.source) def.image = from ? (prev?.source?.from_app === from.id ? prev.image : from.image) : prev?.image ?? ''
   defs[id] = def
-  links[id] = def.addons.map((l) => [l.addon, l.env, { pooled: l.pooled, replica: l.replica }])
+  links[id] = def.addons.map((l) => [l.addon, l.env, { pooled: l.pooled, replica: l.replica, role: l.role, database: l.database }])
   const sum = {
     id, name: def.name, project: def.project, environment: def.environment, image: def.image ?? '',
     labels: def.labels && Object.keys(def.labels).length ? def.labels : undefined,
@@ -2046,7 +2046,7 @@ function appDetail(id) {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
       source: s.from_app ? { from_app: s.from_app } : s.id === 'shop--staging--api' ? { repo: 'git@bitbucket.org:acme/shop-api.git', ref: 'main', builder: 'auto' } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
-      addons: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { addon: db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
+      addons: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { addon: db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}), ...(o?.database ? { database: o.database } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port && !v.udp_port ? s.domains : undefined,
         cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port && !v.udp_port ? '/healthz' : undefined,
@@ -4119,7 +4119,7 @@ function appTemplateMock(id, b = {}) {
     const n = db.name.startsWith(a.name + '-') ? '${name}' + db.name.slice(a.name.length) : '${name}-' + db.name
     renamed[db.name] = n
     addons[n] = { kind: db.kind, ...(db.version ? { version: db.version } : {}), ...(db.backup ? { backup: typeof db.backup === 'object' ? db.backup : { schedule: '0 3 * * *' } } : {}) }
-    return { addon: n, ...(l.env && l.env !== 'DATABASE_URL' && l.env !== 'REDIS_URL' ? { env: l.env } : {}), ...(l.pooled ? { pooled: true } : {}), ...(l.replica ? { replica: true } : {}), ...(l.role ? { role: l.role } : {}) }
+    return { addon: n, ...(l.env && l.env !== 'DATABASE_URL' && l.env !== 'REDIS_URL' ? { env: l.env } : {}), ...(l.pooled ? { pooled: true } : {}), ...(l.replica ? { replica: true } : {}), ...(l.role ? { role: l.role } : {}), ...(l.database ? { database: l.database } : {}) }
   })
   if (links.length) body.addons = links
   const domain = (dom, title) => { const n = param('domain'); inputs.push({ name: n, title, description: 'was ' + dom, required: true, kind: 'domain', key: dom }); return '${' + n + '}' }
@@ -7797,7 +7797,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const conn = (user, pw) => ({ user, password: pw, database: d?.name ?? 'app', url: `${d?.kind === 'postgres' ? 'postgres' : 'mysql'}://${user}:${pw}@10.0.1.12:5432/${d?.name ?? 'app'}` })
     const newPw = () => Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
     if (method === 'GET' && !m[2]) {
-      const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
+      const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role, database: o.database })))
       return { addon: id, kind: d?.kind, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users: [...users, ...structuredClone(manual)].sort((x, y) => x.user.localeCompare(y.user)) }
     }
     if (me.role !== 'admin') fail(403, 'needs the project\'s admin')
@@ -7817,6 +7817,22 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     manual.push(nu)
     const pw = newPw()
     return { user: structuredClone(nu), password: pw, connection: conn(name, pw) }
+  }
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/databases(?:\/([^/]+))?$/))) {
+    const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
+    if (!['postgres', 'mysql', 'mariadb'].includes(d?.kind)) fail(422, `databases inside an add-on are for postgres, mysql, mariadb, not ${d?.kind}`)
+    const list = (innerDbsMock[id] ??= id === 'shop--production--main' ? [{ name: 'blog', size: 18.4e6 }, { name: 'old_wiki', size: 7.9e6 }] : [])
+    const linked = (n) => [...Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && (o?.database ?? '') === n).map(([, , o]) => ({ app: a, role: o?.role })))]
+    if (method === 'DELETE') {
+      if (me.role !== 'admin') fail(403, 'needs the project\'s admin')
+      const n = decodeURIComponent(m[2]), i = list.findIndex((x) => x.name === n)
+      if (i < 0) fail(404, `no database ${n} in ${id}`)
+      if (linked(n).length) fail(409, `${linked(n).map((x) => x.app).join(', ')} use the database ${n}: unlink them first`)
+      list.splice(i, 1)
+      return null
+    }
+    for (const ls of Object.values(links)) for (const [db, , o] of ls) if (db === id && o?.database && !list.some((x) => x.name === o.database)) list.push({ name: o.database, size: 7.6e6 })
+    return { addon: id, kind: d.kind, databases: [{ name: d.name, main: true, size: 412e6, apps: linked('') }, ...list.map((x) => ({ ...x, apps: linked(x.name) }))] }
   }
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/temp-credentials(?:\/([^/]+))?$/))) {
     const db = decodeURIComponent(m[1])
@@ -8175,6 +8191,7 @@ function checkView(c, detail) {
 }
 const tempCredsMock = {}
 const dbUsersMock = {}
+const innerDbsMock = {}
 const deployHooksMock = {}
 const scheduledDeploysStore = {}
 // Scheduled deploys of an app: pending ones with a countdown, one waiting

@@ -140,7 +140,7 @@ func TestConsulReaders(t *testing.T) {
 		}
 	}
 	found := false
-	for _, tk := range RestoreJob(d, "r1", "abc123").TaskGroups[0].Tasks {
+	for _, tk := range RestoreJob(d, "r1", "abc123", false).TaskGroups[0].Tasks {
 		for _, tp := range tk.Templates {
 			if strings.Contains(*tp.EmbeddedTmpl, "range service") {
 				found = true
@@ -189,7 +189,7 @@ func TestMariaDB(t *testing.T) {
 			}
 		}
 	}
-	for _, tg := range RestoreJob(d, "r1", "abcd1234").TaskGroups {
+	for _, tg := range RestoreJob(d, "r1", "abcd1234", false).TaskGroups {
 		for _, tk := range tg.Tasks {
 			if a, ok := tk.Config["args"].([]string); ok {
 				load += strings.Join(a, " ")
@@ -220,7 +220,7 @@ func TestMongoDB(t *testing.T) {
 		}
 		return s
 	}
-	dump, load := args(DBBackupJob(d)), args(RestoreJob(d, "r1", "abcd1234"))
+	dump, load := args(DBBackupJob(d)), args(RestoreJob(d, "r1", "abcd1234", false))
 	if !strings.Contains(dump, `mongodump "$@"`) || !strings.Contains(dump, "--db docs --archive=/alloc/data/dump.archive") || strings.Contains(dump, "--password") {
 		t.Fatalf("dump %q", dump)
 	}
@@ -241,7 +241,7 @@ func TestLibSQL(t *testing.T) {
 		strings.Contains(*task.Templates[0].EmbeddedTmpl, "PASSWORD") || !strings.Contains(task.Config["args"].([]string)[0], "chown sqld:sqld /var/lib/sqld") {
 		t.Fatalf("task %v %s", task.Config, *task.Templates[0].EmbeddedTmpl)
 	}
-	for _, j := range []*api.Job{DBBackupJob(d), RestoreJob(d, "r1", "abcd1234")} {
+	for _, j := range []*api.Job{DBBackupJob(d), RestoreJob(d, "r1", "abcd1234", false)} {
 		for _, tk := range j.TaskGroups[0].Tasks {
 			if tk.Name == "dump" || tk.Name == "restore" {
 				script := tk.Config["args"].([]string)[0]
@@ -467,7 +467,7 @@ func TestBackupCopyAndRetention(t *testing.T) {
 	if s := SnapshotsJob("shop--prod--db", "r1").TaskGroups[0].Tasks[0].Config["args"].([]string)[0]; strings.Contains(s, "COPY_") {
 		t.Fatalf("primary listing: %s", s)
 	}
-	fetch := RestoreJob(d, "r1", "abcd1234").TaskGroups[0].Tasks[0]
+	fetch := RestoreJob(d, "r1", "abcd1234", false).TaskGroups[0].Tasks[0]
 	if !strings.Contains(fetch.Config["args"].([]string)[0], `if [ -n "$FLOTILA_REPO_COPY" ]; then `+CopyRepoEnv) {
 		t.Fatalf("restore fetch: %v", fetch.Config["args"])
 	}
@@ -538,7 +538,7 @@ func TestAppJobBuildMeta(t *testing.T) {
 func TestTimescaleRestore(t *testing.T) {
 	d := &app.Database{Kind: "postgres", Name: "metrics", Version: "17", Extensions: []string{"timescaledb"}}
 	s := restoreScript(d)
-	pre, rest, post := strings.Index(s, "timescaledb_pre_restore()"), strings.Index(s, "pg_restore "), strings.Index(s, "timescaledb_post_restore()")
+	pre, rest, post := strings.Index(s, "timescaledb_pre_restore()"), strings.Index(s, `pgr "$PASSWORD"`), strings.Index(s, "timescaledb_post_restore()")
 	if pre < 0 || rest < pre || post < rest || !strings.Contains(s, `|| rc=$?`) {
 		t.Fatalf("restore:\n%s", s)
 	}

@@ -283,7 +283,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"addon", ""}, []string{"backup", "backups", "connect", "create", "delete", "dump", "edit", "exec", "import", "list", "move", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
 		{[]string{"addon", "dump", ""}, []string{"shop/prod/pg"}},
 		{[]string{"addon", "dump", "-o", ""}, []string{":files"}},
-		{[]string{"addon", "dump", "-"}, []string{"-backup", "-json", "-masked", "-o", "-unmasked"}},
+		{[]string{"addon", "dump", "-"}, []string{"-backup", "-database", "-json", "-masked", "-o", "-unmasked"}},
 		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "matrix", "rollback", "rotate", "schedule", "set", "stale", "unset"}},
 		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
 		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},

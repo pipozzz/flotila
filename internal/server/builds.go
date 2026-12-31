@@ -676,6 +676,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 			s.reconcileReleases()
 			s.reconcilePITR()
 			s.reconcileUpgrades()
+			s.reconcileRestoredUsers()
 			s.reconcileDrills()
 			s.reconcileVolumeDrills()
 			s.reconcilePins()

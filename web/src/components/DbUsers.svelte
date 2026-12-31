@@ -77,6 +77,7 @@
           <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
             <a class="font-medium hover:underline" href={href.app(u.app)}>{u.app.split('--').pop()}</a>
             <span class="mono text-[12px] text-faint">{u.user}</span>
+            {#if u.database}<span class="text-[12px] text-muted">database <span class="mono">{u.database}</span></span>{/if}
             <span class="ml-auto rounded bg-surface-2 px-1.5 py-0.5 text-[12px] {u.role === 'owner' ? 'text-accent' : 'text-muted'}">{roles[u.role] ?? u.role}</span>
           </li>
         {/each}

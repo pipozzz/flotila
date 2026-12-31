@@ -32,6 +32,7 @@ the running database. Meilisearch, NATS and Redpanda have no backups; see
 | [The backup repository](#the-backup-repository) | the one restic repository every backup goes to (set it first) |
 | [Backup retention and a second repository](#backup-retention-and-a-second-repository) | daily, weekly and monthly retention; a copy at another provider |
 | [Pinned backups](#pinned-backups) | keeping a snapshot whatever the retention says |
+| [Databases inside an add-on](#databases-inside-an-add-on) | one snapshot holds every app's database |
 | [Restoring single tables](#restoring-single-tables) | getting back a few tables instead of the whole database |
 | [Dumps](#dumps) | a downloadable dump, live or from a backup, masked by default |
 | [Restore drills](#restore-drills) | restoring the latest backup into a throwaway database on a schedule |
@@ -199,6 +200,22 @@ repository: 10 unless an admin changes it in the project's settings
 /api/projects/{project}`, at most 100). A pinned backup that is still
 running counts too.
 
+## Databases inside an add-on
+
+A Postgres, MySQL or MariaDB add-on can hold [a database per
+app](/guide/database-users#a-database-per-app). One snapshot has all of them,
+on Postgres also those you made by hand with `CREATE DATABASE` (named with
+lowercase letters, digits and `_`). A restore, a clone, a restore drill, a
+refresh and a major upgrade load every one and make those that are missing;
+a database made after the backup stays as it is. Afterwards the users of the
+linked apps get their rights again.
+
+Three things take the main database only: restoring [single
+tables](#restoring-single-tables), masked copies ([masked
+dumps](#masked-dumps), clones and refreshes with `mask`, previews of a
+database with masking rules), because the rules are written for its tables,
+and [imports](#importing-an-external-database).
+
 ## Restoring single tables
 
 A restore from the **Backups** tab puts the whole backup over the current
@@ -277,7 +294,11 @@ can fetch it. From the CLI:
 flotila addon dump shop/production/main                     # the live database, file name from the server
 flotila addon dump shop/production/main -backup latest -o main.dump
 flotila addon dump shop/production/main -backup 5f3a9c1e -o - | pg_restore -d local
+flotila addon dump shop/production/main -database blog      # a database inside the add-on
 ```
+
+A dump holds one database: the main one, or the one chosen next to the
+buttons (`-database`, `"database"` in the API).
 
 A database with [masking rules](/guide/database-users#data-masking) dumps masked; see
 [Masked dumps](#masked-dumps).

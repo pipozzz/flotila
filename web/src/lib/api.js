@@ -229,6 +229,9 @@ export const api = {
   db: (id) => req('GET', `/api/addons/${enc(id)}`),
   dbCredentials: (id) => req('GET', `/api/addons/${enc(id)}/credentials`),
   dbUsers: (id) => req('GET', `/api/addons/${enc(id)}/users`),
+  // Databases inside an add-on that app links made (a link's database).
+  dbDatabases: (id) => req('GET', `/api/addons/${enc(id)}/databases`),
+  deleteDbDatabase: (id, name) => req('DELETE', `/api/addons/${enc(id)}/databases/${enc(name)}`),
   createDbUser: (id, body) => req('POST', `/api/addons/${enc(id)}/users`, body),
   rotateDbUser: (id, user) => req('POST', `/api/addons/${enc(id)}/users/${enc(user)}/rotate`),
   deleteDbUser: (id, user) => req('DELETE', `/api/addons/${enc(id)}/users/${enc(user)}`),
@@ -509,7 +512,7 @@ export const api = {
   // Dumps: a logical dump of the live database or a backup, downloaded
   // through a short-lived link (url without signing in).
   dumps: (id) => req('GET', `/api/addons/${enc(id)}/dumps`),
-  createDump: (id, snapshot, masked) => req('POST', `/api/addons/${enc(id)}/dumps`, { snapshot: snapshot || '', ...(masked === undefined ? {} : { masked }) }),
+  createDump: (id, snapshot, masked, database) => req('POST', `/api/addons/${enc(id)}/dumps`, { snapshot: snapshot || '', ...(database ? { database } : {}), ...(masked === undefined ? {} : { masked }) }),
   dumpLink: (id, dump) => req('POST', `/api/addons/${enc(id)}/dumps/${enc(dump)}/link`),
   deleteDump: (id, dump) => req('DELETE', `/api/addons/${enc(id)}/dumps/${enc(dump)}`),
   // Password rotation (rotate): state and recent runs, rotate now.

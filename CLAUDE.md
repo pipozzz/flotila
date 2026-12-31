@@ -252,6 +252,17 @@ mysql, mariadb) gives the app its own user `app.LinkUser`, password in
 `flotila/db-users/<db>` and the link variable item `user--<db>`, created,
 granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
+databases inside an add-on (#1024: a link's `database`, postgres, mysql,
+mariadb: made on the app's save with its own user (role `owner` by default),
+closed to the others (Postgres `CONNECT` revoked from PUBLIC), never dropped
+but by `DELETE /api/addons/{id}/databases/{database}` (admin, unlinked);
+nothing stored, the server is the record; backups dump each into
+`db--<name>.<ext>` of the one snapshot, restores/drills/upgrades/clones load
+all, masked copies, table restores, imports, console, insights and references
+the main one only; `flotila/db-resync/<db>` re-applies users after a restore;
+`flotila addon dump -database`, Databases inside card, Terraform
+`database`; `app/linkdb.go`, `render/innerdb.go`, `server/innerdbs.go`,
+`InnerDatabases.svelte`, docs/guide/database-users.md#a-database-per-app);
 users made by hand per database (`POST /api/addons/{id}/users` by the
 project's admin: name, role, postgres `schema`, `rotate_with_addon`;
 password once on create/rotate, stored with a `_manual_<user>` record

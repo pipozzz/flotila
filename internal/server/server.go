@@ -804,6 +804,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/recordings/settings", s.need(A, s.putRecordingSettings))
 	mux.HandleFunc("GET /api/recordings/{id}", s.need(A, s.getRecording))
 	mux.HandleFunc("GET /api/addons/{name}/users", s.need(V, s.getDBUsers))
+	mux.HandleFunc("GET /api/addons/{name}/databases", s.need(V, s.getInnerDBs))
+	mux.HandleFunc("DELETE /api/addons/{name}/databases/{database}", s.need(A, s.deleteInnerDB))
 	mux.HandleFunc("POST /api/addons/{name}/users", s.need(A, s.createDBUser))
 	mux.HandleFunc("POST /api/addons/{name}/users/{user}/rotate", s.need(A, s.rotateDBUser))
 	mux.HandleFunc("DELETE /api/addons/{name}/users/{user}", s.need(A, s.deleteDBUser))

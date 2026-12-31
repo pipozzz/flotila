@@ -430,6 +430,9 @@ func (s *Server) importStep(d *app.Database, run *store.ImportRun, now time.Time
 		case "running":
 			return "", ""
 		}
+		if err := s.noteRestore(d.ID, ""); err != nil { // the loaded tables need the users' rights
+			slog.Warn("import: database users", "db", d.ID, "err", err)
+		}
 		var out, errOut, failedTask string
 		secrets := s.importSecrets(d.ID)
 		if al != nil {

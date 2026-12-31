@@ -115,7 +115,12 @@ const pgUntracked = "-c pg_stat_statements.track=none"
 
 // psql runs SQL in the database as the platform's superuser.
 func (s *Server) psql(ctx context.Context, d *app.Database, al *api.Allocation, sql ...string) (string, error) {
-	cmd := []string{"env", "PGAPPNAME=" + pgAppName, "PGOPTIONS=" + pgUntracked, "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", app.EngineDB(d.Kind, d.Name), "-qAt", "-v", "ON_ERROR_STOP=1"}
+	return s.psqlIn(ctx, d, al, app.EngineDB(d.Kind, d.Name), sql...)
+}
+
+// psqlIn is psql in another database of the add-on.
+func (s *Server) psqlIn(ctx context.Context, d *app.Database, al *api.Allocation, database string, sql ...string) (string, error) {
+	cmd := []string{"env", "PGAPPNAME=" + pgAppName, "PGOPTIONS=" + pgUntracked, "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", database, "-qAt", "-v", "ON_ERROR_STOP=1"}
 	for _, q := range sql {
 		cmd = append(cmd, "-c", q)
 	}

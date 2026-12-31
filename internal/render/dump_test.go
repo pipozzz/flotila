@@ -9,7 +9,7 @@ import (
 
 func TestDumpJob(t *testing.T) {
 	d := &app.Database{ID: "shop--prod--main", Name: "main", Kind: "mysql", Version: "8.4"}
-	j, err := DumpJob(d, "d1", "", false)
+	j, err := DumpJob(d, "d1", "", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,11 +24,11 @@ func TestDumpJob(t *testing.T) {
 	if args := tasks[1].Config["args"].([]string)[0]; !strings.Contains(args, "gzip -1 /alloc/data/dump.sql") || !strings.Contains(args, DumpReady) {
 		t.Fatalf("hold: %s", args)
 	}
-	if DumpFileOf("mysql") != "dump.sql.gz" || DumpFileOf("postgres") != "dump.pgc" {
+	if DumpFileOf("mysql", "") != "dump.sql.gz" || DumpFileOf("mariadb", "blog") != "db--blog.sql.gz" || DumpFileOf("postgres", "") != "dump.pgc" {
 		t.Fatal("dump files")
 	}
 	d.Kind = "postgres"
-	j, _ = DumpJob(d, "d2", "latest", false)
+	j, _ = DumpJob(d, "d2", "latest", false, "")
 	if args := j.TaskGroups[0].Tasks[0].Config["args"].([]string)[0]; !strings.Contains(args, "restic dump --host flotila --tag 'shop--prod--main' latest /alloc/data/dump.pgc") {
 		t.Fatalf("from backup: %s", args)
 	}
@@ -36,18 +36,18 @@ func TestDumpJob(t *testing.T) {
 		t.Fatalf("custom format gzipped: %s", args)
 	}
 	d.Kind = "clickhouse"
-	if _, err := DumpJob(d, "d3", "", false); err == nil {
+	if _, err := DumpJob(d, "d3", "", false, ""); err == nil {
 		t.Fatal("clickhouse dumped to one file")
 	}
 }
 
 func TestMaskedDumpJob(t *testing.T) {
 	d := &app.Database{ID: "shop--prod--main", Name: "main", Kind: "mariadb", Version: "11", MemoryMB: 256, CPU: 200}
-	if _, err := DumpJob(d, "d1", "", true); err == nil {
+	if _, err := DumpJob(d, "d1", "", true, ""); err == nil {
 		t.Fatal("masked without rules")
 	}
 	d.Masking = []app.MaskRule{{Table: "users", Column: "email", Rule: "email"}, {Table: "audit", Rule: "truncate"}}
-	j, err := DumpJob(d, "d1", "latest", true)
+	j, err := DumpJob(d, "d1", "latest", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestMaskedDumpJob(t *testing.T) {
 	// custom format again.
 	d.Kind, d.Version = "postgres", "17"
 	d.Masking = []app.MaskRule{{Table: "users", Column: "name", Rule: "fixed:it's ${x}"}}
-	j, err = DumpJob(d, "d2", "", true)
+	j, err = DumpJob(d, "d2", "", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestMaskedDumpJob(t *testing.T) {
 		t.Fatalf("dump task reads %s", tmpl)
 	}
 	d.Kind = "mongodb"
-	if _, err := DumpJob(d, "d3", "", true); err == nil {
+	if _, err := DumpJob(d, "d3", "", true, ""); err == nil {
 		t.Fatal("masked mongodb")
 	}
 }

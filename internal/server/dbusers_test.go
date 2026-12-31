@@ -18,7 +18,7 @@ func TestLinkUsersSQL(t *testing.T) {
 	all := strings.Join(sql, "\n")
 	for _, want := range []string{"CREATE ROLE u_api_1 LOGIN PASSWORD 'aa'", "GRANT CREATE ON SCHEMA public TO u_api_1",
 		"GRANT SELECT ON ALL TABLES IN SCHEMA public TO u_report_2", "FOR ROLE u_api_1 IN SCHEMA public GRANT SELECT ON TABLES TO u_report_2",
-		"REASSIGN OWNED BY u_report_2 TO " + app.DBUser, "DROP ROLE u_old_3"} {
+		"REASSIGN OWNED BY u_report_2 TO " + app.DBUser, "DROP ROLE IF EXISTS u_old_3"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q", want)
 		}

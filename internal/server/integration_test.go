@@ -4964,7 +4964,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		bk := &app.Database{ID: db, Name: "docs", Kind: "mongodb", Version: "8.2", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
 		sh(script(render.DBBackupJob(bk), "dump"))
 		mongosh(`db.t.deleteOne({n: 2}); db.t.insertOne({n: 3})`)
-		sh(script(render.RestoreJob(bk, "r1", "abcd1234"), "restore"))
+		sh(script(render.RestoreJob(bk, "r1", "abcd1234", false), "restore"))
 		if got := mongosh(`db.t.find().sort({n: 1}).toArray().map(d => d.n).join(",")`); got != "1,2" {
 			t.Fatalf("after the restore: %q", got)
 		}
@@ -4972,7 +4972,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		other := *bk
 		other.Name = "other"
 		sh(script(render.DBBackupJob(&other), "dump"))
-		sh(script(render.RestoreJob(bk, "r2", "abcd1234"), "restore"))
+		sh(script(render.RestoreJob(bk, "r2", "abcd1234", false), "restore"))
 		if got := mongosh(`db.x.findOne().k + " " + db.t.countDocuments()`); got != "clone 2" {
 			t.Fatalf("after the clone: %q", got)
 		}
@@ -5074,7 +5074,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("dump: %s", dump)
 		}
 		hrana(token, `DELETE FROM notes WHERE id = 1; DROP TABLE "order"; CREATE TABLE extra (x)`)
-		run(render.RestoreJob(bk, "r1", "abcd1234"), "restore")
+		run(render.RestoreJob(bk, "r1", "abcd1234", false), "restore")
 		if after := state(); after != before {
 			t.Fatalf("after the restore:\n%s\nwant\n%s", after, before)
 		}
@@ -5341,7 +5341,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err := aws("s3", "rm", "s3://files/hello.txt"); err != nil {
 			t.Fatal(err)
 		}
-		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.RestoreJob(s3db, "r1", "abcd1234"), "restore")); !strings.Contains(out, `"count":1`) {
+		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.RestoreJob(s3db, "r1", "abcd1234", false), "restore")); !strings.Contains(out, `"count":1`) {
 			t.Fatalf("s3 restore: %s", out)
 		}
 		if out, _ := exec.Command("docker", "run", "--rm", "--network", "host",
@@ -5390,12 +5390,12 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		chq("olap_db", "DROP VIEW recent")
 		chq("olap_db", "INSERT INTO events VALUES (now(), 'late', 5)")
 		chq("olap_db", "TRUNCATE TABLE `odd name`")
-		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(chdb, "r1", "abcd1234"), "restore"))
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(chdb, "r1", "abcd1234", false), "restore"))
 		if after := chState("olap_db"); after != before {
 			t.Fatalf("after the clickhouse restore: %q, want %q", after, before)
 		}
 		clone := &app.Database{ID: pre + "olap-copy", Name: "olap-copy", Kind: "clickhouse", Version: "26.8-alpine"}
-		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(clone, "r2", "abcd1234"), "restore"))
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(clone, "r2", "abcd1234", false), "restore"))
 		if got := chState("olap_copy"); got != before || !strings.Contains(chq("olap_copy", "SHOW CREATE TABLE recent"), "olap_copy.events") {
 			t.Fatalf("clickhouse clone: %q, want %q", got, before)
 		}
@@ -14100,7 +14100,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if code, body, err := mgmt("DELETE", "queues/jobs/orders", ""); err != nil || code != 204 {
 			t.Fatalf("delete the queue: %d %s %v", code, body, err)
 		}
-		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234"), "restore"); !strings.Contains(out, "vhost jobs holds 1 queues") {
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false), "restore"); !strings.Contains(out, "vhost jobs holds 1 queues") {
 			t.Fatalf("rabbitmq restore: %s", out)
 		}
 		if code, body, _ := mgmt("GET", "queues/jobs/orders", ""); code != 200 || !strings.Contains(body, `"durable":true`) {
@@ -17785,7 +17785,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if code, body, err := qd("DELETE", "/collections/docs", "", key); err != nil || code != 200 {
 			t.Fatalf("delete the collection: %d %s %v", code, body, err)
 		}
-		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234"), "restore"); !strings.Contains(out, "restored 1 collections") || !strings.Contains(out, "alias docs-live") {
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false), "restore"); !strings.Contains(out, "restored 1 collections") || !strings.Contains(out, "alias docs-live") {
 			t.Fatalf("qdrant restore: %s", out)
 		}
 		if code, body, _ := qd("GET", "/collections/docs", "", key); code != 200 || !strings.Contains(body, `"points_count":3`) {
@@ -27942,6 +27942,138 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("databases in an add-on", func(t *testing.T) {
+		// A link's database: each app gets one of its own inside one
+		// add-on, closed to the others; the backup and restore scripts
+		// carry them all; one that no app links to can be deleted.
+		root.t = t
+		const p = "itinner"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, kind := range []string{"postgres", "mariadb", "mysql"} {
+			db, blog, crm, report := p+"--prod--main"+kind, p+"--prod--blog", p+"--prod--crm", p+"--prod--report"
+			apps := []string{blog, crm, report}
+			root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "memory_mb": 512})
+			waitHealthy(t, root, "addons", db, 0)
+			main := get(root.must(200, "GET", "/api/addons/"+db, nil), "addon", "name").(string)
+			spec := func(link map[string]any) map[string]any {
+				link["addon"] = db
+				return map[string]any{"image": "busybox:1.37", "addons": []any{link},
+					"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+			}
+			root.must(422, "PUT", "/api/apps/"+blog, spec(map[string]any{"database": main}))
+			root.must(422, "PUT", "/api/apps/"+blog, spec(map[string]any{"database": "Blog-1"}))
+			root.must(200, "PUT", "/api/apps/"+blog, spec(map[string]any{"database": "blog"}))
+			root.must(200, "PUT", "/api/apps/"+crm, spec(map[string]any{"database": "crm_1"}))
+			root.must(422, "PUT", "/api/apps/"+report, spec(map[string]any{"database": "blog"})) // a second owner
+			root.must(200, "PUT", "/api/apps/"+report, spec(map[string]any{"database": "blog", "role": "readonly"}))
+			sql := func(id, database, q string) error {
+				v, _, err := nc.Variables().Peek(render.LinkPath(id, "worker"), nil)
+				if err != nil || v == nil {
+					return fmt.Errorf("link variable of %s: %v", id, err)
+				}
+				cmd := `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U "$2" -d "$3" -v ON_ERROR_STOP=1 -qAtc "$4"`
+				if kind != "postgres" {
+					cmd = `MYSQL_PWD="$1" ` + kind + ` -h "$(hostname -i | cut -d' ' -f1)" -u "$2" "$3" -N -B -e "$4"`
+				}
+				out, err := groupExecErr(nc, db, "db", kind, "sh", "-c", cmd, "-", v.Items[app.LinkUserKey(db)], app.LinkUser(id), database, q)
+				if err != nil {
+					return fmt.Errorf("%v: %s", err, out)
+				}
+				if want, ok := strings.CutPrefix(q, "SELECT count(*) FROM posts -- "); ok && strings.TrimSpace(out) != want {
+					return fmt.Errorf("%s: %q", q, out)
+				}
+				return nil
+			}
+			ok := func(id, database, q string) {
+				t.Helper()
+				if err := sql(id, database, q); err != nil {
+					t.Fatalf("%s: %s in %s: %v", kind, id, database, err)
+				}
+			}
+			refused := func(id, database, q string) {
+				t.Helper()
+				if err := sql(id, database, q); err == nil {
+					t.Fatalf("%s: %s may %q in %s", kind, id, q, database)
+				}
+			}
+			ok(blog, "blog", "CREATE TABLE posts (id int); INSERT INTO posts VALUES (1), (2)")
+			ok(crm, "crm_1", "CREATE TABLE posts (id int); INSERT INTO posts VALUES (1)")
+			ok(report, "blog", "SELECT count(*) FROM posts -- 2")
+			refused(report, "blog", "INSERT INTO posts VALUES (3)")
+			for _, d := range []string{"blog", main} {
+				refused(crm, d, "SELECT 1")
+			}
+			refused(blog, "crm_1", "SELECT 1")
+			// The URL the app gets names its own database.
+			if out := allocExec(t, nc, blog, "app", "printenv", "DATABASE_URL"); !strings.Contains(out, app.LinkUser(blog)+":") || !strings.Contains(out, "/blog") {
+				t.Fatalf("%s: the URL does not name the database", kind)
+			}
+			list := fmt.Sprint(get(root.must(200, "GET", "/api/addons/"+db+"/databases", nil), "databases"))
+			for _, w := range []string{"name:" + main, "name:blog", "name:crm_1", "app:" + report} {
+				if !strings.Contains(list, w) {
+					t.Fatalf("%s: databases %s", kind, list)
+				}
+			}
+
+			// The backup's dump script and the restore script as rendered.
+			rec, err := s.store.GetDB(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec.Backup = &app.DBBackup{Schedule: "0 3 * * *"}
+			sh := func(j *api.Job, task string) {
+				t.Helper()
+				for _, tk := range j.TaskGroups[0].Tasks {
+					if tk.Name == task {
+						pw, port := "POSTGRES_PASSWORD", "5432"
+						if kind != "postgres" {
+							pw, port = strings.ToUpper(kind)+"_ROOT_PASSWORD", "3306"
+						}
+						if out, err := groupExecErr(nc, db, "db", kind, "sh", "-c", `export DBHOST=127.0.0.1 DBPORT=`+port+` PASSWORD="$`+pw+`"; `+itShell(tk.Config["args"].([]string)[0])); err != nil {
+							t.Fatalf("%s: %s: %v: %s", kind, task, err, out)
+						}
+						return
+					}
+				}
+				t.Fatalf("no task %s", task)
+			}
+			sh(render.DBBackupJob(rec), "dump")
+			ok(blog, "blog", "DELETE FROM posts")
+			ok(crm, "crm_1", "DROP TABLE posts")
+			sh(render.RestoreJob(rec, "r1", "abcd1234", false), "restore")
+			if err := s.store.PutVar("default", dbResyncPrefix+db, map[string]string{"restore": "r1", "since": "1"}); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+				s.reconcileRestoredUsers()
+				err := errors.Join(sql(report, "blog", "SELECT count(*) FROM posts -- 2"), sql(crm, "crm_1", "INSERT INTO posts VALUES (9)"),
+					sql(blog, "blog", "ALTER TABLE posts ADD COLUMN title varchar(9)"))
+				if err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s after the restore: %v", kind, err)
+				}
+			}
+
+			// Deleting: refused while linked, then with its data.
+			root.must(422, "DELETE", "/api/addons/"+db+"/databases/"+main, nil)
+			root.must(409, "DELETE", "/api/addons/"+db+"/databases/crm_1", nil)
+			root.must(204, "DELETE", "/api/apps/"+crm+"?purge=true", nil)
+			root.must(204, "DELETE", "/api/addons/"+db+"/databases/crm_1", nil)
+			root.must(404, "DELETE", "/api/addons/"+db+"/databases/crm_1", nil)
+			// Back to the main database: the user loses the inner one.
+			root.must(200, "PUT", "/api/apps/"+report, spec(map[string]any{"role": "readonly"}))
+			ok(report, main, "SELECT 1")
+			refused(report, "blog", "SELECT 1")
+			for _, id := range apps {
+				root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+			}
+			root.call("DELETE", "/api/addons/"+db+"?purge=true&purge_data=true", nil)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/addons/"+cache, nil) // still linked
@@ -27999,7 +28131,7 @@ var itMove = map[string]int{
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
 	"apps domain": 2, "extra ports": 2, "browser security headers": 3,
-	"backup anomalies": 1, "auto size": 1,
+	"backup anomalies": 1, "auto size": 1, "databases in an add-on": 1,
 	"verify alerts": 2, "db health alerts": 2, "mask secrets in logs": 2,
 	"pinned backups": 3, "volume seed": 3,
 }

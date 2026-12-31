@@ -31,7 +31,7 @@ func TestQdrant(t *testing.T) {
 		!strings.Contains(*dump.Templates[len(dump.Templates)-1].EmbeddedTmpl, `service "shop--production--main"`) || strings.Contains(ds, "${") {
 		t.Fatalf("qdrant dump:\n%s", ds)
 	}
-	r := RestoreJob(d, "r1", "abcd1234")
+	r := RestoreJob(d, "r1", "abcd1234", false)
 	rs := taskNamed(t, r.TaskGroups[0].Tasks, "restore")
 	if s := rs.Config["args"].([]string)[0]; rs.Config["image"] != curlImage || !strings.Contains(s, `snapshots/upload?priority=snapshot&wait=true" -F "snapshot=@$D/$i.snapshot"`) ||
 		!strings.Contains(s, "create_alias") || strings.Contains(s, "${") {

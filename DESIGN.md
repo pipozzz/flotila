@@ -1515,6 +1515,18 @@ data, so only the project's admins get them.
   shared user's tables reassigned; the others get default privileges for
   the tables the shared user and the owner create. Membership in the
   superuser role was not used: it would allow `SET ROLE` to the superuser.
+- **Databases inside an add-on** (a link's `database`): the server is the
+  only record. Saving an app makes the database and grants its user; the
+  list, the backup and the restore ask the server what is there, so nothing
+  can drift, and nothing is ever dropped without a person asking. Backups
+  write a file per database into the one snapshot instead of a snapshot
+  each: one schedule, one retention, one restore. `pg_dumpall` was not used:
+  it cannot restore one database, and its roles are flotila's to manage.
+  A restore remakes tables without their grants, so a marker
+  (`flotila/db-resync/<db>`) makes the loop apply the users again once the
+  restore job ends. Postgres gives `CONNECT` to everyone by default: the
+  main database is closed only once a link names another one, with the roles
+  that existed granted first, so nobody loses access they had.
 - **Database users made by hand** are link users without an app: their
   password sits in the same `flotila/db-users/<db>` under the name, and a
   record under `_manual_<name>` (names start with a letter, so the two

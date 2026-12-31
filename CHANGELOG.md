@@ -13,12 +13,30 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **A database per app inside one add-on.** Link several apps to the same
+  Postgres, MySQL or MariaDB add-on and give each link a `database`: flotila
+  makes it with a user of the app's own, closed to the other apps. Backups,
+  restores, clones and major upgrades carry them all. In the app form, in
+  `flotila.yaml`, in Terraform and as `flotila addon dump -database`
+  ([docs](https://flotila.dev/guide/database-users#a-database-per-app), #1024).
+
 ### Changed
 
+- **Backups of Postgres add-ons take every database on the server**, also those
+  you made by hand, not only the main one. Snapshots grow by their size.
 - The short form of a new app no longer asks for secret and not secret keys;
   they are under *Show all settings*. A new add-on shows the CPU it reserves
   instead of 0.
 - The screenshots on flotila.dev show today's tabs.
+
+### Fixed
+
+- **Apps keep their database rights after a restore.** Users per app (a link's
+  `role`) lost access to restored tables until an app was saved again.
+- **Copies of an environment and previews keep a link's `role` and
+  `env_parts`.** They fell back to the shared user and the default variables.
 
 ## [0.91.0] - 2026-12-31
 
