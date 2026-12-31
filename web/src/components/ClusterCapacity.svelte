@@ -57,7 +57,7 @@
       <tbody>
         {#each v.pools as p (p.pool)}
           <tr class="border-t border-line align-top first:border-t-0">
-            <td class="px-5 py-3">
+            <td class="min-w-44 px-5 py-3">
               <span class="mono font-medium">{p.pool}</span>
               <p class="text-[11.5px] text-faint">{plural(p.nodes, 'ready node')}</p>
               {#if p.autoscaling_groups?.length}
