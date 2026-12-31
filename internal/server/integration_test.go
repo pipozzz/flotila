@@ -25878,6 +25878,12 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		t.Logf("a 16 MiB instance fits: %v", get(fit, "fits"))
 		// Fill or spread: this cluster has no node agent to switch it.
 		root.must(422, "PUT", "/api/cluster/scheduler", map[string]any{"algorithm": "random"})
+		if code, body := root.call("GET", "/api/cluster/rebalance", nil); code != 200 || !strings.Contains(fmt.Sprint(body), "moves:[]") {
+			t.Fatalf("rebalance plan of one node: %d %v", code, body)
+		}
+		if code, body := root.call("POST", "/api/cluster/rebalance", map[string]any{"moves": []string{}}); code != 409 {
+			t.Fatalf("rebalance without spread: %d %v", code, body)
+		}
 		if code, body := root.call("PUT", "/api/cluster/scheduler", map[string]any{"algorithm": "spread"}); code != 409 || !strings.Contains(fmt.Sprint(body), "-scheduler-algorithm=spread") {
 			t.Fatalf("scheduler without an agent: %d %v", code, body)
 		}

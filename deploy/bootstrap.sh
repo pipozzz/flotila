@@ -1376,7 +1376,7 @@ if [ "$MODE" = init ]; then
 		(
 			cd "$TLSD.tmp"
 			nomad tls ca create -days 3650 >/dev/null
-			nomad tls cert create -server -region global -days 3650 >/dev/null
+			nomad tls cert create -server -region global -days 3650 -additional-dnsname=client.global.nomad >/dev/null
 			nomad tls cert create -client -region global -days 3650 >/dev/null
 			consul tls ca create -days 3650 >/dev/null
 			consul tls cert create -server -dc dc1 -days 3650 >/dev/null
@@ -1533,6 +1533,49 @@ if [ -z "$RESERVED_MEM" ] || [ -z "$RESERVED_CPU" ]; then
 fi
 case $RESERVED_CPU$RESERVED_MEM in *[!0-9]*) die "invalid RESERVED_CPU/RESERVED_MEM in $STATE" ;; esac
 save_state
+
+# --- server certificate ---
+# A server runs a client too: Nomad copies the data of an instance that moves
+# (ephemeral_disk migrate) from the old node's client over HTTPS and wants
+# the name client.global.nomad there. Certificates made before v0.95.0 do
+# not have it, and the data was left behind. The first node signs the same
+# key again (the --pin of join commands stays); the other servers take the
+# new certificate from the first node's Nomad, checked against the CA.
+cert_client_name() { openssl x509 -in "$1" -noout -checkhost client.global.nomad 2>/dev/null | grep -q 'does match'; }
+server_cert() {
+	c=$TLSD/nomad-server.pem
+	[ -s "$c" ] && ! cert_client_name "$c" || return 0
+	n=$(mktemp)
+	if [ "$MODE" = init ]; then
+		[ -s "$TLSD/nomad-ca-key.pem" ] || { rm -f "$n"; warn "no Nomad CA key in $TLSD: instances that move lose the data on their local disk"; return 0; }
+		x=$(mktemp)
+		cat >"$x" <<'EXT'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth,clientAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid
+subjectAltName=DNS:server.global.nomad,DNS:client.global.nomad,DNS:localhost,IP:127.0.0.1
+EXT
+		openssl req -new -key "$TLSD/nomad-server-key.pem" -subj /CN=server.global.nomad 2>/dev/null |
+			openssl x509 -req -sha256 -days 3650 -CA "$TLSD/nomad-ca.pem" -CAkey "$TLSD/nomad-ca-key.pem" \
+				-set_serial "0x$(openssl rand -hex 15)" -extfile "$x" >"$n" 2>/dev/null || :
+		rm -f "$x"
+	else
+		timeout 10 openssl s_client -connect "$JOIN:4646" </dev/null 2>/dev/null | openssl x509 >"$n" 2>/dev/null || :
+	fi
+	if cert_client_name "$n" && openssl verify -CAfile "$TLSD/nomad-ca.pem" "$n" >/dev/null 2>&1 &&
+		[ "$(pubkey_pin "$n")" = "$(pubkey_pin "$c")" ]; then
+		chmod 0600 "$n"
+		mv "$n" "$c"
+		log "Nomad's server certificate also names client.global.nomad (moved instances keep their data)"
+	else
+		rm -f "$n"
+		warn "Nomad's server certificate lacks client.global.nomad: instances that move lose the data on their local disk (run bootstrap.sh on the first node, then here)"
+	fi
+}
+[ "$TLS" != 1 ] || [ "$ROLE" != server ] || server_cert
+# --- end server certificate ---
 
 # Agent certificates: servers (they run a client too) use the server ones.
 tls_nomad_changed='' tls_consul_changed=''
@@ -2119,7 +2162,7 @@ install_agent() {
 # Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
 # /etc/flotila/agent.env override the script and add options (tests).
 set -u
-AGENT_VERSION=5
+AGENT_VERSION=6
 # shellcheck disable=SC1091
 . /etc/flotila/agent.env
 LIB=/var/lib/flotila-agent
@@ -2154,6 +2197,14 @@ waitfor() { # SECONDS CMD...
 consul_up() { curl -sf http://127.0.0.1:8500/v1/status/leader | grep -q ':'; }
 nomad_up() { api /v1/status/leader | grep -q ':'; }
 
+# moves_data: whether other nodes can copy an instance's local disk from here
+# (they want the name client.global.nomad in this Nomad's certificate).
+moves_data() {
+	c=/etc/nomad.d/tls/agent.pem
+	[ -e "$c" ] || { echo yes; return; }
+	if openssl x509 -in "$c" -noout -checkhost client.global.nomad 2>/dev/null | grep -q 'does match'; then echo yes; else echo no; fi
+}
+
 # report STATE MESSAGE: kept until stored (Nomad may be restarting)
 report() {
 	printf '%s\n%s\n%s\n%s\n' "$OP" "$KIND" "$1" "$2" >"$LIB/state"
@@ -2161,7 +2212,7 @@ report() {
 	i=0
 	until jq -n --arg op "$OP" --arg kind "$KIND" --arg state "$1" --arg message "$2" \
 		--arg nomad "$(pkgver nomad)" --arg consul "$(pkgver consul)" --arg agent "$AGENT_VERSION" \
-		--arg mode "$MODE" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' |
+		--arg moves_data "$(moves_data)" --arg mode "$MODE" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' |
 		api "/v1/var/flotila/cluster/agents/$ID" -X PUT --data-binary @- >/dev/null; do
 		i=$((i + 1))
 		[ $i -lt 60 ] || return 1
@@ -2673,7 +2724,7 @@ UNIT
 	systemctl enable -q flotila-agent
 	if [ -n "${FLOTILA_AGENT_OP:-}" ]; then
 		:
-	elif [ -n "$changed" ] || ! systemctl is-active -q flotila-agent; then
+	elif [ -n "$changed$tls_nomad_changed" ] || ! systemctl is-active -q flotila-agent; then # it reports the certificate
 		log "(re)starting the node agent"
 		systemctl restart flotila-agent
 	fi

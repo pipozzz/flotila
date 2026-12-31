@@ -13,6 +13,34 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-31
+
+Even out the nodes with one button, and moved services keep their data.
+
+### Breaking / action needed
+
+- **Upgrade flotila on every server node** (*Cluster → Upgrades → flotila*
+  does): until then central logs, metrics and other data on a node's local disk
+  are lost when their service leaves the node, for example with a drain. The
+  upgrade signs Nomad's server certificate again and restarts Nomad on each
+  server; apps keep running and join commands stay valid.
+
+### Added
+
+- **Rebalance.** *Cluster → Node pools → Rebalance…* shows which running
+  instances would move to emptier nodes and moves them one after the other
+  ([docs](https://flotila.dev/guide/cluster#rebalance)).
+
+### Fixed
+
+- Services that keep data on a node's local disk (central logs, metrics,
+  tracing, profiling, CrowdSec, a build registry without S3) started empty when
+  they moved to another node: Nomad refused the copy because the server nodes'
+  certificate lacked the name `client.global.nomad`. A health check names nodes
+  that still have the old certificate.
+- The command for a database server of shared storage stopped on a new machine
+  with `install: invalid user: 'postgres'`.
+
 ## [0.94.0] - 2026-12-31
 
 New instances can go to the emptier servers instead of filling one after the other.

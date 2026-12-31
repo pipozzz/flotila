@@ -87,6 +87,7 @@ const pages = [
   { name: 'notifications', route: '#/notifications' },
   { name: 'cluster', route: '#/cluster' },
   { name: 'cluster-capacity', route: '#/cluster', click: '#pool-workers summary', scroll: '#h-capacity' },
+  { name: 'cluster-rebalance', route: '#/cluster', click: '#rebalance' },
   { name: 'edge', route: '#/edge' },
   { name: 'storage', route: '#/storage' },
   { name: 'components', route: '#/components' },

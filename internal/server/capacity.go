@@ -57,6 +57,7 @@ type capacityCache struct {
 
 // capAlloc is what one running or pending allocation reserves.
 type capAlloc struct {
+	ID               string
 	Node, Group      string
 	CPU, MemoryMB    int64
 	DiskMB           int64
@@ -74,6 +75,8 @@ type capSnapshot struct {
 	Nodes []capNode
 	// Jobs: allocations by job ID (namespace default: apps and databases).
 	Jobs map[string][]capAlloc
+	// Allocs: all of them, every namespace.
+	Allocs []capAlloc
 	// Pools: every pool with a node, ready or not.
 	Pools map[string]int
 	// NodePools: node ID → pool, every node.
@@ -138,7 +141,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 		if a.DesiredStatus != "run" || a.ClientStatus != "running" && a.ClientStatus != "pending" || a.AllocatedResources == nil {
 			continue
 		}
-		c := capAlloc{Node: a.NodeID, Group: a.TaskGroup, DiskMB: a.AllocatedResources.Shared.DiskMB, Namespace: a.Namespace, JobID: a.JobID}
+		c := capAlloc{ID: a.ID, Node: a.NodeID, Group: a.TaskGroup, DiskMB: a.AllocatedResources.Shared.DiskMB, Namespace: a.Namespace, JobID: a.JobID}
 		for _, t := range a.AllocatedResources.Tasks {
 			if t == nil {
 				continue
@@ -155,6 +158,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 				c.Devices[devKey(d.Vendor, d.Type, d.Name)] += len(d.DeviceIDs)
 			}
 		}
+		snap.Allocs = append(snap.Allocs, c)
 		u := used[a.NodeID]
 		if u == nil {
 			u = &capAlloc{Devices: map[string]int{}}

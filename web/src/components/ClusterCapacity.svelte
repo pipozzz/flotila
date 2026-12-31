@@ -4,6 +4,7 @@
   // disk, the node with the most room, a 30-day trend and when the pool is
   // full at that growth, and the apps and add-ons that use it.
   import ErrorState from './ErrorState.svelte'
+  import Rebalance from './Rebalance.svelte'
   import Sparkline from './Sparkline.svelte'
   import { plural } from '../lib/plural.js'
   import { api } from '../lib/api.js'
@@ -156,6 +157,7 @@
       </span>
     </div>
   {/if}
+  <Rebalance onchange={() => { load(); onchange() }} />
   {#if pools.length > 1}
     <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
       <label for="db-pool" class="font-medium">New databases go to</label>
