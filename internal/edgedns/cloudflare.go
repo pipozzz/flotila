@@ -122,6 +122,11 @@ func (c *Cloudflare) Create(ctx context.Context, z Zone, name, ip string, ttl in
 	}, nil)
 }
 
+// Adjust gives a record the TTL and turns the proxy off.
+func (c *Cloudflare) Adjust(ctx context.Context, z Zone, name string, r Record, ttl int) error {
+	return c.do(ctx, "PATCH", "/zones/"+url.PathEscape(z.ID)+"/dns_records/"+url.PathEscape(r.ID), map[string]any{"ttl": ttl, "proxied": false}, nil)
+}
+
 // Delete removes a record.
 func (c *Cloudflare) Delete(ctx context.Context, z Zone, name string, r Record) error {
 	return c.do(ctx, "DELETE", "/zones/"+url.PathEscape(z.ID)+"/dns_records/"+url.PathEscape(r.ID), nil, nil)

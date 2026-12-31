@@ -1,5 +1,5 @@
 // Package cftest is a fake of the Cloudflare DNS API parts edgedns uses
-// (zones by name, A records: list, create, delete), for tests.
+// (zones by name, A records: list, create, change, delete), for tests.
 package cftest
 
 import (
@@ -149,6 +149,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Calls++
 		s.add(&rec, parts[1])
+		reply(w, 200, rec)
+	case len(parts) == 4 && parts[2] == "dns_records" && r.Method == "PATCH":
+		rec, ok := s.recs[parts[3]]
+		if !ok || rec.zone != parts[1] {
+			reply(w, 404, nil, "Record not found")
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(rec); err != nil {
+			reply(w, 400, nil, "bad record")
+			return
+		}
+		s.Calls++
 		reply(w, 200, rec)
 	case len(parts) == 4 && parts[2] == "dns_records" && r.Method == "DELETE":
 		rec, ok := s.recs[parts[3]]

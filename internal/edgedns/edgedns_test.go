@@ -90,6 +90,33 @@ func fakes() map[string]fakeDNS {
 	}
 }
 
+// Records made by hand get the TTL once and lose the proxy.
+func TestAdopt(t *testing.T) {
+	cf := cftest.New("tok", "example.com")
+	srv := httptest.NewServer(cf)
+	defer srv.Close()
+	old := CloudflareEndpoint
+	CloudflareEndpoint = srv.URL + "/client/v4"
+	defer func() { CloudflareEndpoint = old }()
+	cf.Add("*.example.com", "203.0.113.1") // TTL 1 (automatic)
+	c, z := &Cloudflare{Token: "tok"}, Zone{ID: "zone1", Name: "example.com"}
+	for i, want := range []bool{true, false} {
+		recs, err := c.Records(t.Context(), z, "*.example.com")
+		if err != nil || len(recs) != 1 {
+			t.Fatalf("%v %v", recs, err)
+		}
+		if got, err := Adopt(t.Context(), c, z, "*.example.com", recs, 60); got != want || err != nil {
+			t.Errorf("run %d: %v %v", i, got, err)
+		}
+	}
+	if recs, _ := c.Records(t.Context(), z, "*.example.com"); recs[0].TTL != 60 || recs[0].Content != "203.0.113.1" {
+		t.Errorf("%+v", recs)
+	}
+	if got, err := Adopt(t.Context(), &Hetzner{}, z, "x", []Record{{Content: "203.0.113.1"}}, 60); got || err != nil {
+		t.Errorf("a provider without it: %v %v", got, err)
+	}
+}
+
 func TestProviders(t *testing.T) {
 	for key, f := range fakes() {
 		t.Run(key, func(t *testing.T) {
