@@ -25876,6 +25876,14 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("fit of a small one: %v", fit)
 		}
 		t.Logf("a 16 MiB instance fits: %v", get(fit, "fits"))
+		// The Node pools card lists the apps of a pool, stopped ones too.
+		stopped := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "web", "count": 0, "cpu": 20, "memory_mb": 16,
+			"command": []string{"sleep", "3600"}}}}
+		root.must(200, "PUT", "/api/apps/"+pr+"--prod--stopped", stopped)
+		defer root.call("DELETE", "/api/apps/"+pr+"--prod--stopped?purge=true", nil)
+		if s := fmt.Sprint(root.must(200, "GET", "/api/cluster/capacity?trend=false", nil)); !strings.Contains(s, "id:"+pr+"--prod--stopped instances:0 kind:app") {
+			t.Fatalf("pool of the stopped app: %s", s)
+		}
 		// A save (here its dry run) warns and is not refused.
 		rev := root.must(200, "PUT", "/api/apps/"+id+"?dry_run=true", huge)
 		if !strings.Contains(fmt.Sprint(get(rev, "warnings")), "capacity: service web") {

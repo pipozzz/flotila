@@ -13,8 +13,20 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-31
+
+The Cluster page shows what runs in each node pool, and an outage no longer makes an autoscaling group add a server.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
 ### Added
 
+- **Node pools at a glance.** The Capacity card on the Cluster page is now *Node
+  pools*: next to what is reserved and free it lists each pool's nodes, a link to
+  its autoscaling group, and the apps and add-ons that use the pool. It warns
+  when some may run only in a pool without a ready node.
 - **Memory a template needs.** Each card in the template gallery says how much
   memory the template reserves with its default settings, add-ons included.
 
@@ -24,6 +36,12 @@ the full text with links to the docs.
   when staff sign in on a new device, which locked admins out on a site without
   mail. Ghost sites you already run stay as they are; template updates offer
   them the change, back up first.
+
+### Fixed
+
+- An autoscaling group added a server when a node came back after an outage:
+  the edge waited a moment for its port there, which counted as an instance
+  without room. Jobs that run once on every node do not count now.
 
 ## [0.90.2] - 2026-12-31
 

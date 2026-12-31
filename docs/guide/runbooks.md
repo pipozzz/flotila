@@ -332,7 +332,7 @@ domain flotila serves: its names may no longer resolve.
 A node pool's instances reserve most of its CPU or memory: new deploys and
 bigger reservations stop fitting ([capacity](/guide/cluster#capacity)).
 
-- The Cluster page's **Capacity** card shows the pool, its largest free
+- The Cluster page's **Node pools** card shows the pool, its largest free
   node and how fast it fills.
 - Add a node to the pool ([add a node](/guide/cluster#add-a-node)) or an
   [autoscaling group](/guide/autoscaling) for it.

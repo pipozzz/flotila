@@ -5587,6 +5587,14 @@ function capacityMock() {
     }
     return v
   })
+  // Everything runs in the default pool but the shop's worker app and olap.
+  const inWorkers = ['shop--production--cron', 'analytics--production--olap']
+  for (const pc of out) {
+    const mine = (x) => (inWorkers.includes(x.id) ? 'workers' : 'default') === pc.pool
+    const use = (kind, instances) => (x) => ({ kind, id: x.id, instances: instances(x), ...(pc.pool === 'default' ? {} : { requires: true }) })
+    pc.used_by = [...apps.filter(mine).map(use('app', (a) => a.services.reduce((n, s) => n + s.running, 0))), ...dbs.filter(mine).map(use('database', (d) => d.running))]
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
+  }
   return { pools: out.sort((a, b) => (a.pool === 'default' ? -1 : b.pool === 'default' ? 1 : a.pool.localeCompare(b.pool))), low_percent: 85 }
 }
 // The capacity check of the app form: instances placed greedily on the

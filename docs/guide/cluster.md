@@ -16,9 +16,10 @@
   how many servers a majority needs and how many failures the cluster
   survives.
 - **Health**: the platform checks below, problems first.
-- **Capacity**: per node pool, what the instances reserve and what is
-  free, the node with the most room, a 30-day trend and when the pool is
-  full at that growth ([below](#capacity)).
+- **Node pools**: per pool its nodes and autoscaling groups, what the
+  instances reserve and what is free, the node with the most room, a
+  30-day trend and when the pool is full at that growth, and the apps and
+  add-ons that use it ([below](#node-pools)).
 - **Control plane**: the replica's own request rate, errors, busiest
   routes and background loops ([below](#control-plane-metrics)).
 
@@ -127,7 +128,9 @@ not seen: their reservations count as free. Spread, affinities and Nomad's own b
 instances differently, but an instance that fits nowhere here cannot be
 placed there either.
 
-The **Capacity** card on the Cluster page (`GET /api/cluster/capacity`)
+### Node pools
+
+The **Node pools** card on the Cluster page (`GET /api/cluster/capacity`)
 shows each pool: CPU, memory and disk reserved of its ready, eligible
 nodes, the node with the most free memory, its autoscaling groups, and a
 30-day trend of the reserved memory from the
@@ -135,6 +138,14 @@ nodes, the node with the most free memory, its autoscaling groups, and a
 "Memory full in ~N days" is a straight line through that trend reaching
 100%; nothing is shown while the pool is not growing or has less than two
 days of history.
+
+Open *Used by* under a pool for its nodes and the apps and add-ons that
+[name it](/guide/placement) or have instances there, with the number of
+instances; *only here* marks the ones that may not run in another pool.
+An app that only prefers a pool is listed in the default pool too while
+some of its instances run there. A pool that is named but has no node is
+in the list as well: what may run only there cannot start, and the card
+says so.
 
 The `capacity_low` [alert](/guide/notifications#alerts) fires when a
 pool's instances reserve 85% or more of its CPU or memory for 15 minutes
