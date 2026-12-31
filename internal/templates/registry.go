@@ -231,6 +231,13 @@ func CheckEntrySource(e IndexEntry, b []byte) error {
 	return nil
 }
 
+// errNotFound marks a 404 of get; it adds nothing to the message.
+var errNotFound = notFound{}
+
+type notFound struct{}
+
+func (notFound) Error() string { return "" }
+
 func get(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
@@ -241,6 +248,9 @@ func get(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, er
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("GET %s: %s%w", u, resp.Status, errNotFound)
+	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
 	}

@@ -33,6 +33,16 @@ export function searchTemplates(list, q) {
   }).sort((a, b) => starts(b) - starts(a))
 }
 
+// Stars of the templates' projects: 950, 4.7k, 216k.
+export const stars = (n) => (n < 1000 ? String(n) : n < 99950 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(n / 1000) + 'k')
+// Where a repository lives: GitHub, or the host's name.
+export function repoHost(u) {
+  try { const h = new URL(u).hostname; return { 'github.com': 'GitHub', 'gitlab.com': 'GitLab', 'codeberg.org': 'Codeberg' }[h] ?? h } catch { return 'Repository' }
+}
+// By stars the known ones come first; the rest keep the server's order.
+export const byStars = (list) => list.toSorted((a, b) => (b.upstream?.stars ?? 0) - (a.upstream?.stars ?? 0))
+export const byTitle = (list) => list.toSorted((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }))
+
 // GET returns the parsed template, not its source: rebuild YAML in the
 // order a person would write it.
 export function templateYAML(t) {

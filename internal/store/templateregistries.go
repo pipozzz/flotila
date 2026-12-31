@@ -1,18 +1,27 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/templates"
 )
 
 const (
 	templateRegistryPrefix = "flotila/template-registries/"
 	templateCachePrefix    = "flotila/template-cache/"
+	// What each registry says about its templates' projects, one variable
+	// per registry (gzip: hundreds of projects fit).
+	templateUpstreamPrefix = "flotila/template-upstream/"
 )
 
 // TemplateRegistry is an external source of templates (index.json at a
@@ -80,6 +89,9 @@ func (s *Store) DeleteTemplateRegistry(name string) error {
 		if _, err := s.c.Variables().Delete(p, nil); err != nil {
 			return err
 		}
+	}
+	if err := s.PutTemplateUpstream(name, nil); err != nil {
+		return err
 	}
 	_, err = s.c.Variables().Delete(templateRegistryPrefix+name, nil)
 	return err
@@ -156,6 +168,73 @@ func (s *Store) PutCachedTemplate(registry string, c *CachedTemplate) error {
 
 func (s *Store) DeleteCachedTemplate(registry, name string) error {
 	_, err := s.c.Variables().Delete(templateCachePrefix+registry+"/"+name, nil)
+	return err
+}
+
+// storedUpstream keeps HasLogo, which the API does not show.
+type storedUpstream struct {
+	templates.Upstream
+	HasLogo bool `json:"has_logo,omitempty"`
+}
+
+// TemplateUpstream returns what a registry last said about its templates'
+// projects, by template name.
+func (s *Store) TemplateUpstream(registry string) (map[string]*templates.Upstream, error) {
+	v, err := s.peekFresh(templateUpstreamPrefix + registry)
+	if err != nil || v == nil {
+		return nil, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(v.Items["gz"])
+	if err != nil {
+		return nil, fmt.Errorf("decode template projects of %s: %w", registry, err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("decode template projects of %s: %w", registry, err)
+	}
+	var in map[string]storedUpstream
+	if err := json.NewDecoder(zr).Decode(&in); err != nil {
+		return nil, fmt.Errorf("decode template projects of %s: %w", registry, err)
+	}
+	out := map[string]*templates.Upstream{}
+	for n, u := range in {
+		u.Upstream.HasLogo = u.HasLogo
+		out[n] = &u.Upstream
+	}
+	return out, nil
+}
+
+// PutTemplateUpstream replaces it, writing only a change; empty removes it.
+func (s *Store) PutTemplateUpstream(registry string, m map[string]*templates.Upstream) error {
+	path := templateUpstreamPrefix + registry
+	if len(m) == 0 {
+		_, err := s.c.Variables().Delete(path, nil)
+		return err
+	}
+	in := map[string]storedUpstream{}
+	for n, u := range m {
+		in[n] = storedUpstream{Upstream: *u, HasLogo: u.HasLogo}
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	zw.Write(b)
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	gz := base64.StdEncoding.EncodeToString(buf.Bytes())
+	if len(gz) > 60<<10 { // a Nomad variable holds 64 KiB
+		return errors.New("site/stats.json: too large to keep")
+	}
+	if v, err := s.peekFresh(path); err != nil {
+		return err
+	} else if v != nil && v.Items["gz"] == gz {
+		return nil
+	}
+	_, _, err = s.c.Variables().Create(&api.Variable{Path: path, Items: api.VariableItems{"gz": gz}}, nil)
 	return err
 }
 

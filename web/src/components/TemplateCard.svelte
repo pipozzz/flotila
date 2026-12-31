@@ -1,9 +1,10 @@
 <script>
   import { plural } from '../lib/plural.js'
-  // One template in a gallery: monogram, title, what it creates.
+  // One template in a gallery: logo, title, what it creates.
   import Icon from './Icon.svelte'
+  import TemplateLogo from './TemplateLogo.svelte'
   import { dbKind } from '../lib/format.js'
-  import { tint, sourceLabel } from '../lib/templates.svelte.js'
+  import { stars, sourceLabel } from '../lib/templates.svelte.js'
 
   let { t, href = null, updates = 0, children } = $props()
   const kinds = $derived([...new Set(Object.values(t.addons ?? {}).map((d) => d.kind))])
@@ -14,19 +15,22 @@
 
 {#snippet body()}
   <div class="flex items-start gap-3">
-    <span class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[15px] font-bold uppercase text-white"
-      style="background:linear-gradient(135deg, {tint(t.name)}, color-mix(in oklab, {tint(t.name)} 55%, black))" aria-hidden="true">{t.title.slice(0, 1)}</span>
+    <TemplateLogo {t} />
     <span class="min-w-0 flex-1">
       <span class="flex items-center gap-2">
         <span class="truncate text-[15px] font-semibold">{t.title}</span>
         <span class="max-w-28 shrink-0 truncate rounded-full px-1.5 py-px text-[10.5px] font-medium {sourceLabel(t) === 'built-in' ? 'bg-surface-3 text-muted' : sourceLabel(t) === 'custom' ? 'bg-accent/10 text-accent' : 'bg-ok/10 text-ok'}"
           title={sourceLabel(t) === 'built-in' || sourceLabel(t) === 'custom' ? undefined : `From the registry ${t.source}`}>{sourceLabel(t)}</span>
       </span>
-      <span class="mono block truncate text-[11.5px] text-faint" title={image}>{image}</span>
+      <span class="flex items-center gap-2 text-[11.5px] text-faint">
+        {#if t.upstream?.stars}<span class="inline-flex shrink-0 items-center gap-0.5 text-muted" title="{t.upstream.stars.toLocaleString('en-US')} stars"><Icon name="star" class="size-3" /><span class="sr-only">Stars: </span>{stars(t.upstream.stars)}</span>{/if}
+        <span class="mono truncate" title={image}>{image}</span>
+      </span>
     </span>
   </div>
   {#if t.description}<p class="mt-2.5 line-clamp-2 text-[13px] text-muted">{t.description}</p>{/if}
   <div class="mt-3 flex flex-wrap gap-1.5">
+    {#if t.upstream?.archived}<span class="chip bg-warn/10 text-warn" title="Its authors archived the project: no more fixes">archived</span>{/if}
     <span class="chip"><Icon name="box" class="size-3" />{plural(apps, 'app')}</span>
     {#each kinds as k (k)}<span class="chip"><Icon name="db" class="size-3" />{dbKind[k]?.label ?? k}</span>{/each}
     {#if t.version}<span class="chip mono" title="Template version">v{t.version.replace(/^v/, '')}</span>{/if}

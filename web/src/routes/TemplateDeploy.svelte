@@ -8,6 +8,8 @@
   import Field from '../components/form/Field.svelte'
   import TemplateSearch from '../components/TemplateSearch.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
+  import TemplateLogo from '../components/TemplateLogo.svelte'
+  import TemplateUpstream from '../components/TemplateUpstream.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -18,7 +20,7 @@
   import { sys } from '../lib/system.svelte.js'
   import { untrack } from 'svelte'
   import { actionLook } from '../lib/plan.js'
-  import { tpl, loadTemplates, setNote, linkify, tint, refOf, usable, sourceLabel, searchTemplates } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, setNote, linkify, refOf, usable, sourceLabel, searchTemplates, byStars, byTitle } from '../lib/templates.svelte.js'
 
   let { project, env, template: tname } = $props()
 
@@ -26,7 +28,9 @@
   // By ref ("registry:name" or a name); a bare name prefers what the server
   // would deploy: custom, a registry, then built in.
   let q = $state('')
-  const found = $derived(searchTemplates(usable(tpl.list), q))
+  let sort = $state('stars')
+  const sortable = $derived((tpl.list ?? []).some((x) => x.upstream?.stars))
+  const found = $derived(searchTemplates(!sortable ? usable(tpl.list) : (sort === 'name' ? byTitle : byStars)(usable(tpl.list)), q))
   const t = $derived(tname ? tpl.list?.find((x) => refOf(x) === tname && !x.shadowed_by) ?? usable(tpl.list).find((x) => x.name === tname) : null)
   const proj = $derived(fleet.projects.find((p) => p.name === project))
 
@@ -178,7 +182,7 @@
     {#if !tpl.list}
       {#if tpl.error}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" class="mt-6" />{:else}<Skeleton kind="cards" rows={6} h="h-44" class="mt-6" />{/if}
     {:else}
-      <TemplateSearch bind:value={q} found={found.length} class="mt-6" />
+      <TemplateSearch bind:value={q} bind:sort {sortable} found={found.length} class="mt-6" />
       <ul class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#each found as x, i (refOf(x))}
           <li class="animate-rise" style="animation-delay:{Math.min(i, 8) * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, refOf(x))} /></li>
@@ -192,8 +196,7 @@
   {:else}
     <!-- Form -->
     <div class="mt-1.5 flex items-center gap-3">
-      <span class="flex size-11 items-center justify-center rounded-xl text-[17px] font-bold uppercase text-white"
-        style="background:linear-gradient(135deg, {tint(t.name)}, color-mix(in oklab, {tint(t.name)} 55%, black))" aria-hidden="true">{t.title.slice(0, 1)}</span>
+      <TemplateLogo {t} class="size-11 text-[17px]" />
       <div class="min-w-0">
         <div>
           <h1 class="inline text-[26px] font-semibold leading-tight tracking-tight">New {t.title}</h1>
@@ -203,6 +206,7 @@
       </div>
     </div>
     {#if t.description}<p class="mt-3 max-w-2xl text-[14px] text-muted">{t.description}</p>{/if}
+    {#if t.upstream}<TemplateUpstream u={t.upstream} class="mt-3" />{/if}
     <DraftBanner {draft} kind="template" />
 
     <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">

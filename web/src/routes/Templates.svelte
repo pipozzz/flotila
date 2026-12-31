@@ -17,7 +17,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { nameError } from '../lib/forms.js'
-  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf, searchTemplates } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf, searchTemplates, byStars, byTitle, repoHost } from '../lib/templates.svelte.js'
 
   // deploy: a template ref from the address (#/templates?deploy=official:ghost),
   // as the registry's website links it: Use… opens for it once the list is in.
@@ -46,10 +46,12 @@
 
   // ---- search ----
   let q = $state('')
+  let sort = $state('stars')
+  const sortable = $derived((tpl.list ?? []).some((t) => t.upstream?.stars))
   const searching = $derived(!!q.trim())
   const shown = $derived({
     custom: searchTemplates(custom, q), builtins: searchTemplates(builtins, q),
-    regs: fromRegs.map(([reg, list]) => [reg, searchTemplates(list, q)]).filter(([, list]) => list.length),
+    regs: fromRegs.map(([reg, list]) => [reg, searchTemplates(sort === 'name' || !sortable ? byTitle(list) : byStars(list), q)]).filter(([, list]) => list.length),
   })
   const found = $derived(shown.custom.length + shown.builtins.length + shown.regs.reduce((n, [, list]) => n + list.length, 0))
 
@@ -214,13 +216,14 @@
               {:else}
                 <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={() => openView(t)}><Icon name="code" class="size-3.5" />Source</button>
               {/if}
+              {#if t.upstream?.repo}<a class="btn-ghost h-8 px-3 text-[12.5px]" href={t.upstream.repo} target="_blank" rel="noreferrer" aria-label="{t.title} on {repoHost(t.upstream.repo)}"><Icon name="external" class="size-3.5" />{repoHost(t.upstream.repo)}</a>{/if}
             </TemplateCard>
           </li>
         {/each}
       </ul>
     {/snippet}
 
-    <TemplateSearch bind:value={q} {found} class="mt-6" />
+    <TemplateSearch bind:value={q} bind:sort {sortable} {found} class="mt-6" />
 
     {#if !searching || shown.custom.length}
     <section class="mt-8" aria-labelledby="h-custom">

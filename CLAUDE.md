@@ -315,7 +315,10 @@ brand hues of the gallery's monograms in `web/src/lib/templates.svelte.js`,
 pinned tags, every one validated like a PUT in `TestBuiltinValid`) and
 template registries (index.json at a URL or a GitHub repository at a ref,
 sha256 per file, optional ed25519 signature, cached in
-`flotila/template-cache/`, refs `registry:name`, a registry template
+`flotila/template-cache/`, optional unsigned `site/stats.json` + `site/logos/<name>.webp`
+shown as `upstream` (`flotila/template-upstream/<registry>`, logos through
+`GET /api/template-logos/{registry}/{template}` from memory,
+`templates/upstream.go`, `server/templatelogos.go`), refs `registry:name`, a registry template
 replaces a built-in one of the same name; `templates/registry.go`,
 `server/templateregistries.go`, `flotila templates index|keygen`; `#/templates?deploy=<ref>` opens Use… for a template, linked from the official registry's website pipozzz.github.io/flotila-templates); `flotila.yaml`
 export/plan/apply (GitOps: a project follows the file in a repository

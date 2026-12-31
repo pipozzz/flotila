@@ -71,9 +71,10 @@ func (s *Server) registryTemplates() ([]*templates.Template, error) {
 		if err != nil {
 			return nil, err
 		}
+		up := s.templateUpstream(r.Name)
 		for _, c := range cached {
 			if t, err := templates.Parse(c.Source); err == nil {
-				t.Source, t.Ref = r.Name, r.Name+":"+t.Name
+				t.Source, t.Ref, t.Upstream = r.Name, r.Name+":"+t.Name, up[t.Name]
 				out = append(out, t)
 			}
 		}
@@ -141,6 +142,9 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if t.Source != "custom" && t.Source != "builtin" {
+		t.Upstream = s.templateUpstream(t.Source)[t.Name]
 	}
 	writeJSON(w, t)
 }
