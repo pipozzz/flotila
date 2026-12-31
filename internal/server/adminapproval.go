@@ -108,6 +108,9 @@ var adminApprovalRoutes = map[string]adminClassifier{
 	"DELETE /api/projects/{project}/trash/{id}": fixedAction("purge", func(r *http.Request) string {
 		return "purge " + idPath(r.PathValue("id")) + " from the trash of " + r.PathValue("project") + dataNote(r)
 	}),
+	"DELETE /api/addons/{name}/databases/{database}": fixedAction("purge", func(r *http.Request) string {
+		return "delete the database " + r.PathValue("database") + " of " + idPath(r.PathValue("name"))
+	}),
 	"PUT /api/two-factor/policy":  fixedAction("security_policies", func(*http.Request) string { return "change the two-factor policy" }),
 	"PUT /api/sessions/policy":    fixedAction("security_policies", func(*http.Request) string { return "change the session policy" }),
 	"PUT /api/password-policy":    fixedAction("security_policies", func(*http.Request) string { return "change the password policy" }),

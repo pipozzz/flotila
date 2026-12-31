@@ -16,7 +16,7 @@ func TestDirectoryBackupReadable(t *testing.T) {
 		}
 		d := &app.Database{ID: "shop--prod--x", Project: "shop", Environment: "prod", Name: "xyz", Kind: kind, Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
 		d.Defaults()
-		args := RestoreJob(d, "r1", "abcdef12").TaskGroups[0].Tasks[1].Config["args"].([]string)
+		args := RestoreJob(d, "r1", "abcdef12", false).TaskGroups[0].Tasks[1].Config["args"].([]string)
 		if bad := badTemplate(args); bad != "" {
 			t.Errorf("%s: Nomad cannot parse %q", kind, bad)
 		}

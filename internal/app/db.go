@@ -652,6 +652,10 @@ type DBLink struct {
 	// these rights: owner, readwrite or readonly (linkuser.go). Empty:
 	// the database's shared user.
 	Role string `json:"role,omitempty"`
+	// Database: a database of the app's own inside the add-on instead of
+	// its main one, made on the app's save (linkdb.go). The link then has
+	// a user of its own; without a role it is the owner.
+	Database string `json:"database,omitempty"`
 	// Port: the fixed port of a database with a stable address, which the
 	// link then uses (StableHost); 0: the address Consul gives. Filled in
 	// before a job is rendered, never stored.

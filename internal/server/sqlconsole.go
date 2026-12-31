@@ -256,6 +256,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // every table (pg_read_all_data from 14, SELECT on public before).
 const postgresConsoleRole = `DO $$BEGIN
 IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '` + consoleRole + `') THEN CREATE ROLE ` + consoleRole + ` LOGIN; END IF;
+EXECUTE format('GRANT CONNECT ON DATABASE %I TO ` + consoleRole + `', current_database());
 IF current_setting('server_version_num')::int >= 140000 THEN EXECUTE 'GRANT pg_read_all_data TO ` + consoleRole + `';
 ELSE EXECUTE 'GRANT USAGE ON SCHEMA public TO ` + consoleRole + `'; EXECUTE 'GRANT SELECT ON ALL TABLES IN SCHEMA public TO ` + consoleRole + `'; END IF;
 END$$`

@@ -534,12 +534,12 @@ unless -name says otherwise. -switch moves the apps over when the check passed
 			},
 			"dump": {
 				line:  "download a dump, live or of a backup",
-				usage: "DB [-o FILE] [-backup latest|ID] [-masked | -unmasked]",
+				usage: "DB [-o FILE] [-backup latest|ID] [-masked | -unmasked] [-database NAME]",
 				about: `pg_dump, gzipped mysqldump, mongodump, a redis RDB or a libSQL file, to FILE
 (default: the name the server gives; - for stdout). A database with masking
 rules is masked by them unless -unmasked (the project's admins).`,
 				examples: "flotila addon dump shop/production/main -o main.dump -backup latest",
-				flags:    "o=file backup=latest masked unmasked json", args: []string{"addon"},
+				flags:    "o=file backup=latest masked unmasked database= json", args: []string{"addon"},
 			},
 			"connect": {
 				line:  "psql or mysql with a temporary user of your own",

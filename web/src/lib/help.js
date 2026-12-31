@@ -78,6 +78,7 @@ export const help = {
   'db.replicas': { topic: 'Replicas and failover', doc: 'guide/database-replicas' },
   'db.move': { topic: 'Moving a database', doc: 'guide/placement#move-a-database' },
   'db.users': { topic: 'Database users', doc: 'guide/database-users' },
+  'db.databases': { topic: 'A database per app', doc: 'guide/database-users#a-database-per-app' },
   'db.params': { topic: 'Configuration parameters', doc: 'guide/database-engines#configuration-parameters' },
   'project.secretRotation': { topic: 'Scheduled secret rotation', doc: 'guide/env#scheduled-rotation' },
 

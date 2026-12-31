@@ -407,7 +407,7 @@ func (s *Server) refreshStart(d *app.Database, run *store.RefreshRun, save func(
 		return false
 	}
 	id, _, err := s.beginRestore(d.ID, newest.ID, map[string]string{"PASSWORD": pw},
-		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID) })
+		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID, run.Mask) })
 	if err != nil {
 		run.Reason = "starting the restore: " + firstLine(err.Error())
 		if late {

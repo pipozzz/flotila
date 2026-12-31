@@ -160,6 +160,9 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 		if l.Role != "" {
 			m["role"] = l.Role
 		}
+		if l.Database != "" {
+			m["database"] = l.Database
+		}
 		links = append(links, m)
 	}
 	if len(links) > 0 {

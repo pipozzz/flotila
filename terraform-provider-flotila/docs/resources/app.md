@@ -620,11 +620,12 @@ Required:
 
 Optional:
 
+- `database` (String) A database of the app's own inside the add-on instead of its main one, made on the app's save (postgres, mysql, mariadb): lowercase letters, digits and _. Backups of the add-on hold it too.
 - `env` (String) URL variable (default DATABASE_URL / REDIS_URL).
 - `env_parts` (Map of String) Parts as variables: host, port, hostport, user, password, database → name.
 - `pooled` (Boolean) Connect through the database's pooler (PgBouncer; a postgres database with pooler).
 - `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
-- `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user.
+- `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user, or owner with database.
 
 
 <a id="nestedatt--backup"></a>

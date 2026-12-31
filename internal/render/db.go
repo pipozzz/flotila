@@ -425,7 +425,11 @@ func pgIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + 
 
 // DBBackupJob dumps the database over the network (address from Consul) and
 // ships the dump with restic. PASSWORD is in the backup job's own variable.
-func DBBackupJob(d *app.Database) *api.Job {
+func DBBackupJob(d *app.Database) *api.Job { return dbBackupJob(d, true) }
+
+// dbBackupJob is DBBackupJob, with the databases inside the add-on or
+// (a dump for download) only its main one.
+func dbBackupJob(d *app.Database, inner bool) *api.Job {
 	bj := newBackup(BackupJobID(d.ID), d.ID, d.Backup.Schedule)
 	addr := fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
@@ -442,16 +446,24 @@ DBPORT={{ .Port }}
 	var script string
 	switch d.Kind {
 	case "postgres":
-		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
+		script = dumpOne(d.Kind, "DB", "PASSWORD", d.Name, "/alloc/data/dump.pgc")
+		if inner {
+			script += dumpInner(d.Kind, "DB", "PASSWORD", d.Name)
+		}
 		if d.PITR() {
-			// The dump snapshot keeps its path; the base backup is a
+			// The dumps are one snapshot; the base backup is a
 			// snapshot of its own (BaseTag), with the same retention.
 			bj.dump(d.Image(), script+"\n"+baseBackup, addr)
 			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s %[2]s `+KeepPinned+`; `, BaseTag(d.ID), d.Backup.Retention())
-			return bj.finishPolicy("/alloc/data/"+DumpFile["postgres"], d.Backup.Retention(), d.Backup.Copy)
+			// Snapshots from before the databases inside held one path:
+			// retention goes over both together.
+			return bj.finishPolicy("/alloc/data --exclude /alloc/data/base", d.Backup.Retention()+" --group-by host", d.Backup.Copy)
 		}
-	case "mysql":
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces `+noGTID+` %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+	case "mysql", "mariadb":
+		script = dumpOne(d.Kind, "DB", "PASSWORD", d.Name, "/alloc/data/dump.sql")
+		if inner {
+			script += dumpInner(d.Kind, "DB", "PASSWORD", d.Name)
+		}
 	case "libsql":
 		// sqld's own /dump stops silently at a table whose name needs
 		// quotes; this dump is plain Hrana queries in one read transaction.
@@ -459,8 +471,6 @@ DBPORT={{ .Port }}
 		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	case "mongodb":
 		script = mongoAuth + fmt.Sprintf(`mongodump "$@" --host "$DBHOST" --port "$DBPORT" --db %s --archive=/alloc/data/dump.archive`, d.Name)
-	case "mariadb":
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb-dump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "redis", "valkey":
 		script = app.RedisCLI(d.Kind) + ` -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
 	case "clickhouse":
@@ -563,6 +573,9 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 		dbName = l.DB
 	}
 	dbName = app.EngineDB(l.Kind, dbName)
+	if l.Database != "" { // one of its own inside the add-on
+		dbName = l.Database
+	}
 	pw := fmt.Sprintf(`(index $v %q).Value`, l.DB)
 	dbUser := app.DBUser
 	if l.Role != "" { // the app's own user (server/dbusers.go)

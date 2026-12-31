@@ -28,7 +28,11 @@ func fetchBackup(snapshot, kind string) string {
 		// (curl's) runs as another user.
 		return fmt.Sprintf(`restic restore %[1]s:/alloc/data/%[2]s --target /alloc/data/%[2]s && chmod -R a+rX /alloc/data/%[2]s && echo "fetched $(find /alloc/data/%[2]s -type f | wc -l) files"`, snapshot, DumpFile[kind])
 	}
-	return fetchDump(snapshot, DumpFile[kind])
+	fetch := fetchDump(snapshot, DumpFile[kind])
+	if hasInner(kind) { // none in older snapshots
+		fetch += fmt.Sprintf(` && restic restore %s:/alloc/data --target /alloc/data --include '/%s*'`, snapshot, innerPrefix)
+	}
+	return fetch
 }
 
 // toolImage is the image restoring (and drilling) a kind's backup, when it
@@ -159,7 +163,9 @@ echo "database now holds $($T dbsize) keys"`
 // RestoreJob fetches the dump from a snapshot (prestart, restic) and loads
 // it into the running database over the network. The snapshot may come from
 // another database of the same kind (clone production into staging).
-func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
+// mainOnly leaves out the databases inside the add-on: masking rules cover
+// the main one, so a masked copy must not bring the others.
+func RestoreJob(d *app.Database, restoreID, snapshot string, mainOnly bool) *api.Job {
 	script := restoreScript(d)
 	restore := shTask(toolImage(d), snapshot+" into "+d.ID, script)
 	restore.Templates = []*api.Template{{
@@ -170,7 +176,11 @@ DBPORT={{ .Port }}
 		Envvars:  ptr(true),
 	}}
 	consulReader(restore)
-	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchBackup(snapshot, d.Kind), restore)
+	fetch := fetchBackup(snapshot, d.Kind)
+	if mainOnly && hasInner(d.Kind) {
+		fetch = fetchDump(snapshot, DumpFile[d.Kind])
+	}
+	job, tg := restoreJob(d.ID, restoreID, snapshot, fetch, restore)
 	if app.RedisLike(d.Kind) {
 		// The database connects back to the throwaway redis on this port.
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
@@ -216,21 +226,17 @@ func restoreScript(d *app.Database) string {
 	var script string
 	switch d.Kind {
 	case "postgres":
-		// --clean drops the objects in the dump first; one transaction, so a
-		// failed restore leaves the database as it was.
-		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_restore -h "$DBHOST" -p "$DBPORT" -U %s -d %s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/%s`, app.DBUser, d.Name, file)
-		script = timescaleRestore(d, `PGPASSWORD="$PASSWORD" psql -h "$DBHOST" -p "$DBPORT" -U `+app.DBUser+" -d "+d.Name, script)
-	case "mysql":
+		script = pgRestoreFn + pgRestore(d, "DB", "PASSWORD", d.Name, "/alloc/data/"+file) + loadInner(d, "DB", "PASSWORD")
+	case "mysql", "mariadb":
 		// mysqldump output drops and re-creates each table.
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+		cli, _ := myTools(d.Kind)
+		script = sqlClient(cli, "DB", "PASSWORD", app.DBUser) + " " + d.Name + " < /alloc/data/" + file + loadInner(d, "DB", "PASSWORD")
 	case "libsql":
 		script = "DUMP=/alloc/data/" + file + "\n" + strings.TrimSpace(libsqlRestore)
 	case "mongodb":
 		// --drop replaces each collection in the dump; the namespaces are
 		// mapped to this database, so a clone from another one lands here.
 		script = mongoAuth + fmt.Sprintf(`mongorestore "$@" --host "$DBHOST" --port "$DBPORT" --drop --nsInclude='*' --nsFrom='$db$.$coll$' --nsTo='%s.$coll$' --archive=/alloc/data/%s`, d.Name, file)
-	case "mariadb":
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
 	case "redis", "valkey":
 		script = redisBins(d.Kind, redisRestore)
 	case "clickhouse":

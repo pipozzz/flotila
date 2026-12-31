@@ -1021,6 +1021,9 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 			return nil, fmt.Errorf("database %q: a link is pooled or to a replica, not both (the pooler serves the primary)", l.DB)
 		}
 		l.Kind, l.Name = d.Kind, d.Name
+		if l.Database != "" && l.Role == "" {
+			l.Role = "owner"
+		}
 		if err := l.ValidateRole(); err != nil {
 			return nil, err
 		}

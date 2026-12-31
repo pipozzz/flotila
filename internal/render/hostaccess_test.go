@@ -317,10 +317,10 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 		checkHostAccess(t, kind+" db", DBJob(d), none)
 		jobs := map[string]*api.Job{
 			"backup":      db(func() (*api.Job, error) { return DBBackupJob(d), nil }),
-			"restore":     db(func() (*api.Job, error) { return RestoreJob(d, "r1", "abcdef12"), nil }),
+			"restore":     db(func() (*api.Job, error) { return RestoreJob(d, "r1", "abcdef12", false), nil }),
 			"drill":       db(func() (*api.Job, error) { return DrillJob(d), nil }),
-			"dump":        db(func() (*api.Job, error) { return DumpJob(d, "d1", "", false) }),
-			"dump masked": db(func() (*api.Job, error) { return DumpJob(d, "d1", "abcdef12", true) }),
+			"dump":        db(func() (*api.Job, error) { return DumpJob(d, "d1", "", false, "") }),
+			"dump masked": db(func() (*api.Job, error) { return DumpJob(d, "d1", "abcdef12", true, "") }),
 			"import":      db(func() (*api.Job, error) { return ImportJob(d, "i1") }),
 			"tables":      db(func() (*api.Job, error) { return TablesJob(d, "q1", "abcdef12"), nil }),
 			"table restore": db(func() (*api.Job, error) {

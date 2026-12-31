@@ -75,6 +75,15 @@ func optString(v string, prior types.String) types.String {
 	return types.StringValue(v)
 }
 
+// linkRole is a link's role; owner is what one with a database of its own
+// has when the configuration names none.
+func linkRole(role, database string, prior types.String) types.String {
+	if database != "" && role == "owner" && (prior.IsNull() || prior.IsUnknown()) {
+		return types.StringNull()
+	}
+	return optString(role, prior)
+}
+
 func optInt(v int64, prior types.Int64) types.Int64 {
 	if v == 0 && (prior.IsNull() || prior.IsUnknown()) {
 		return types.Int64Null()
