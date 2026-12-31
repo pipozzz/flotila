@@ -171,6 +171,12 @@ PUT /api/addons/shop--production--main
   lost the servers for 40 s stops the old primary itself, so it takes no
   more writes before the failover. Its Consul check also stops passing,
   so the address no longer leads to it.
+- **When Nomad loses its quorum** (two of three servers down, or the
+  servers cut off from each other) for longer than those 40 s, every member
+  stops, also on healthy nodes: none of them can know whether another one
+  takes over. A database without `failover` keeps running. Once the servers
+  have a leader again, the control plane starts the members within seconds
+  on their nodes, with their data and roles.
 - **Lost writes.** Commits the replica had not received when the primary
   went away (its lag) are lost, as with a manual promote of a dead
   primary.

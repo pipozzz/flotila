@@ -94,7 +94,7 @@ need to burst can use [`memory_max_mb`](/guide/concepts#memory-above-the-reserva
 | Layout | Survives | Does not survive |
 |---|---|---|
 | **1 node** | an app instance or a control-plane replica crashing (both restart) | the node: everything stops until it is back or [rebuilt from backups](/guide/disaster-recovery) |
-| **3 servers** (each a server, client and edge) | any one node; quorum lost (2 of 3 down): apps keep serving, admin reads work, writes answer 503 until a second server is back | two nodes for changes; a database on a lost node without a replica |
+| **3 servers** (each a server, client and edge) | any one node; quorum lost (2 of 3 down): apps keep serving (databases with [automatic failover](/guide/database-replicas#automatic-failover) stop after 40 s until it is back), admin reads work, writes answer 503 until a second server is back | two nodes for changes; a database on a lost node without a replica |
 | **3 servers + clients** | the same, plus any number of clients when the rest has room | as above |
 | **Dedicated edge nodes** | the same; an app node failing never takes an edge with it, and a traffic spike at the edge never starves apps | |
 
