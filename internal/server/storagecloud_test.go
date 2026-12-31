@@ -197,6 +197,10 @@ func TestStorageServerHetzner(t *testing.T) {
 	if d, _, err := s.store.GetStorageServer("storage-1"); err != nil || d["address"] != "10.0.0.31" || d["cert"] == "" {
 		t.Fatalf("its document: %v %v", d, err)
 	}
+	late := false
+	if s.sharedNow(&late) || !late {
+		t.Error("set up, but no node mounts: a new volume must say so")
+	}
 	none := func(string, ...any) {}
 	if v := storageHosts(rec, nil, time.Now(), none, none); v[0].State != "installing" {
 		t.Error(v[0].State)

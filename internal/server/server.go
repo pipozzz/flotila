@@ -1440,7 +1440,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	// container.no_new_privileges: on for new services, kept when left out.
 	a.DefaultNoNewPrivileges(old)
 	// volumes' storage: kept, and shared storage for a new service's.
-	a.DefaultVolumeStorage(old, s.sharedUsable)
+	onNode := false
+	a.DefaultVolumeStorage(old, func() bool { return s.sharedNow(&onNode) })
 	if code, err := s.checkVolumeStorage(&a, old); err != nil {
 		httpErr(w, code, err)
 		return
@@ -1509,6 +1510,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol := appViolations(ps, &a)
+	if onNode {
+		viol.Warn = append(viol.Warn, "volumes: shared storage is not ready yet, so the new volumes are on a node's disk; Move volumes on the app's page takes them there later")
+	}
 	lic, noSBOM, err := s.checkLicenses(ps, &a, old)
 	if err != nil {
 		httpErr(w, 502, err)

@@ -38,6 +38,10 @@
   const good = (h) => ['running', 'streaming'].includes(h.state)
   const nodes = $derived(s?.nodes ?? [])
   const volumes = $derived(s?.volumes ?? [])
+  // Apps whose volumes are still on a node's disk: they stay there until moved.
+  let apps = $state([])
+  $effect(() => { if (s?.configured) api.apps().then((l) => (apps = l)).catch(() => {}) })
+  const onNodes = $derived(apps.filter((a) => a.services?.some((x) => x.volumes) && !volumes.some((v) => v.app === a.id)))
   const lastBackup = $derived((s?.installed ?? []).map((h) => h.last_backup).filter(Boolean).sort().at(-1))
   const role = (h) => h.role === 'primary' ? 'Primary' : h.sync?.role === 'sync_standby' ? 'Synchronous copy' : h.role === 'replica' ? 'Copy' : '—'
   const tone = { ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', fail: 'bg-bad/10 text-bad' }
@@ -310,6 +314,9 @@
           </tbody>
         </table>
       </div>
+      {#if onNodes.length}
+        <p class="border-t border-line px-5 py-3 text-[12.5px] text-muted">Still on a node's disk: {#each onNodes as a, i (a.id)}{i ? ', ' : ''}<a class="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink" href={href.app(a.id)}>{a.id.replaceAll('--', '/')}</a>{/each}. To move them here, choose <b class="font-medium text-ink">Move volumes…</b> on the app's page.</p>
+      {/if}
     </section>
 
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-sn">
