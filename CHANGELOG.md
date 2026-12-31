@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-31
+
+Several apps can share one database add-on, each with a database and a user of its own.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
 ### Added
 
 - **A database per app inside one add-on.** Link several apps to the same
@@ -29,6 +37,8 @@ the full text with links to the docs.
 - The short form of a new app no longer asks for secret and not secret keys;
   they are under *Show all settings*. A new add-on shows the CPU it reserves
   instead of 0.
+- The Directus template says what Directus 12 does without a license key: no SSO,
+  no custom permission rules, and a limit for sites upgraded from older versions.
 - The screenshots on flotila.dev show today's tabs.
 
 ### Fixed
