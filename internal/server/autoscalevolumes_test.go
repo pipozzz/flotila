@@ -96,26 +96,26 @@ func TestAutoscalingKeepsVolumes(t *testing.T) {
 	alias := M{"Name": "flotila-vol-x", "Namespace": "flotila-system", "NodeID": "b", "PluginID": "flotila-alias"}
 
 	t.Run("scale down takes the node without data", func(t *testing.T) {
-		_, drains := run(t, []M{node("mine", "ready", false), node("a", "ready", false), node("b", "ready", false)}, []M{db, alias}, false, group(2))
+		_, drains := run(t, []M{node("mine", "ready", false), node("a", "ready", false), node("b", "ready", false)}, []M{db, alias}, false, group(1))
 		if !slices.Equal(drains, []string{"drain b"}) {
 			t.Errorf("drained %v, want b", drains)
 		}
 	})
 	t.Run("only nodes with data", func(t *testing.T) {
-		g := group(1)
+		g := group(0)
 		_, drains := run(t, []M{node("mine", "ready", false), node("a", "ready", false)}, []M{db}, false, g)
 		if len(drains) > 0 || !strings.Contains(g.Status.Decision, "hold data") {
 			t.Errorf("drained %v, decision %q", drains, g.Status.Decision)
 		}
 	})
 	t.Run("a down node with data", func(t *testing.T) {
-		c, _ := run(t, []M{node("mine", "ready", false), node("a", "down", false), node("b", "down", false)}, []M{db}, false, group(1))
+		c, _ := run(t, []M{node("mine", "ready", false), node("a", "down", false), node("b", "down", false)}, []M{db}, false, group(0))
 		if !slices.Equal(c.deleted, []string{"srv-b"}) {
 			t.Errorf("deleted %v, want only srv-b", c.deleted)
 		}
 	})
 	t.Run("a removal in progress", func(t *testing.T) {
-		g := group(2)
+		g := group(1)
 		g.Removing = []store.Removal{{Name: "a", NodeID: "a", ServerID: "srv-a", Since: time.Now().Add(-time.Hour)}}
 		c, drains := run(t, []M{node("mine", "ready", false), node("a", "ready", true)}, []M{db}, false, g)
 		if len(c.deleted) > 0 || !slices.Equal(drains, []string{"lift a"}) || len(g.Removing) > 0 {
@@ -123,7 +123,7 @@ func TestAutoscalingKeepsVolumes(t *testing.T) {
 		}
 	})
 	t.Run("volumes unknown", func(t *testing.T) {
-		g := group(1)
+		g := group(0)
 		c, drains := run(t, []M{node("mine", "ready", false), node("a", "ready", false), node("b", "down", false)}, nil, true, g)
 		if len(c.deleted)+len(drains) > 0 || g.Status.Error == "" {
 			t.Errorf("deleted %v, drained %v, error %q", c.deleted, drains, g.Status.Error)

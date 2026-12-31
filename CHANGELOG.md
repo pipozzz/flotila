@@ -29,11 +29,61 @@ the full text with links to the docs.
   sets it up and shows its state. It moves a volume when Nomad
   reports its node down. Apps cannot use it yet
   ([#995](https://github.com/pipozzz/flotila/issues/995)).
+
+## [0.90.1] - 2026-12-31
+
+CrowdSec no longer blocks an admin for using flotila's own UI.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. Clusters with CrowdSec on should not wait:
+  with v0.90.0, opening **Templates** could get your address blocked. If you
+  are locked out, it ends by itself after 4 hours, or open the UI from another
+  address and unblock yours under **Edge → CrowdSec**.
+
+### Fixed
+
+- **CrowdSec blocked admins who browsed the UI.** A page asks the API for many
+  paths, the template gallery's logos over a hundred, which read as an
+  aggressive crawl. The UI's own requests do not count any more; refused
+  sign-ins still do.
+- Turning on *Let edge DNS keep \*.…* for an apps domain that also covers
+  flotila's own (`admin.` under it, as bootstrap.sh sets it up) was refused.
+
+## [0.90.0] - 2026-12-31
+
+Autoscaling groups count only the servers they make, so a group beside your own nodes reacts to load.
+
+### Breaking / action needed
+
+- **The range of a cluster autoscaling group (`min`, `max`, `desired`) counts
+  only the servers the group made**, not the nodes you added to the pool
+  yourself. The upgrade lowers the range of existing groups by those other
+  nodes, so no pool gets bigger on its own: 3–6 beside three nodes of your
+  own becomes 0–3. Check the range under **Autoscaling**, and change `min`
+  and `max` in Terraform before the next `terraform apply`, which would
+  otherwise set the old numbers with their new meaning.
+- The data schema moves to v6: until the upgrade is done, replicas of the
+  older version are read-only.
+
+### Added
+
 - **Logos and stars in the template gallery.** Templates from the official
   registry show their project's logo and GitHub stars, sort by them or A–Z,
   link the repository and website, and a project its authors archived is
   marked. They arrive with the registry's next refresh; other registries can
   add them with [two optional files](https://flotila.dev/guide/templates#logos-and-stars).
+
+### Changed
+
+- An autoscaling group's page lists the servers it made; the pool's other
+  nodes are folded below, and the load says how many nodes it is spread
+  over.
+
+### Fixed
+
+- A group whose pool had more nodes of your own than its desired count never
+  added a server, however full the pool was. It now does.
 
 ## [0.89.0] - 2026-12-31
 

@@ -3,12 +3,12 @@
 page_title: "flotila_autoscaling_group Resource - flotila"
 subcategory: ""
 description: |-
-  Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers or DigitalOcean droplets (cluster autoscaling). A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.
+  Adds between min and max Hetzner Cloud servers or DigitalOcean droplets to a Nomad node pool by its load (cluster autoscaling). A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.
 ---
 
 # flotila_autoscaling_group (Resource)
 
-Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers or DigitalOcean droplets (cluster autoscaling). A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.
+Adds between min and max Hetzner Cloud servers or DigitalOcean droplets to a Nomad node pool by its load (cluster autoscaling). A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.
 
 ## Example Usage
 
@@ -44,8 +44,8 @@ resource "flotila_autoscaling_group" "do_workers" {
 ### Required
 
 - `cloud` (String) Name of the flotila_cloud_account (Hetzner Cloud project or DigitalOcean team) the servers are made in.
-- `max` (Number)
-- `min` (Number)
+- `max` (Number) Most servers the group makes.
+- `min` (Number) Fewest servers the group keeps. Nodes you added to the pool yourself are not counted (flotila v0.90.0 and newer).
 - `name` (String)
 
 ### Optional

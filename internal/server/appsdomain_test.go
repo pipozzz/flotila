@@ -137,4 +137,11 @@ func TestAppsDomainRoutes(t *testing.T) {
 	if w := callAs(s.putAppsDomain, rootID, "PUT", "/api/cluster/apps-domain", `{"domain":"taken.example.com"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "status page public") {
 		t.Fatalf("status page under it: %d %s", w.Code, w.Body)
 	}
+	// The domain that is set may be saved again whatever is under it.
+	if err := s.store.PutAppsDomain(&app.AppsDomain{Domain: "taken.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := callAs(s.putAppsDomain, rootID, "PUT", "/api/cluster/apps-domain", `{"domain":"taken.example.com"}`); w.Code != 200 {
+		t.Fatalf("the same domain again: %d %s", w.Code, w.Body)
+	}
 }

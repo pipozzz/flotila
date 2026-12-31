@@ -12,7 +12,8 @@
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
-  import { decision, pct, loadTone, madeByGroup, providers, groupProvider, serversLine } from '../lib/autoscaling.js'
+  import { plural } from '../lib/plural.js'
+  import { decision, pct, loadTone, providers, groupProvider, serversLine } from '../lib/autoscaling.js'
 
   let list = $state(null)
   let clouds = $state(null)
@@ -48,7 +49,7 @@
         <h1 class="inline text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
         <HelpLink class="ml-1" key="page.autoscaling" />
       </div>
-      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Each group keeps a Nomad node pool between a minimum and a maximum number of nodes. It adds a Hetzner Cloud server or a DigitalOcean droplet when the pool runs out of room and removes servers it made when they sit idle. Nodes you added yourself are never removed.</p>
+      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">A group adds Hetzner Cloud servers or DigitalOcean droplets to a node pool when it runs out of room, up to a maximum, and removes them when they sit idle. Nodes you added yourself are not counted and never removed.</p>
     </div>
     <a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>
   </div>
@@ -59,7 +60,7 @@
     {#if error}<ErrorState {error} retry={load} what="the autoscaling groups" class="mt-6" />{:else}<Skeleton rows={2} class="mt-6" />{/if}
   {:else if !list.length}
     <EmptyState icon="layers" title="No autoscaling groups yet" doc="https://flotila.dev/guide/autoscaling" class="mt-6">
-      <p class="mt-1 max-w-md text-[13px] text-muted">For example: keep the <code class="mono">default</code> pool between 3 and 6 nodes, adding a <code class="mono">cpx32</code> in Nuremberg when reserved CPU passes 80%.</p>
+      <p class="mt-1 max-w-md text-[13px] text-muted">For example: add up to 3 servers to the <code class="mono">default</code> pool, a <code class="mono">cpx32</code> in Nuremberg each time reserved CPU passes 80%.</p>
       {#snippet action()}<a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>{/snippet}
     </EmptyState>
   {:else}
@@ -76,7 +77,7 @@
                 <span class="mono min-w-0 truncate text-[12px] text-faint" title={serversLine(g)}>pool {g.node_pool} · {providers[groupProvider(g)].name} · {serversLine(g)}</span>
               </p>
               <p class="mt-1.5 text-[12px] text-faint">
-                {st.ready ?? 0} ready{st.joining ? `, ${st.joining} joining` : ''} · desired {g.desired} ({g.min}–{g.max}) · {madeByGroup(g)} made by this group{st.checked ? ` · checked ${ago(st.checked)}` : ''}
+                {plural(st.made ?? 0, 'server')} of {g.desired} desired{st.joining ? `, ${st.joining} joining` : ''} · range {g.min}–{g.max} · pool has {plural(st.ready ?? 0, 'ready node')}{st.checked ? ` · checked ${ago(st.checked)}` : ''}
               </p>
               {#if st.error}<p class="mt-1 flex items-center gap-1.5 truncate text-[12px] text-bad"><Icon name="alert" class="size-3.5 shrink-0" /><span class="truncate">{st.error}</span></p>
               {:else if d.text}<p class="mt-1 truncate text-[12px] text-muted">{d.text}</p>{/if}

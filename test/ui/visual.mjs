@@ -91,6 +91,7 @@ const pages = [
   { name: 'storage', route: '#/storage' },
   { name: 'components', route: '#/components' },
   { name: 'autoscaling', route: '#/autoscaling' },
+  { name: 'autoscaling-group', route: '#/autoscaling/workers' },
   { name: 'system', route: '#/system' },
   { name: 'tv', route: '#/tv/shop/overview' },
   { name: 'setup', route: '#/setup', fresh: true, narrowDark: true },

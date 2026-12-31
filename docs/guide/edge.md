@@ -893,7 +893,9 @@ The client address: CrowdSec and the bouncer use the address the edge sees
 as the client, so behind a CDN or load balancer set `TRUSTED_PROXIES`
 ([above](#behind-a-cdn-or-load-balancer)); otherwise the proxy's own
 address would be banned. Private addresses are never banned (CrowdSec's
-whitelist). TCP and UDP services (`tcp_port`, `udp_port`) are not checked. The access log also
+whitelist). The build registry's domain is left out, and so are flotila's own
+UI requests (`/api/` and `/assets/` on its domain) except refused sign-ins, so
+working in the UI does not look like a crawl. TCP and UDP services (`tcp_port`, `udp_port`) are not checked. The access log also
 reaches [central logs](/guide/logs) (job `flotila-edge`).
 
 Turning it off removes the edge's key first (the edge stops checking), then

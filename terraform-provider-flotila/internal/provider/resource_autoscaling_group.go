@@ -105,7 +105,7 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		return schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(d), Description: desc}
 	}
 	resp.Schema = schema.Schema{
-		Description: "Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers or DigitalOcean droplets (cluster autoscaling). " +
+		Description: "Adds between min and max Hetzner Cloud servers or DigitalOcean droplets to a Nomad node pool by its load (cluster autoscaling). " +
 			"A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.",
 		Attributes: map[string]schema.Attribute{
 			"id":        schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -120,8 +120,8 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"network":                schema.StringAttribute{Optional: true, Description: "Hetzner: ID of the cluster's private network."},
 			"firewalls":              schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner firewall IDs."},
 			"ssh_keys":               schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner SSH key names or IDs."},
-			"min":                    schema.Int64Attribute{Required: true},
-			"max":                    schema.Int64Attribute{Required: true},
+			"min":                    schema.Int64Attribute{Required: true, Description: "Fewest servers the group keeps. Nodes you added to the pool yourself are not counted (flotila v0.90.0 and newer)."},
+			"max":                    schema.Int64Attribute{Required: true, Description: "Most servers the group makes."},
 			"scale_up_cpu":           pct(80, "Reserved CPU % at which a node is added."),
 			"scale_up_memory":        pct(75, "Reserved memory % at which a node is added."),
 			"scale_down_cpu":         pct(25, "Reserved CPU % at or below which (with memory) a node is removed."),
