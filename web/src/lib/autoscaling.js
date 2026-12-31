@@ -29,8 +29,6 @@ export const pct = (v) => `${Math.round(v ?? 0)}%`
 // a meter tone: over the up threshold → warn
 export const loadTone = (v, up) => (v >= up ? 'bg-warn' : 'bg-accent')
 
-export const madeByGroup = (g) => (g.status?.nodes ?? []).filter((n) => n.server_id).length
-
 // Cloud providers of accounts and groups: name, monogram and its colour.
 export const providers = {
   hetzner: { name: 'Hetzner Cloud', short: 'H', color: '#d50c2d', server: 'server' },

@@ -40,6 +40,7 @@ var migrations = []migration{
 	// an older replica does not know "addons" and would save an app without
 	// its links, so it must stop writing (#902).
 	{5, "records say addons instead of databases", func(*Server) error { return nil }},
+	{6, "autoscaling groups count only the servers they made", (*Server).migrateGroupCounts},
 }
 
 // SchemaVersion is the data version this build reads and writes.

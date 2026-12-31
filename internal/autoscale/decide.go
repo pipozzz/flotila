@@ -5,6 +5,8 @@ package autoscale
 import "fmt"
 
 // Limits are a group's settings that the decision uses.
+// Min, Max and Desired count the servers the group made; nodes people added
+// themselves are not in them.
 type Limits struct {
 	Min, Max, Desired   int
 	UpCPU, UpMemory     int // percent reserved at or above which to add a node
@@ -15,7 +17,8 @@ type Limits struct {
 
 // Observed is what the pool looks like now.
 type Observed struct {
-	Ready       int     // ready, eligible nodes in the pool (manual + autoscaled)
+	Ready       int     // ready, eligible nodes in the pool, whoever made them (what the load is spread over)
+	Made        int     // those of them this group made: what Min, Max and Desired count
 	Joining     int     // servers created that have not joined yet
 	Removable   int     // ready nodes this group created that hold no data (it removes only those)
 	CPU, Memory float64 // percent of the ready nodes' capacity reserved by allocations
@@ -32,8 +35,8 @@ const (
 
 // Decide returns the new desired count, what to do now, and why.
 //
-// The group first converges on Desired: fewer nodes than desired adds one,
-// more removes one of its own. Only when the pool is at Desired does load
+// The group first converges on Desired: fewer of its servers than desired
+// adds one, more removes one. Only when it is at Desired does the pool's load
 // move Desired by one: reserved CPU or memory at the up threshold, or any
 // blocked evaluation, raises it; both under the down thresholds (and still
 // under the up ones with a node less) lowers it. One change per cooldown,
@@ -43,12 +46,12 @@ func Decide(l Limits, o Observed) (desired int, act Action, why string) {
 	if !l.Enabled {
 		return desired, None, "disabled"
 	}
-	have := o.Ready + o.Joining
+	have := o.Made + o.Joining
 	if o.Joining > 0 {
-		return desired, None, fmt.Sprintf("waiting for %d node(s) to join", o.Joining)
+		return desired, None, fmt.Sprintf("waiting for %d server(s) to join", o.Joining)
 	}
 	if have < l.Min {
-		return desired, Up, fmt.Sprintf("%d node(s), min %d", have, l.Min)
+		return desired, Up, fmt.Sprintf("%d server(s) of the group, min %d", have, l.Min)
 	}
 	if !l.CooldownOK {
 		return desired, None, "cooldown"
@@ -66,11 +69,11 @@ func Decide(l Limits, o Observed) (desired int, act Action, why string) {
 	}
 	switch {
 	case have < desired:
-		return desired, Up, fmt.Sprintf("%d node(s), desired %d (CPU %.0f%%, memory %.0f%%, %d blocked)", have, desired, o.CPU, o.Memory, o.Blocked)
-	case o.Ready > desired && o.Removable > 0:
-		return desired, Down, fmt.Sprintf("%d node(s), desired %d (CPU %.0f%%, memory %.0f%%)", o.Ready, desired, o.CPU, o.Memory)
-	case o.Ready > desired:
-		return desired, None, fmt.Sprintf("%d node(s), desired %d, but the extra ones hold data or were not made by this group", o.Ready, desired)
+		return desired, Up, fmt.Sprintf("%d server(s) of the group, desired %d (CPU %.0f%%, memory %.0f%%, %d blocked)", have, desired, o.CPU, o.Memory, o.Blocked)
+	case o.Made > desired && o.Removable > 0:
+		return desired, Down, fmt.Sprintf("%d server(s) of the group, desired %d (CPU %.0f%%, memory %.0f%%)", o.Made, desired, o.CPU, o.Memory)
+	case o.Made > desired:
+		return desired, None, fmt.Sprintf("%d server(s) of the group, desired %d, but the extra ones hold data", o.Made, desired)
 	}
 	return desired, None, fmt.Sprintf("at desired %d (CPU %.0f%%, memory %.0f%%)", desired, o.CPU, o.Memory)
 }

@@ -1,15 +1,16 @@
 # Cluster autoscaling
 
-An autoscaling group keeps a Nomad node pool between a minimum and a
-maximum number of nodes. When the pool runs out of room, flotila creates a
-Hetzner Cloud server or a DigitalOcean droplet that joins the cluster on
-its own; when the pool sits idle, it drains one of the servers it made and
-deletes it. Nodes you added yourself are never removed.
+An autoscaling group adds servers to a Nomad node pool, between a minimum
+and a maximum number of them. When the pool runs out of room, flotila
+creates a Hetzner Cloud server or a DigitalOcean droplet that joins the
+cluster on its own; when the pool sits idle, it drains one of the servers
+it made and deletes it. Nodes you added yourself are not counted in the
+range and never removed.
 
 To scale an app's *instances* by load, see [App autoscaling](/guide/app-autoscaling).
 
-In the UI: **Autoscaling** (admins). The group page shows the pool's nodes
-(which ones the group made), reserved CPU and memory against the
+In the UI: **Autoscaling** (admins). The group page shows the servers
+the group made, the pool's other nodes folded below them, reserved CPU and memory against the
 thresholds, what the last check decided, and the group's activity.
 
 ## Before you start
@@ -63,7 +64,7 @@ PUT /api/autoscaling/workers
 {"enabled": true, "node_pool": "default", "cloud": "production",
  "hetzner": {"server_types": ["cpx32", "cpx42"], "location": "nbg1",
              "image": "ubuntu-24.04", "network": "4711", "ssh_keys": ["ops"]},
- "min": 3, "max": 6,
+ "min": 0, "max": 3,
  "scale_up_cpu": 80, "scale_up_memory": 75,
  "scale_down_cpu": 25, "scale_down_memory": 25,
  "cooldown_seconds": 300, "drain_deadline_seconds": 600}
@@ -75,9 +76,11 @@ PUT /api/autoscaling/workers
   require it and the group scales up from zero. Any project may use the
   pool unless a [`node_pools` policy](/guide/policies#node-pools) limits
   it.
-- `min` / `max` count **all** ready nodes of the pool, yours too. Set `min`
-  to at least the nodes you run yourself: below it the group adds nodes,
-  and at it the pool is "full" only by load.
+- `min` / `max` count only the servers **the group made**, not the nodes
+  you added to the pool yourself. With `min` 0 it makes one only when the
+  pool runs out of room; three nodes of your own and `max` 3 give a pool of
+  at most six. (Before v0.90.0 they counted every node of the pool; the
+  upgrade lowered existing groups by the other nodes.)
 - `desired` (optional in a PUT, kept otherwise) is where the group is now;
   load moves it by one, and you can set it by hand within min–max.
 - `hetzner.server_types` are tried in order when one is sold out.
@@ -143,11 +146,11 @@ max and leaves `desired` to the autoscaler).
 
 Every 30 seconds one control-plane replica checks each group:
 
-1. **Converge on desired.** Fewer ready nodes than `desired` (or than
-   `min`) adds a server; more removes one the group made. While a new
+1. **Converge on desired.** Fewer ready servers of the group than
+   `desired` (or than `min`) adds one; more removes one. While a new
    server is still joining, nothing else happens.
 2. **Load moves desired, at desired only.** CPU or memory *reserved* by
-   allocations on the pool's ready nodes (not live usage) at the up
+   allocations on all of the pool's ready nodes, yours too (not live usage) at the up
    threshold, or any evaluation blocked for lack of room in the pool,
    raises `desired` by one. Both under the down thresholds lowers it, if
    the load would still fit under the up thresholds on one node less.

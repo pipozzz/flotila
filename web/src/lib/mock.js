@@ -4222,10 +4222,10 @@ const minsAgo = (n) => new Date(Date.now() - n * 6e4).toISOString()
 const groups = [{
   name: 'workers', enabled: true, node_pool: 'default', cloud: 'production',
   hetzner: { server_types: ['cpx32', 'cpx42'], location: 'nbg1', image: 'ubuntu-24.04', network: '4711', firewalls: ['91'], ssh_keys: ['ops'] },
-  min: 3, max: 6, desired: 4, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
+  min: 0, max: 3, desired: 1, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
   cooldown_seconds: 300, drain_deadline_seconds: 600, last_scale: minsAgo(42),
-  status: { checked: minsAgo(0.3), ready: 4, joining: 0, cpu_percent: 63.4, memory_percent: 58.1, blocked_evals: 0,
-    decision: 'none: at desired 4 (CPU 63%, memory 58%)',
+  status: { checked: minsAgo(0.3), ready: 4, made: 1, joining: 0, cpu_percent: 63.4, memory_percent: 58.1, blocked_evals: 0,
+    decision: 'none: at desired 1 (CPU 63%, memory 58%)',
     nodes: [
       { name: 'fl-1', node_id: 'a1', status: 'ready', allocs: 9 },
       { name: 'fl-2', node_id: 'a2', status: 'ready', allocs: 8 },
@@ -4233,10 +4233,10 @@ const groups = [{
       { name: 'workers-3f2a1c', node_id: 'b1', server_id: '58212345', server_type: 'cpx32', status: 'ready', allocs: 6, volumes: 1 },
     ] },
   events: [
-    { time: minsAgo(42), type: 'scale_up', message: 'server workers-3f2a1c created (3 node(s), desired 4 (CPU 84%, memory 61%, 0 blocked))' },
+    { time: minsAgo(42), type: 'scale_up', message: 'server workers-3f2a1c created (0 server(s) of the group, desired 1 (CPU 84%, memory 61%, 0 blocked))' },
     { time: minsAgo(190), type: 'removed', message: 'server workers-91bd07 deleted' },
-    { time: minsAgo(201), type: 'scale_down', message: 'draining workers-91bd07 (4 node(s), desired 3 (CPU 21%, memory 18%))' },
-    { time: minsAgo(2900), type: 'config', message: 'enabled by peter: 3–6 nodes, desired 3' },
+    { time: minsAgo(201), type: 'scale_down', message: 'draining workers-91bd07 (1 server(s) of the group, desired 0 (CPU 21%, memory 18%))' },
+    { time: minsAgo(2900), type: 'config', message: 'enabled by peter: 0–3 servers, desired 0' },
   ],
 }, {
   name: 'batch', enabled: true, node_pool: 'batch', cloud: 'do-fra',
@@ -4244,17 +4244,17 @@ const groups = [{
   digitalocean: { sizes: ['c-4', 's-4vcpu-8gb'], region: 'fra1', image: 'ubuntu-24-04-x64', vpc: '5a4e1b2c-7d1f-4a3e-9c55-0e2a9f6b1c01', tags: ['nodes-fw'], ssh_keys: ['512189'] },
   min: 0, max: 4, desired: 2, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
   cooldown_seconds: 300, drain_deadline_seconds: 600, last_scale: minsAgo(6),
-  status: { checked: minsAgo(0.2), ready: 1, joining: 1, cpu_percent: 86.2, memory_percent: 64.9, blocked_evals: 2,
-    decision: 'none: waiting for 1 node(s) to join',
+  status: { checked: minsAgo(0.2), ready: 1, made: 1, joining: 1, cpu_percent: 86.2, memory_percent: 64.9, blocked_evals: 2,
+    decision: 'none: waiting for 1 server(s) to join',
     nodes: [
       { name: 'batch-7c41e0', node_id: 'c1', server_id: '412867301', server_type: 'c-4', status: 'ready', allocs: 11 },
       { name: 'batch-d29b3f', server_id: '412871155', server_type: 's-4vcpu-8gb', status: 'joining', allocs: 0 },
     ] },
   events: [
-    { time: minsAgo(6), type: 'scale_up', message: 'server batch-d29b3f created (1 node(s), desired 2 (CPU 86%, memory 65%, 2 blocked))' },
+    { time: minsAgo(6), type: 'scale_up', message: 'server batch-d29b3f created (1 server(s) of the group, desired 2 (CPU 86%, memory 65%, 2 blocked))' },
     { time: minsAgo(7), type: 'error', message: 'adding a node: c-4: digitalocean: Size c-4 is not available in this region. (422 unprocessable_entity)' },
-    { time: minsAgo(95), type: 'scale_up', message: 'server batch-7c41e0 created (0 node(s), desired 1 (CPU 0%, memory 0%, 3 blocked))' },
-    { time: minsAgo(1500), type: 'config', message: 'enabled by eva: 0–4 nodes, desired 0' },
+    { time: minsAgo(95), type: 'scale_up', message: 'server batch-7c41e0 created (0 server(s) of the group, desired 1 (CPU 0%, memory 0%, 3 blocked))' },
+    { time: minsAgo(1500), type: 'config', message: 'enabled by eva: 0–4 servers, desired 0' },
   ],
 }]
 const clouds = [
@@ -4364,7 +4364,7 @@ function groupsMock(method, p, body, url) {
   }
   const g = { ...body, name, desired: body.desired ?? old?.desired ?? body.min,
     status: old?.status ?? { ready: 0, joining: 0, cpu_percent: 0, memory_percent: 0, nodes: [], decision: '' },
-    events: [{ time: new Date().toISOString(), type: 'config', message: `${body.enabled ? 'enabled' : 'disabled'} by peter: ${body.min}–${body.max} nodes, desired ${body.desired ?? body.min}` }, ...(old?.events ?? [])] }
+    events: [{ time: new Date().toISOString(), type: 'config', message: `${body.enabled ? 'enabled' : 'disabled'} by peter: ${body.min}–${body.max} servers, desired ${body.desired ?? body.min}` }, ...(old?.events ?? [])] }
   if (i >= 0) groups[i] = g; else groups.push(g)
   return structuredClone(g)
 }

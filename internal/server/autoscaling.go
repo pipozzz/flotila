@@ -109,7 +109,7 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	g.Name = name
+	g.Name, g.CountsOwn = name, true
 	if err := groupDefaults(&g); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -176,7 +176,7 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		if g.Enabled {
 			state = "enabled"
 		}
-		g.Event("config", "%s by %s: %d–%d nodes, desired %d", state, who(r).Name, g.Min, g.Max, g.Desired)
+		g.Event("config", "%s by %s: %d–%d servers, desired %d", state, who(r).Name, g.Min, g.Max, g.Desired)
 		if err := s.store.PutGroup(&g); err == nil {
 			writeJSON(w, groupView(&g))
 			return
@@ -493,6 +493,9 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 			continue
 		}
 		ps.obs.Ready++
+		if gn.ServerID != "" {
+			ps.obs.Made++
+		}
 		// Volumes live on their node's disk: deleting the server would delete
 		// the data, so a node with any is never removed.
 		if gn.ServerID != "" && gn.Volumes == 0 && !isRemoving(name) {
@@ -510,7 +513,7 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 	slices.SortFunc(g.Status.Nodes, func(a, b store.GroupNode) int { return strings.Compare(a.Name, b.Name) })
 
 	o := ps.obs
-	g.Status.Ready, g.Status.Joining, g.Status.CPU, g.Status.Memory, g.Status.Blocked = o.Ready, o.Joining, o.CPU, o.Memory, o.Blocked
+	g.Status.Ready, g.Status.Made, g.Status.Joining, g.Status.CPU, g.Status.Memory, g.Status.Blocked = o.Ready, o.Made, o.Joining, o.CPU, o.Memory, o.Blocked
 	desired, action, why := autoscale.Decide(autoscale.Limits{
 		Min: g.Min, Max: g.Max, Desired: g.Desired,
 		UpCPU: g.ScaleUpCPU, UpMemory: g.ScaleUpMemory, DownCPU: g.ScaleDownCPU, DownMemory: g.ScaleDownMemory,
@@ -629,6 +632,46 @@ func madeName(group, node string) bool {
 	h, ok := strings.CutPrefix(node, group+"-")
 	b, err := hex.DecodeString(h)
 	return ok && err == nil && len(b) == 3
+}
+
+// migrateGroupCounts: min, max and desired of a group counted every node of
+// its pool, also those people added; now they count the servers it made. The
+// range is lowered by the other nodes, so the pool keeps the size it could
+// have and an upgrade never buys servers.
+func (s *Server) migrateGroupCounts() error {
+	gs, err := s.store.ListGroups()
+	if err != nil {
+		return err
+	}
+	gs = slices.DeleteFunc(gs, func(g *store.ScalingGroup) bool { return g.CountsOwn })
+	if len(gs) == 0 {
+		return nil
+	}
+	nodes, _, err := s.nomad.Nodes().List(nil)
+	if err != nil {
+		return fmt.Errorf("nodes: %w", err)
+	}
+	for _, g := range gs {
+		made, others := 0, 0
+		for _, n := range nodes {
+			switch {
+			case cmp.Or(n.NodePool, app.DefaultPool) != g.NodePool || nodeDown(n.Status):
+			case madeName(g.Name, n.Name):
+				made++
+			default:
+				others++
+			}
+		}
+		was := fmt.Sprintf("%d–%d", g.Min, g.Max)
+		g.Min, g.Max = max(0, g.Min-others), max(0, g.Max-others)
+		g.Desired = max(g.Min, min(made, g.Max))
+		g.CountsOwn = true
+		g.Event("config", "the range counts only this group's servers now: %s nodes became %d–%d servers beside %d other node(s)", was, g.Min, g.Max, others)
+		if err := s.store.PutGroup(g); err != nil {
+			return fmt.Errorf("group %s: %w", g.Name, err)
+		}
+	}
+	return nil
 }
 
 // observePool reads the pool's nodes, what their allocations reserve, the

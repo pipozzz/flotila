@@ -2306,7 +2306,9 @@ containers (`test/bootstrap`).
   and edge single-point-of-failure warnings are labelled as expected.
 
 ### Cluster autoscaling
-An autoscaling group is a Nomad node pool kept between min and max nodes
+An autoscaling group adds between min and max servers to a Nomad node pool,
+counting only those it made (counting people's own nodes too made a group
+with a low range deaf to load; migration 6 converted the ranges),
 with Hetzner Cloud servers (`internal/autoscale`: the decision as a pure
 function, and the Hetzner API client; `server/autoscaling.go`: the loop).
 Like nomploy's autoscaling groups, and not the Nomad Autoscaler: its
