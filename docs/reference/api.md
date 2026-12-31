@@ -1269,7 +1269,9 @@ POST   /api/as-code              {"kind","id","spec"} → {kind, yaml, cli, curl
                                  at id; env values never printed (${NAME}, "<set me>", sensitive
                                  Terraform variables); see [Show as code](/guide/ui#show-as-code)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
-                                 (shadowed_by on a built-in one a registry replaces);
+                                 (shadowed_by on a built-in one a registry replaces) and, from a registry
+                                 that has them, upstream: {repo, site, stars, license, release, released,
+                                 active, archived, logo} of the project;
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
 POST   /api/templates/{ref}/deploy  {"project","environment","name","params","dry_run"} (deployer);
                                  ref: "registry:name", or a name (custom, then registries, then built in);
@@ -1309,6 +1311,7 @@ POST   /api/apps/{id}/clone[?override_freeze=true]  {"project","environment","na
                                  (env_values true otherwise: 403); 409 when the app exists; see
                                  [Clone an app](/guide/promote#clone-an-app)
 GET    /api/template-registries  registries with their last refresh; GET /api/template-registries/{name}
+GET    /api/template-logos/{registry}/{template}  a template's logo (WebP), read from the registry and kept in memory; 404 without one
 PUT    /api/template-registries/{name}  {"url","ref","public_key","refresh_hours"} (admin): saves and
                                  fetches at once (the result's error says if that failed)
 DELETE /api/template-registries/{name}  (admin) drops it and its cached templates
