@@ -147,7 +147,7 @@
             {#if s.key === 'rollout' && s.services?.length > 1 || s.services?.some((x) => x.canary)}
               <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-muted">
                 {#each s.services as x (x.name)}
-                  <li><span class="mono">{x.name}</span> {Math.min(x.healthy, x.desired)}/{x.desired} healthy{#if x.unhealthy}<span class="text-bad">{' '}· {x.unhealthy} unhealthy</span>{/if}{#if x.canary && !x.promoted}{' '}· canary, {x.weight}% of traffic{/if}</li>
+                  <li><span class="mono">{x.name}</span> {Math.min(x.healthy, x.desired)}/{x.desired} healthy{#if x.unhealthy}<span class="text-bad">{' '}· {x.unhealthy} unhealthy</span>{/if}{#if x.canary && !x.promoted}{' '}· {x.weight == null ? 'starts beside the old ones' : `canary, ${x.weight}% of traffic`}{/if}</li>
                 {/each}
               </ul>
             {/if}
