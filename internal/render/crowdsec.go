@@ -132,15 +132,24 @@ labels:
 // layer it might skip (404), which reads as password guessing and probing:
 // the cluster's own nodes got banned and could not pull. Its logins are
 // random (newRegistryPassword), so there is nothing to guess.
+//
+// Nor do the requests of flotila's own UI count: one page asks for dozens of
+// different API paths (the template gallery for a hundred logos), which reads
+// as an aggressive crawl, and banned the admin who opened it from every
+// domain of the cluster. A 401 still counts, so guessing passwords does too,
+// and so does everything outside /api/ and /assets/.
 const crowdsecRegistry = `name: flotila/registry-whitelist
-description: "Docker clients of flotila's build registry"
+description: "Docker clients of flotila's build registry, and flotila's own UI"
 filter: "evt.Meta.service == 'http'"
 whitelist:
-  reason: "flotila build registry"
+  reason: "flotila build registry or UI"
   expression:
     - "false"
 {{- range service "flotila-registry|any" }}{{ range .Tags }}{{ if . | contains "flotila.domain=" }}
     - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}'"
+{{- end }}{{ end }}{{ end }}
+{{- range service "flotila|any" }}{{ range .Tags }}{{ if . | contains "flotila.domain=" }}
+    - "evt.Meta.target_fqdn == '{{ . | replaceAll "flotila.domain=" "" }}' && evt.Meta.http_status != '401' && (evt.Meta.http_path startsWith '/api/' || evt.Meta.http_path startsWith '/assets/')"
 {{- end }}{{ end }}{{ end }}
 `
 
