@@ -688,6 +688,11 @@ placement and task events and picks the most specific cause:
 | Verification (`verify`) | the deployment was healthy, but its [verification](/guide/verification) requests failed | what the new version answers on the verification path |
 | Alert after deploy (`verify_alert`) | the deployment was healthy, but an alert about the app fired in its [alert window](/guide/verification#roll-back-when-alerts-fire) | the alert, on the Notifications page and the app's Diagnose tab |
 
+You need not wait for the deadline: an instance that has been running for 45
+seconds without passing its health check is explained while the deploy still
+runs. When the image listens on exactly one other port than the service has, a
+button next to the line sets it.
+
 The same line appears when instances are lost **after** a good deploy (a
 crash, a node that went down), with the time Nomad tries again
 (`after_deploy`, `next_try`); the app then shows as Down, not Deploying.

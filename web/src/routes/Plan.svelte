@@ -8,9 +8,12 @@
   import Toggle from '../components/form/Toggle.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
+  import { onMount } from 'svelte'
+  import Field from '../components/form/Field.svelte'
+  import { sys } from '../lib/system.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { getDraft, setDraft, actionLook, counts, needsAdmin } from '../lib/plan.js'
+  import { getDraft, setDraft, planNow, fileVars, actionLook, counts, needsAdmin } from '../lib/plan.js'
 
   let file = $state(getDraft())
   let prune = $state(false)
@@ -24,7 +27,18 @@
   let fromProject = $state('')
 
   $effect(() => setDraft(file))
-  const key = $derived(JSON.stringify([file, prune]))
+  // The file's ${NAME}: asked for here, never kept.
+  let given = $state({})
+  const asked = $derived(fileVars(file))
+  const value = (v) => given[v.name] ?? (v.domain && sys.info?.apps_domain ? 'auto' : '')
+  const vars = $derived(asked && Object.fromEntries(asked.map((v) => [v.name, value(v)])))
+  const empty = $derived((asked ?? []).filter((v) => !value(v)))
+  onMount(() => {
+    if (!planNow() || !file.trim()) return
+    if (empty.length) document.getElementById('pl-var-' + empty[0].name)?.focus()
+    else doPlan()
+  })
+  const key = $derived(JSON.stringify([file, prune, vars]))
   const stale = $derived(!!plan && !applied && planKey !== key)
   const n = $derived(counts(plan?.changes))
   const adminOnly = $derived((plan?.changes ?? []).filter(needsAdmin))
@@ -33,10 +47,11 @@
   async function doPlan(e) {
     e?.preventDefault()
     if (!file.trim()) { error = 'Paste or upload a flotila.yaml first.'; return }
+    if (empty.length) { error = `Fill in ${empty.map((v) => v.name).join(', ')} first.`; return }
     busy = 'plan'; error = ''; notice = ''
     try {
       const k = key
-      plan = await api.plan(file, prune); planKey = k; applied = false
+      plan = await api.plan(file, prune, vars); planKey = k; applied = false
     } catch (err) { error = err.message; plan = null } finally { busy = '' }
   }
 
@@ -44,7 +59,7 @@
     confirmOpen = false
     busy = 'apply'; error = ''; notice = ''
     try {
-      plan = await api.apply(file, plan.plan_id, prune); applied = true
+      plan = await api.apply(file, plan.plan_id, prune, vars); applied = true
       const k = plan.changes.length
       toast(`Applied ${plural(k, 'change')} to ${plan.project}`)
       refresh()
@@ -112,6 +127,19 @@
     <textarea id="pl-file" bind:value={file} spellcheck="false" autocomplete="off"
       placeholder={'project: sites\nenvironments:\n  production:\n    apps:\n      blog:\n        image: ghost:5.120\n        services:\n          - {name: web, port: 2368}'}
       class="mono block h-[42vh] min-h-56 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+    {#if asked?.length}
+      <fieldset class="border-t border-line px-4 py-4">
+        <legend class="float-left w-full text-[13px] font-medium">Values the file asks for</legend>
+        <p class="clear-both text-[12.5px] text-muted">Each <span class="mono">{'${NAME}'}</span> in the file. They are sent with the plan, not kept in this browser.</p>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          {#each asked as v (v.name)}
+            <Field label={v.name} id="pl-var-{v.name}" hint={v.domain && sys.info?.apps_domain ? `auto: a name under ${sys.info.apps_domain}` : ''}>
+              <input id="pl-var-{v.name}" class="input mono" type={v.secret ? 'password' : 'text'} autocomplete="off" spellcheck="false" bind:value={() => value(v), (x) => (given[v.name] = x)} />
+            </Field>
+          {/each}
+        </div>
+      </fieldset>
+    {/if}
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
       <span class="flex items-center gap-2.5">
         <Toggle id="pl-prune" bind:checked={prune} label="Delete what the file does not name" />

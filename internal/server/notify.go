@@ -466,7 +466,7 @@ func (s *Server) findEvents(from time.Time) []event {
 		switch d.Status {
 		case "failed":
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_failed", Name: d.JobID, Project: p,
-				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, d.StatusDescription) + s.failedReason(d), Time: t, version: d.JobVersion, versioned: true})
+				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, deployEnd(d.StatusDescription)) + s.failedReason(d), Time: t, version: d.JobVersion, versioned: true})
 		case "successful":
 			e := event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t, version: d.JobVersion, versioned: true}

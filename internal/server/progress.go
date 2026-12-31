@@ -194,7 +194,7 @@ func progressFrom(in progressIn) progressView {
 		case "successful":
 			ro.Status = "done"
 		case "failed", "cancelled":
-			ro.Status, ro.Detail = "failed", d.StatusDescription
+			ro.Status, ro.Detail = "failed", deployEnd(d.StatusDescription)
 		case "running":
 			ro.Status = "running"
 			if staged && allHealthy(ro.Services) {

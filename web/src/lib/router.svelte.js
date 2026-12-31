@@ -50,7 +50,7 @@ function parse(h) {
     case 'p':
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
-      if (parts[3] === 'newaddon') return { name: 'dbForm', project: parts[1], env: parts[2] }
+      if (parts[3] === 'newaddon') return { name: 'dbForm', project: parts[1], env: parts[2], kind: new URLSearchParams(qs).get('kind') ?? '' }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '', all: new URLSearchParams(qs).has('all') }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
@@ -116,6 +116,7 @@ addEventListener('hashchange', () => {
   }
   pass = false
   shown = next
+  leave.pending = '' // the form saved meanwhile and moved on
   route.current = parse(next); window.scrollTo({ top: 0 })
 })
 export function leaveNow() {
@@ -139,7 +140,7 @@ export const href = {
   env: (p, e, query) => { const q = new URLSearchParams(query ?? {}).toString(); return `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}${q ? '?' + q : ''}` },
   app: (id, tab) => `#/apps/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
   newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
-  newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newaddon`,
+  newDB: (p, e, kind = '') => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newaddon${kind ? `?kind=${kind}` : ''}`,
   editApp: (id, section) => `#/apps/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
   editDB: (id) => `#/addons/${encodeURIComponent(id)}/edit`,
   users: (tab = '') => `#/users${tab ? `/${tab}` : ''}`,

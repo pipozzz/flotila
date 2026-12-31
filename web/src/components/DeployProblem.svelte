@@ -4,6 +4,7 @@
   // nothing while all is well. Without a version it follows the latest
   // deployment and looks again every 10 s.
   import Icon from './Icon.svelte'
+  import QuickFix from './QuickFix.svelte'
   import { api } from '../lib/api.js'
   import { when } from '../lib/oncall.js'
   import { href } from '../lib/router.svelte.js'
@@ -34,6 +35,7 @@
           <span class="ml-1 text-[12px] font-normal text-faint">version {e.version}{#if e.service}{' '}· service {e.service}{/if}</span></p>
         <p class="mt-1 break-words">{e.reason}</p>
         {#if e.hint}<p class="mt-1 text-muted"><span class="font-medium text-ink">Hint:</span> {e.hint}</p>{/if}
+        {#if e.fix && version === undefined}<p class="mt-1.5"><QuickFix fix={e.fix} ondone={load} /></p>{/if}
         {#if e.next_try}<p class="mt-1 text-muted">The next instance starts {when(e.next_try)}; Redeploy starts one now.</p>{/if}
         {#if e.kind === 'node_down'}<a class="mt-2 inline-block text-[12.5px] text-accent hover:underline" href={href.cluster()}>Open the Cluster page</a>{/if}
         {#if e.logs?.length}

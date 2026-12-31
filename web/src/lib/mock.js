@@ -2652,7 +2652,7 @@ function sharedRepo() {
   const [, endpoint, bucket] = (backupRepo.repository ?? '').match(/^s3:(https:\/\/[^/]+)\/([^/]+)/) ?? []
   return bucket ? { endpoint, bucket } : { reason: 'the cluster has no backup repository yet (System page)' }
 }
-function sharedStorageMock(method, p, body) {
+function sharedStorageMock(method, p, body, query) {
   if (me.role !== 'admin') fail(403, 'forbidden')
   const part = p.split('?')[0].split('/').slice(3), force = p.includes('force=true')
   if (method === 'PUT') {
@@ -2699,7 +2699,7 @@ function sharedStorageMock(method, p, body) {
     return null
   }
   if (part[0] === 'volumes' && method === 'POST') {
-    const v = shared.volumes.find((v) => v.name === part[1]), node = new URLSearchParams(path.split('?')[1]).get('node')
+    const v = shared.volumes.find((v) => v.name === part[1]), node = query.get('node')
     if (v.holders.length > 1) v.holders = v.holders.filter((h) => h.node !== node)
     else Object.assign(v, { state: 'fencing', holders: v.holders.map((h) => ({ ...h, state: 'fencing' })) })
     return null
@@ -4938,6 +4938,7 @@ function runsMock(method, id, run, body) {
 
 let planSeq = 0
 function planMock(p, file, url) {
+  if (file?.file) file = Object.entries(file.vars ?? {}).reduce((t, [k, v]) => t.replaceAll('${' + k + '}', v), file.file)
   if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
   const name = file.match(/^project:\s*"?([\w-]+)/m)?.[1] ?? fail(400, 'project: required')
   if (!projects.some((x) => x.name === name)) return { project: name, changes: [{ kind: 'project', id: name, action: 'create' }], plan_id: 'new-' + name }
@@ -6248,7 +6249,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { store: view(s), rollout: '' }
   }
   if (p.startsWith('/api/shared-storage/metrics')) return history('storage', '', url.searchParams.get('range'))
-  if (p.startsWith('/api/shared-storage')) return sharedStorageMock(method, p, body)
+  if (p.startsWith('/api/shared-storage')) return sharedStorageMock(method, p, body, url.searchParams)
   if (p.startsWith('/api/backups/repository')) return backupRepoMock(method, p, body)
   if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/backups/copy') {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/hashicorp/nomad/api"
@@ -36,6 +37,24 @@ func TestUpdating(t *testing.T) {
 	r := usageRow{Status: "running", Running: 2, Desired: 2}
 	if r.judge(true); r.Status != "running" {
 		t.Errorf("all instances run: %s", r.Status)
+	}
+}
+
+// A running instance whose health check has not passed does not count as
+// serving: judged unhealthy, or not judged yet in the version being deployed.
+func TestUnhealthyAllocs(t *testing.T) {
+	yes, no := true, false
+	al := func(job string, v uint64, h *bool) *api.AllocationListStub {
+		return &api.AllocationListStub{JobID: job, JobVersion: v, TaskGroup: "web", ClientStatus: "running", DesiredStatus: "run", DeploymentStatus: &api.AllocDeploymentStatus{Healthy: h}}
+	}
+	old := al("global", 0, nil)
+	old.DeploymentStatus = nil
+	gone := al("new", 1, nil)
+	gone.ClientStatus = "complete"
+	got := unhealthyAllocs([]*api.Deployment{{JobID: "new", JobVersion: 1, Status: "running"}, {JobID: "broken", Status: "failed"}, {JobID: "global", Status: "successful"}},
+		[]*api.AllocationListStub{al("new", 0, &yes), al("new", 1, nil), al("new", 1, &yes), gone, al("broken", 0, &no), old})
+	if want := map[[2]string]int{{"new", "web"}: 1, {"broken", "web"}: 1}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

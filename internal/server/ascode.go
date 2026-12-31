@@ -57,8 +57,8 @@ type asCodeResult struct {
 	Notes     []string `json:"notes,omitempty"`
 	// Secrets: the env keys whose values were left out.
 	Secrets []string `json:"secrets,omitempty"`
-	// CLIOnly: the file has ${NAME} placeholders or $${ escapes, which
-	// only the CLI's apply reads.
+	// CLIOnly: the file has ${NAME} placeholders or $${ escapes, which the
+	// CLI and the plan page fill in and GitOps does not.
 	CLIOnly bool `json:"cli_only,omitempty"`
 }
 
@@ -885,8 +885,8 @@ var asCodeVarRe = regexp.MustCompile(`\$\$\{|\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
 
 // fileYAML prints a file. Strings other than the placeholders it made
 // (generated: exactly "${NAME}") have a literal ${ written as $${, so the
-// CLI keeps them; cliOnly reports placeholders or escapes, which only the
-// CLI reads (the plan page and GitOps take the file as it is).
+// CLI keeps them; cliOnly reports placeholders or escapes, which the CLI and
+// the plan page fill in (GitOps takes the file as it is).
 func fileYAML(doc map[string]any) (out string, cliOnly bool, err error) {
 	placeholder := regexp.MustCompile(`^\$\{[A-Z_][A-Z0-9_]*\}$`)
 	var walk func(v any) any
@@ -923,7 +923,7 @@ func fileYAML(doc map[string]any) (out string, cliOnly bool, err error) {
 	}
 	head := "# flotila.yaml: flotila plan / flotila apply (or paste it into a project's file).\n"
 	if cliOnly {
-		head = "# flotila.yaml for the CLI: flotila plan / flotila apply read ${NAME} from the environment\n# ($${ is a literal ${); the plan page and GitOps do not.\n"
+		head = "# flotila.yaml for the CLI: flotila plan / flotila apply read ${NAME} from the environment\n# ($${ is a literal ${); the plan page asks for them, GitOps does not read them.\n"
 	}
 	return head + string(y), cliOnly, nil
 }

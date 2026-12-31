@@ -30,7 +30,7 @@
   import SizePresetPicker from '../components/SizePresetPicker.svelte'
   import { defaultPresets, loadPresets } from '../lib/sizes.js'
 
-  let { id: idProp = null, project: newProject = null, env: newEnv = null, section = '' } = $props()
+  let { id: idProp = null, project: newProject = null, env: newEnv = null, kind: newKind = '', section = '' } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
   // read the props once.
   const { id, where } = untrack(() => ({
@@ -58,7 +58,7 @@
   let tried = $state(false)
 
   let name = $state('')
-  let kind = $state('postgres')
+  let kind = $state(untrack(() => (dbKind[newKind] ? newKind : 'postgres')))
   // Apps to link the new database to (#603): {[appId]: {on, env}}.
   let linkPicks = $state({})
   const linkChosen = $derived(Object.entries(linkPicks).filter(([, p]) => p.on))

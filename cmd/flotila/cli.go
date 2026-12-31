@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -446,52 +445,17 @@ func printPlan(pl cliPlan) {
 	}
 }
 
-var varRe = regexp.MustCompile(`\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-
 // interpolate parses the file and replaces ${NAME} in its string values
-// with environment variables, so a secret never has to be YAML-escaped.
-// It returns JSON.
+// with environment variables (yamlx.Fill). It returns JSON.
 func interpolate(b []byte) ([]byte, error) {
-	js, err := yamlx.ToJSON(b)
+	js, missing, err := yamlx.Fill(b, os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
-	var doc any
-	if err := json.Unmarshal(js, &doc); err != nil {
-		return nil, err
-	}
-	var missing []string
-	var walk func(v any) any
-	walk = func(v any) any {
-		switch x := v.(type) {
-		case string:
-			return varRe.ReplaceAllStringFunc(x, func(m string) string {
-				if m == "$${" {
-					return "${"
-				}
-				name := m[2 : len(m)-1]
-				val, ok := os.LookupEnv(name)
-				if !ok {
-					missing = append(missing, name)
-				}
-				return val
-			})
-		case map[string]any:
-			for k, e := range x {
-				x[k] = walk(e)
-			}
-		case []any:
-			for i, e := range x {
-				x[i] = walk(e)
-			}
-		}
-		return v
-	}
-	doc = walk(doc)
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("environment variables not set: %s", strings.Join(missing, ", "))
 	}
-	return json.Marshal(doc)
+	return js, nil
 }
 
 type client struct {

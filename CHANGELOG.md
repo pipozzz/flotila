@@ -13,6 +13,48 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-31
+
+What a new user stumbles over on the first day: a wrong port is named in under
+a minute, a new app fills itself in from its image, and a project file asks for
+its values.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
+### Added
+
+- **A failing health check is explained while the deploy still runs**: 45
+  seconds after an instance starts without passing it, not after the 10-15
+  minutes of the deadline. When the image listens on exactly one other port, a
+  button next to the explanation sets it.
+- **A project file asks for its `${NAME}` values** in the UI (Plan and *Deploy a
+  repository*); domains are filled in from the cluster's apps domain. `POST
+  /api/plan` and `/api/apply` take `{"file", "vars"}`.
+- The Backups tab says that a backup is running, and shows its snapshot and size
+  when it ends.
+- An app's Settings tab lists its services with their port, size and domains.
+- The app form points to a new add-on when the image is a database's
+  (`postgres`, `redis`, …).
+- `GET /api/apps` has `unhealthy` per service.
+
+### Changed
+
+- An app is *Running* only when its instances pass their health check, and
+  *Down*, not *Stopped*, when a failed deploy left nothing running.
+- Why a deploy ended is said in flotila's words instead of Nomad's.
+
+### Fixed
+
+- The app form fills in the port, volumes, name and domain from the image again.
+- *Leave this page?* no longer comes up after the form was saved.
+- A new database shows no error while it starts for the first time.
+- A template's own database is no longer reported as "already in production"
+  while the template deploys.
+- *Roll back* is not offered on an app that has nothing to go back to.
+- A chart with a single value shows it.
+
 ## [0.101.0] - 2026-12-31
 
 Shared storage replaces a lost database server by itself, and its bucket's keys

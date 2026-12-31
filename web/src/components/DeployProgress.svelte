@@ -6,6 +6,7 @@
   // the same. Polls every 2.5 s while active, every 15 s otherwise (a
   // deploy started elsewhere appears). A finished one can be dismissed.
   import Icon from './Icon.svelte'
+  import QuickFix from './QuickFix.svelte'
   import CompactBanner from './CompactBanner.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -172,6 +173,7 @@
             {#if p.explain?.kind}
               <p class="mt-0.5 break-words">{p.explain.reason}{#if p.explain.service}<span class="text-faint">{' '}· service {p.explain.service}</span>{/if}</p>
               {#if p.explain.hint}<p class="mt-0.5 text-muted"><span class="font-medium text-ink">Hint:</span> {p.explain.hint}</p>{/if}
+              {#if p.explain.fix}<p class="mt-1.5"><QuickFix fix={p.explain.fix} ondone={() => { load(); onchange?.() }} /></p>{/if}
               {#if p.explain.logs?.length}
                 <button type="button" class="mt-1 inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline" aria-expanded={showLogs} onclick={() => (showLogs = !showLogs)}>
                   <Icon name="chevron" class="size-3 transition-transform {showLogs ? 'rotate-90' : ''}" />Last {plural(p.explain.logs.length, 'log line')}
@@ -184,7 +186,7 @@
                 {#if current?.key === 'build' && !follows}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={retryBuild}><Icon name="hammer" class="size-3.5" />Build again</button>
                 {:else if current?.key === 'release'}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={retryRelease}><Icon name="rotate" class="size-3.5" />Retry the release</button>
                 {:else}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} title="Replace every instance with the current image and settings" onclick={redeploy}><Icon name="rotate" class="size-3.5" />Retry</button>{/if}
-                <a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.app(id, 'deploys')}><Icon name="rollout" class="size-3.5" />Roll back…</a>
+                {#if p.version}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.app(id, 'deploys')}><Icon name="rollout" class="size-3.5" />Roll back…</a>{/if}
               </div>
             {/if}
           </div>
@@ -194,6 +196,7 @@
             <p class="font-medium">Not healthy yet</p>
             <p class="mt-0.5 break-words">{p.explain.reason}</p>
             {#if p.explain.hint}<p class="mt-0.5 text-muted"><span class="font-medium text-ink">Hint:</span> {p.explain.hint}</p>{/if}
+            {#if p.explain.fix}<p class="mt-1.5"><QuickFix fix={p.explain.fix} ondone={() => { load(); onchange?.() }} /></p>{/if}
           </div>
         {:else}
           <span class="mt-px flex size-6 shrink-0 items-center justify-center rounded-full {stepTone.pending}"><span class="size-1.5 rounded-full bg-current"></span></span>

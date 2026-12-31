@@ -263,7 +263,7 @@ spec:
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   function plan() {
-    setDraft(yaml)
+    setDraft(yaml, true)
     go(href.plan())
   }
   // "web: something" → service and message.

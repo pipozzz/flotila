@@ -5,6 +5,7 @@ package server
 // evaluations (placement), allocations and task events; nothing is stored.
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,7 +41,9 @@ type explanation struct {
 	// each failure).
 	NextTry *time.Time `json:"next_try,omitempty"`
 	// Task: the sidecar, init or post_stop task that failed ("": the app's).
-	Task  string `json:"task,omitempty"`
+	Task string `json:"task,omitempty"`
+	// Fix: the change that most likely repairs it (fixes.go).
+	Fix   *quickFix `json:"fix,omitempty"`
 	alloc string
 	task  string
 }
@@ -127,6 +130,14 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 		}
 		explainVerify(e, rec)
 	}
+	if e.Kind == "" && job.Version != nil && *job.Version == v {
+		waitingHealth(e, job, dep, allocs, time.Now())
+	}
+	if e.Kind == "health_check" && e.Check != "command" && !e.AfterDeploy {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		e.Fix = (&diagEnv{s: s, a: a}).imagePortFix(ctx, e.Service)
+		cancel()
+	}
 	if e.alloc != "" {
 		e.Logs = s.maskLines(a.ID, "logs", s.lastLogLines(e.alloc, e.task, explainLogLines))
 	}
@@ -171,7 +182,7 @@ func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api
 	}
 	if dep != nil && dep.Status == "failed" {
 		e.Kind = "deadline"
-		e.Reason = "the deployment failed: " + dep.StatusDescription
+		e.Reason = "the deployment failed: " + deployEnd(dep.StatusDescription)
 		if strings.Contains(strings.ToLower(dep.StatusDescription), "deadline") {
 			e.Reason = "the new instances did not become healthy before the deadline"
 			e.Hint = "a slow start (migrations, a large image) needs a longer start_timeout on the service"
@@ -448,7 +459,7 @@ func imageFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 			e.Reason = fmt.Sprintf("the image %s of service %s could not be pulled: %s", taskImage(job, al.TaskGroup, task), al.TaskGroup, firstLine(msg))
 			switch {
 			case strings.Contains(low, "unauthorized") || strings.Contains(low, "denied") || strings.Contains(low, "authentication"):
-				e.Hint = "the registry refused: add credentials for its host under Registries (or check they are still valid)"
+				e.Hint = "the registry refused: check the image's name and tag; for a private image add credentials for its host on the System page under Registries (or check they are still valid)"
 			case strings.Contains(low, "not found") || strings.Contains(low, "manifest unknown") || strings.Contains(low, "does not exist"):
 				e.Hint = "check the image name and tag: the registry has no such image"
 			case strings.Contains(low, "timeout") || strings.Contains(low, "no such host") || strings.Contains(low, "connection"):
@@ -592,17 +603,49 @@ func healthFailure(e *explanation, job *api.Job, dep *api.Deployment, al *api.Al
 	typ, check := groupCheck(job, al.TaskGroup)
 	e.Check = typ
 	e.Reason = fmt.Sprintf("service %s runs, but its health check (%s) did not pass", al.TaskGroup, check)
+	e.Hint = healthHint(typ)
+	return true
+}
+
+// checkPatience: how long a new instance runs before a deploy that still
+// waits for its health check says so.
+const checkPatience = 45 * time.Second
+
+// waitingHealth: the deployment runs and an instance has been up for a while
+// without passing its health check. Nomad judges it only at the start
+// timeout, up to 10 minutes later.
+func waitingHealth(e *explanation, job *api.Job, dep *api.Deployment, allocs []*api.AllocationListStub, now time.Time) {
+	if dep == nil || dep.Status != api.DeploymentStatusRunning {
+		return
+	}
+	for _, al := range allocs {
+		if al.JobVersion != e.Version || al.ClientStatus != api.AllocClientStatusRunning || al.DesiredStatus != api.AllocDesiredStatusRun ||
+			al.DeploymentStatus != nil && al.DeploymentStatus.Healthy != nil {
+			continue
+		}
+		typ, check := groupCheck(job, al.TaskGroup)
+		ts := al.TaskStates[app.MainTask]
+		if typ == "" || ts == nil || ts.State != "running" || ts.StartedAt.IsZero() || now.Sub(ts.StartedAt) < checkPatience {
+			continue
+		}
+		e.Kind, e.Service, e.Check, e.alloc, e.task = "health_check", al.TaskGroup, typ, al.ID, app.MainTask
+		e.Reason = fmt.Sprintf("service %s has been running for %s, but its health check (%s) has not passed yet", al.TaskGroup, agoDur(now.Sub(ts.StartedAt)), check)
+		e.Hint = healthHint(typ)
+		return
+	}
+}
+
+// healthHint: what an app must do to pass a check of this type.
+func healthHint(typ string) string {
 	switch typ {
 	case "command":
-		e.Hint = "the service's health command must exit 0 in the container within the check's timeout (it runs without a shell unless it starts one). A slow start needs a longer start_timeout"
+		return "the service's health command must exit 0 in the container within the check's timeout (it runs without a shell unless it starts one). A slow start needs a longer start_timeout"
 	case "grpc":
-		e.Hint = "the app must serve the gRPC health protocol (grpc.health.v1.Health/Check) on the service's port on 0.0.0.0 and answer SERVING. A slow start needs a longer start_timeout"
+		return "the app must serve the gRPC health protocol (grpc.health.v1.Health/Check) on the service's port on 0.0.0.0 and answer SERVING. A slow start needs a longer start_timeout"
 	case "tcp":
-		e.Hint = "the app must accept connections on the service's port on 0.0.0.0, not localhost. A slow start needs a longer start_timeout"
-	default:
-		e.Hint = "the app must answer 2xx on the service's port on 0.0.0.0, not localhost; checks send X-Forwarded-Proto: https, so an https redirect passes. A slow start needs a longer start_timeout"
+		return "the app must accept connections on the service's port on 0.0.0.0, not localhost. A slow start needs a longer start_timeout"
 	}
-	return true
+	return "the app must answer 2xx on the service's port on 0.0.0.0, not localhost; checks send X-Forwarded-Proto: https, so an https redirect passes. A slow start needs a longer start_timeout"
 }
 
 type count struct {

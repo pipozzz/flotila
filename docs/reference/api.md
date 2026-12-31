@@ -1056,8 +1056,9 @@ POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope l
 GET    /api/apps                 every app the caller sees with status, running/desired counts per
                                  service, "addons": [{"addon","env"}] (its links) and "deployed_at"
                                  (when its job was last submitted), "updating" while a deployment
-                                 runs without a failed instance; one pass: specs a few at a
-                                 time, one job list
+                                 runs without a failed instance; a service's "unhealthy": running
+                                 instances whose health check has not passed; one pass: specs a
+                                 few at a time, one job and one allocation list
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
                                  domains (their app), databases, status pages, uptime checks,
                                  users and teams (admins only), by name, and the text of app and
@@ -1269,7 +1270,8 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  presence only; omitted = kept, {} clears; a token needs the env scope
                                  to change it; see [Env schema](/guide/env#env-schema)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
-POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
+POST   /api/plan                 body: the file (YAML or JSON), or {"file": the YAML, "vars": {NAME: value}}
+                                 to fill in its ${NAME}; ?prune=true. Returns changes + plan_id
                                  + "etag" (the plan ID and the ETags of the records it changes;
                                  each update/delete change carries its record's "etag")
                                  a change that breaks a policy carries "policy":{"deny","warn"}
@@ -1633,7 +1635,8 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","task" (a sidecar, init or post_stop task that
                                  failed),"reason","hint","logs","after_deploy" (the deploy succeeded,
-                                 instances were lost later),"next_try" (when a new one starts)}
+                                 instances were lost later),"next_try" (when a new one starts),
+                                 "fix" (the one change that likely helps, for a PATCH)}
 POST   /api/apps/{id}/fit    the app as for PUT (deployer): whether its instances fit the free
                                  resources of their pools' ready, eligible nodes, nothing saved:
                                  {"fits","groups":[{"service","pool","count","placed","cpu",
