@@ -349,7 +349,8 @@ the **Shared storage** page shows the rest.
 - **The metadata database**: are both database servers running at your
   provider? Start them; the database comes back by itself. On a server,
   `systemctl status flotila-patroni` and `journalctl -u flotila-patroni -n 50`
-  say what it waits for.
+  say what it waits for. If both are lost, add new ones on the page and
+  [restore the metadata](/guide/shared-storage#restore-the-metadata).
 - **The bucket**: check the provider's status page and that the keys still
   work and were not removed. New keys go into **Settings**.
 - **A full disk**: enlarge the server's disk, or free space outside

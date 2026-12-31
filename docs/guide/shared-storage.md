@@ -200,6 +200,8 @@ To replace a server, **Remove** it and add another machine (or the same one).
 The page asks again before it removes the only server that has all the data.
 A removed server's database stays on its disk.
 
+When both are lost, add new ones and [restore the metadata](#restore-the-metadata).
+
 ## Backups
 
 **The cluster's backup repository** is the simplest place: when it is an S3
@@ -239,8 +241,35 @@ same name and with the same keys first.
 - Files deleted in the last 35 days come back to the bucket too. They are not
   seen in the volumes and only take room there.
 
+### Restore the metadata
+
+**Restore…** beside *Back up now* brings the metadata database back from its
+backup: the latest state, at most a minute old, or an earlier moment of about
+the last four weeks. Use it when
+
+- both database servers are lost: add new ones first, then restore. Until then
+  flotila refuses to use their empty database, so no app starts with empty
+  volumes;
+- the database is damaged;
+- somebody deleted files: every shared volume goes back to the chosen moment, so
+  what was written after it is gone.
+
+It takes a few minutes, longer with a big database:
+
+1. The servers put the database they have aside
+   (`/var/lib/flotila-storage/pg17-…`; delete it when nobody needs it), and one
+   of them restores the backup. The other copies from it.
+2. All mounts end, as they belong to the old database. Files that the older
+   metadata needs and the bucket no longer has come back from the second bucket.
+3. Apps with shared volumes start again.
+
+The page shows how it goes. When a server cannot restore, its message there says
+why, for example that the backup does not reach back so far; start the restore
+again with another moment. The restored database makes new backups of its own;
+to go back to before the last restore, choose that moment.
+
 Moving to another bucket or other keys while there are volumes is not possible
-yet, and restoring the metadata is not automated yet.
+yet.
 
 ## With your own Postgres
 

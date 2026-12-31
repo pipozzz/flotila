@@ -4373,6 +4373,13 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   answers that when the primary goes away, but not once a COMMIT was sent:
   whether that one happened is unknown. systemd holds the listening socket,
   so a restart of the daemon (each release) makes connections wait.
+- **A restored metadata database is a new setup.** Restoring in place would
+  let the old members, log and mounts mix with it. Under a new name Patroni
+  starts from nothing, the old data only moves aside, and the backups of before
+  stay untouched. Nodes still have mounts from after the backup, so the restored
+  database lets nobody in until the control plane has dropped all their roles;
+  block numbers jump ahead, because numbers given out after the backup are
+  already in the bucket and in caches.
 - **App volumes keep their names.** A volume on shared storage is a CSI volume
   with the name its host volume would have, so a job differs only in the
   volume's type. In JuiceFS and the bucket it has a random short name:

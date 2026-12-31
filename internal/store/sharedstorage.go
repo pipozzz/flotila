@@ -39,7 +39,15 @@ type SharedStorage struct {
 	Managed bool `json:"managed"`
 	// Setup names this setup of managed servers: a later one on the same
 	// machines and bucket must not meet its data, passwords and backups.
-	Setup  string         `json:"setup,omitempty"`
+	Setup string `json:"setup,omitempty"`
+	// FilesSetup names the copy of the files when it is not Setup: a restored
+	// database is a setup of its own, its files are the same.
+	FilesSetup string `json:"files_setup,omitempty"`
+	// Restore: the database was last made from the backups of another setup.
+	Restore *StorageRestore `json:"restore,omitempty"`
+	// Used: Setup's database has been made. An empty one after that means its
+	// servers were lost, not that everything is new.
+	Used   string         `json:"used,omitempty"`
 	Hosts  []StorageHost  `json:"hosts,omitempty"`
 	Backup *StorageBackup `json:"backup,omitempty"`
 
@@ -84,6 +92,19 @@ type StorageBackup struct {
 	// Asked changes when somebody wants a backup now.
 	Asked string `json:"asked,omitempty"`
 }
+
+// StorageRestore is a restore of the metadata database.
+type StorageRestore struct {
+	From     string    `json:"from"`        // the setup whose backups
+	To       time.Time `json:"to,omitzero"` // the state at this time (zero: the latest)
+	Status   string    `json:"status"`      // running, succeeded
+	By       string    `json:"by,omitempty"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitzero"`
+}
+
+// Restoring: the servers are at it, or the apps are not back yet.
+func (r *SharedStorage) Restoring() bool { return r.Restore != nil && r.Restore.Status == "running" }
 
 // SharedStorageSecrets are never answered by the API.
 type SharedStorageSecrets struct {

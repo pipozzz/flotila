@@ -6,7 +6,8 @@ bed? This page answers that in four layers:
 - **Channels** are the places messages go: a Slack channel, an e-mail
   list, PagerDuty, a phone through Pushover. A channel picks **events**
   (something finished: a deploy failed, a backup ran) and **alerts**
-  (a condition that lasts: a service is down, a disk is full).
+  (a condition that lasts: a service is down, a disk is full). One with every
+  alert ticked also gets those that later versions add.
 - **Personal notifications** let each user follow what they care about
   without an admin setting up a channel, with quiet hours; **digests**
   send a project's week in one message.

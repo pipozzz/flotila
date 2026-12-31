@@ -2687,6 +2687,12 @@ function sharedStorageMock(method, p, body) {
     shared.hosts = shared.hosts.filter((h) => h.name !== part[1]); return null
   }
   if (part[0] === 'backup') { setTimeout(() => shared && (shared.backed = Date.now()), 3000); return null }
+  if (part[0] === 'restore') {
+    if (body.time && new Date(body.time) > new Date()) fail(422, 'time: a moment in the past, like 2026-01-02T15:04:05Z')
+    const r = (shared.meta = { from: '1f62a07c', to: body.time || undefined, status: 'running', by: me.name, started: new Date().toISOString() })
+    setTimeout(() => Object.assign(r, { status: 'succeeded', finished: new Date().toISOString() }), 8000)
+    return null
+  }
   if (part[0] === 'copy') {
     if (part[1]) { const r = (shared.restore = { id: 'r1', status: 'running', by: me.name, started: new Date().toISOString() }); setTimeout(() => Object.assign(r, { status: 'succeeded', finished: new Date().toISOString(), files: 418, bytes: 1.71e9 }), 6000) }
     else { shared.copying = true; setTimeout(() => shared && Object.assign(shared, { copying: false, copied: Date.now() }), 6000) }
@@ -2709,11 +2715,12 @@ function sharedStorageMock(method, p, body) {
   for (const h of installed) if (h.state === 'waiting') problems.push(`database server ${h.name} (${h.address}) is not installed yet: run its command there`)
     else if (h.state === 'installing') problems.push(`database server ${h.name} is being installed`)
   if (shared.hosts.length === 1) problems.push('one database server: losing it stops every shared volume; add a second')
+  if (shared.meta?.status === 'running') problems.push('the metadata is being restored from its backup; apps with shared volumes start again when it is done')
   if (!shared.backup) problems.push('the metadata is not backed up: losing the database servers loses every shared volume')
   if (up.length && shared.backup?.files) shared.copied ??= Date.now()
   const done = shared.copied && { id: 'c1', status: 'succeeded', started: new Date(shared.copied - 4e4).toISOString(), finished: new Date(shared.copied).toISOString(), files: shared.volumes.length ? 418 : 0, bytes: shared.volumes.length ? 1.71e9 : 0 }
   const copy = shared.backup?.files ? { bucket: `${shared.backup.bucket}/${shared.backup.path}-files/1f62a07c`, keep_days: 35, running: !!shared.copying, last_run: done, last_ok: done, restore: shared.restore } : undefined
-  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, volumes: shared.volumes, installed, problems,
+  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, restore: shared.meta, volumes: shared.volumes, installed, problems,
     status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
     members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
     database_ms: up.length ? 2.4 : undefined, s3_ms: 21,

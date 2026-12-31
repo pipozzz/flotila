@@ -13,6 +13,32 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-31
+
+The metadata of shared storage is restored from its backup with one button.
+
+### Breaking / action needed
+
+- Notification channels that have every alert ticked now also get the alerts
+  later versions add, starting with *Shared storage down*, *Shared storage
+  degraded* and *Volume move failed*. Untick an alert to keep it off.
+
+### Added
+
+- **Restore the metadata** of shared storage, to the latest state or to an
+  earlier moment: the servers restore the backup, missing files come back from
+  the second bucket and the apps start again by themselves
+  ([docs](https://flotila.dev/guide/shared-storage#restore-the-metadata)).
+- When both database servers were lost and made new, flotila says so and does
+  not use their empty database, so no app starts with empty volumes.
+
+### Fixed
+
+- The agent of a shared storage database server stopped once the server had
+  been up for some months, so its settings, backups and reports stopped, too.
+- *New error* alerts for lines that are none: a coloured `INFO` line with the
+  word "error" in an address counted as an error.
+
 ## [0.99.0] - 2026-12-31
 
 flotila tells you when something is wrong with shared storage.

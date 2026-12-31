@@ -1116,6 +1116,8 @@ export const api = {
   storageCloud: (name) => req('GET', `/api/shared-storage/clouds/${enc(name)}`),
   removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
   backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
+  // The metadata from its backup: time (ISO) or '' for the latest state.
+  restoreStorageMetadata: (time) => req('POST', '/api/shared-storage/restore', { time }),
   // Delete a shared volume no app has: its files go an hour later.
   copySharedStorage: () => req('POST', '/api/shared-storage/copy'),
   restoreSharedStorage: () => req('POST', '/api/shared-storage/copy/restore'),

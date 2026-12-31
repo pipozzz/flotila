@@ -79,7 +79,7 @@ func (s *Server) fillStorageRepository(b *storageBackupBody) error {
 // followStorageRepository takes over a changed address or key of the
 // repository.
 func (s *Server) followStorageRepository(rec *store.SharedStorage) (bool, error) {
-	if rec.Backup == nil || !rec.Backup.Repository {
+	if rec.Backup == nil || !rec.Backup.Repository || rec.Restoring() {
 		return false, nil
 	}
 	b := &storageBackupBody{Repository: true, Path: rec.Backup.Path}

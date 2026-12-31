@@ -2767,8 +2767,16 @@ app has; `app/volumestorage.go`, `render/sharedvolume.go`,
 `flotila-storage-copy` = rclone sync into `<path>-files/<setup>/current`, what
 leaves the bucket 35 days in `deleted/<day>`), `POST .../copy[/restore]` (no copy
 during a restore or after a failed one), record `flotila/shared-storage-copy`,
-`server/storagecopy.go`, `render/storagecopy.go`; not yet: metadata restore,
-another bucket or keys while there are volumes;
+`server/storagecopy.go`, `render/storagecopy.go`; metadata restore (`POST
+/api/shared-storage/restore {time}`: a new `Setup` whose servers' documents
+carry `restore_from`/`restore_time`, old data put aside, Patroni's bootstrap
+method runs `storage-restore`, nobody signs in and the database's comment is
+`restored <setup>` until `sharedfs.Store.Restored` ended all holders; then
+nodes, missing files (`FilesSetup` keeps the copy's name) and the apps'
+restart; `Used` = the setup's database was made, an empty one after that is
+`ErrEmpty`; `server/storagerestore.go`, `sharedfs/restored.go`,
+`test/bootstrap/storage.sh`); not yet: another bucket or keys while there are
+volumes;
 a database server either on a given address (the command) or made in a cloud
 account (`POST .../servers {cloud, location, type}`, `GET
 .../clouds/{name}` the offer: the network holding the cluster's servers,

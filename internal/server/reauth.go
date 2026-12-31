@@ -108,6 +108,7 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"POST /api/shared-storage/servers":                 nil,
 	"DELETE /api/shared-storage/servers/{name}":        nil,
 	"POST /api/shared-storage/volumes/{name}/detach":   nil,
+	"POST /api/shared-storage/restore":                 nil,
 	"POST /api/shared-storage/copy/restore":            nil,
 	"DELETE /api/shared-storage/volumes/{name}":        nil,
 	"POST /api/backups/repositories/{repo}/rotate-key": nil,

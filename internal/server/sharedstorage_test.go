@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -40,8 +41,8 @@ import (
 // bucket, and a Nomad with nodes.
 type sharedTest struct {
 	*Server
-	ca, user, pass string
-	s3             string
+	ca, caKey, user, pass string
+	s3                    string
 
 	mu      sync.Mutex
 	nodes   map[string]string // ID -> status
@@ -49,6 +50,7 @@ type sharedTest struct {
 	csi     map[string]*api.CSIVolume          // namespace/id
 	objects map[string]bool                    // in the bucket
 	allocs  map[string]*api.AllocationListStub // by job
+	stopped []string                           // allocations
 	forced  int                                // runs of periodic jobs asked for
 }
 
@@ -87,6 +89,8 @@ func newSharedTest(t *testing.T) *sharedTest {
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	x.ca = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	kd, _ := x509.MarshalPKCS8PrivateKey(key)
+	x.caKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}))
 	tc := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 
 	patroni := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +168,8 @@ func newSharedTest(t *testing.T) *sharedTest {
 			}
 		}
 		switch p := r.URL.Path; {
+		case p == "/v1/status/peers":
+			io.WriteString(w, `["10.0.0.1:4647"]`)
 		case p == "/v1/nodes":
 			l := []*api.NodeListStub{}
 			for id, st := range x.nodes {
@@ -211,6 +217,9 @@ func newSharedTest(t *testing.T) *sharedTest {
 				}
 			}
 			json.NewEncoder(w).Encode(l)
+		case strings.HasPrefix(p, "/v1/allocation/") && strings.HasSuffix(p, "/stop"):
+			x.stopped = append(x.stopped, strings.Split(p, "/")[3])
+			io.WriteString(w, "{}")
 		case strings.HasSuffix(p, "/periodic/force"):
 			x.forced++
 			io.WriteString(w, "{}")
@@ -769,6 +778,136 @@ func TestStorageCopy(t *testing.T) {
 	}
 	if env, _ = x.store.GetVar(render.SystemNamespace, store.EnvPath(render.StorageCopyJob)); len(env) != 0 {
 		t.Error("the keys stayed")
+	}
+}
+
+// The metadata from its backup: a setup of its own, for which the servers'
+// document names the backups; then the nodes sign in again, missing files come
+// back and the apps start again. And a database made new is never used.
+func TestStorageRestoreMetadata(t *testing.T) {
+	x := newSharedTest(t)
+	x.allocs = map[string]*api.AllocationListStub{}
+	ctx := t.Context()
+	x.node("a", "ready")
+	rec := managedRecord(t, time.Now())
+	rec.User, rec.Password, rec.CA, rec.CAKey, rec.Endpoint = x.user, x.pass, x.ca, x.caKey, x.s3
+	rec.Servers, rec.Hosts = []string{"127.0.0.1"}, []store.StorageHost{{Name: "storage-1", Address: "127.0.0.1"}}
+	if err := x.store.PutSharedStorage(rec); err != nil {
+		t.Fatal(err)
+	}
+	old := rec.Setup
+	get := func() *store.SharedStorage {
+		t.Helper()
+		r, err := x.store.GetSharedStorage(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	restore := func(at string) (int, string) {
+		return x.do(t, x.restoreStorageMetadata, "POST", "/api/shared-storage/restore", map[string]any{"time": at})
+	}
+	sync := func() error { return x.sharedSyncOnce(ctx, time.Now()) }
+	if err := sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := sync(); err != nil || get().Used != old {
+		t.Fatalf("%v, used %q", err, get().Used)
+	}
+	_, c, err := x.shared(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.store.Ensure(ctx, "shop--prod--web.data-data"); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Project: "shop", Environment: "prod", Name: "web", Image: "nginx:1", Services: []app.Service{{Name: "web", Port: 80, Volumes: []app.Volume{{Name: "data", Path: "/data", Storage: app.StorageShared}}}}}
+	a.Normalize()
+	if err := x.store.Put(a); err != nil {
+		t.Fatal(err)
+	}
+	x.mu.Lock()
+	x.allocs[a.ID] = &api.AllocationListStub{ID: "al1", TaskGroup: "web", DesiredStatus: "run", ClientStatus: "running"}
+	x.mu.Unlock()
+
+	if code, out := restore(""); code != 409 || !strings.Contains(out, "back it up first") {
+		t.Fatalf("without a backup: %d %s", code, out)
+	}
+	if err := x.store.PutVar("", "flotila/cluster/storage/reports/storage-1", map[string]string{"backup": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := restore("2999-01-01T00:00:00Z"); code != 422 {
+		t.Fatalf("the future: %d %s", code, out)
+	}
+	if code, out := restore("2026-01-02T03:04:05+01:00"); code != 202 {
+		t.Fatalf("%d %s", code, out)
+	}
+	rec = get()
+	if rec.Setup == old || rec.FilesSetup != old || !rec.Restoring() || rec.Restore.From != old {
+		t.Fatalf("%+v %+v", rec, rec.Restore)
+	}
+	d, err := storageServerDoc(rec, rec.Hosts[0], nil, nil, time.Now())
+	if err != nil || d["setup"] != rec.Setup || d["restore_from"] != old || d["restore_time"] != "2026-01-02 02:04:05+00" {
+		t.Errorf("%v %q %q", err, d["restore_from"], d["restore_time"])
+	}
+	if p := storageCopyPrefix(rec); !strings.HasSuffix(p, "-files/"+old) {
+		t.Error("the copy of the files moved:", p)
+	}
+	if code, out := x.do(t, x.putSharedStorage, "PUT", "/api/shared-storage", map[string]any{"managed": true, "bucket": "volumes"}); code != 409 || !strings.Contains(out, "being restored") {
+		t.Errorf("PUT meanwhile: %d %s", code, out)
+	}
+	if err := sync(); !errors.Is(err, sharedfs.ErrNotRestored) || len(x.stopped) > 0 {
+		t.Fatalf("still the old database: %v %v", err, x.stopped)
+	}
+	if code, _ := restore(""); code != 202 || get().Restore.From != old {
+		t.Fatalf("again: %d %+v", code, get().Restore)
+	}
+	rec = get()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := c.store.DB.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, c, err = x.shared(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.primary.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exec("alter role node_a nologin")
+	exec("comment on database " + sharedfs.Database + " is 'restored " + rec.Setup + "'")
+	if err := sync(); err != nil {
+		t.Fatal(err)
+	}
+	rec = get()
+	var login bool
+	if err := c.store.DB.QueryRow(ctx, "select rolcanlogin from pg_roles where rolname = 'node_a'").Scan(&login); err != nil || !login {
+		t.Errorf("the node cannot sign in: %v", err)
+	}
+	if rec.Restoring() || rec.Restore.Status != "succeeded" || rec.Used != rec.Setup || !slices.Equal(x.stopped, []string{"al1"}) {
+		t.Errorf("%+v, used %q, stopped %v", rec.Restore, rec.Used, x.stopped)
+	}
+	if d, _ := storageServerDoc(rec, rec.Hosts[0], nil, nil, time.Now()); d["restore_from"] != "" {
+		t.Error("a server made new would take the old backup")
+	}
+
+	// Once more, to before the first restore: from the backups of back then.
+	if code, out := restore(rec.Restore.Started.Add(-time.Hour).Format(time.RFC3339)); code != 202 || get().Restore.From != old || get().FilesSetup != old {
+		t.Errorf("before the last restore: %d %s", code, out)
+	}
+
+	// The servers are lost and made new.
+	if _, c, err = x.shared(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.primary.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exec("drop schema flotila cascade")
+	c.ready = false
+	if err := c.init(ctx, rec); !errors.Is(err, sharedfs.ErrEmpty) {
+		t.Errorf("an empty database: %v", err)
 	}
 }
 

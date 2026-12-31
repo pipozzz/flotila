@@ -534,6 +534,9 @@ DELETE /api/shared-storage/servers/{name}   its database stops, its data stays (
                                  409 while no other server is known to have all the data
                                  (?force=true) (admin)
 POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
+POST   /api/shared-storage/restore  {"time":""}: the metadata from its backup, "" the latest state
+                                 or a moment (RFC 3339) → 202; apps with shared volumes
+                                 restart; 409 without a backup (admin)
 POST   /api/shared-storage/copy     copy the files to the second bucket now → 202 (admin)
 POST   /api/shared-storage/copy/restore   bring files missing in the bucket back from the copy
                                  → 202; 409 without a finished copy or volumes (admin)

@@ -513,6 +513,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/shared-storage/clouds/{name}", s.need(A, s.storageCloudOffer))           // what a cloud account has for a new one
 	mux.HandleFunc("DELETE /api/shared-storage/servers/{name}", s.need(A, s.removeStorageServer))     // ?force=true
 	mux.HandleFunc("POST /api/shared-storage/backup", s.need(A, s.backupSharedStorage))               // of the metadata, now
+	mux.HandleFunc("POST /api/shared-storage/restore", s.need(A, s.restoreStorageMetadata))           // the metadata from its backup
 	mux.HandleFunc("POST /api/shared-storage/copy", s.need(A, s.copySharedStorage))                   // the files to the second bucket, now
 	mux.HandleFunc("POST /api/shared-storage/copy/restore", s.need(A, s.restoreSharedStorage))        // missing files back from there
 	mux.HandleFunc("DELETE /api/shared-storage/volumes/{name}", s.need(A, s.deleteSharedVolume))      // one no app uses
