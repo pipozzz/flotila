@@ -1110,7 +1110,10 @@ behind NAT; on other clusters set it in the Nomad client's `meta`).
 - The records are DNS only (Cloudflare: not proxied) and, where the
   provider has record comments (Cloudflare, Hetzner), carry
   `managed by flotila (edge DNS)`. Records of the same name that flotila
-  did not create are replaced too: the name is flotila's.
+  did not create are replaced too: the name is flotila's. At Cloudflare,
+  records that already had the right address get the `ttl` and lose the
+  proxy; elsewhere they keep the TTL they had, so set it to 60 yourself
+  before you hand a name over.
 - Removing the edge DNS settings leaves the records in DNS.
 
 With Cloudflare's proxy (orange cloud) in front instead, Cloudflare does the

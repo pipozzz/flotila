@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.90.2] - 2026-12-31
+
+Edge DNS fails over as fast for names you had before, and CrowdSec leaves people signed in with a token alone.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
+### Fixed
+
+- With CrowdSec on, opening **Templates** while signed in with the install or
+  an API token still got the address blocked: the logos are asked for without
+  the token. Only refused sign-in attempts count now.
+- **Edge DNS kept the old TTL of records you had made by hand** (often 5
+  minutes or more), so visitors were sent to a dead node that much longer. At
+  Cloudflare such records now get edge DNS's TTL and become DNS only.
+- CrowdSec's agents no longer restart each time flotila's replicas change.
+
 ## [0.90.1] - 2026-12-31
 
 CrowdSec no longer blocks an admin for using flotila's own UI.

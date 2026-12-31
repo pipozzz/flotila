@@ -20,6 +20,10 @@ type Record struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Content string `json:"content"` // the IPv4 address
+	// TTL and Proxied are read only from providers that can change them on
+	// a record (Adjuster).
+	TTL     int  `json:"ttl,omitempty"`
+	Proxied bool `json:"proxied,omitempty"`
 }
 
 // Zone is a DNS zone a provider hosts.
@@ -39,6 +43,33 @@ type Provider interface {
 	Create(ctx context.Context, z Zone, name, ip string, ttl int) error
 	// Delete removes a record of name.
 	Delete(ctx context.Context, z Zone, name string, r Record) error
+}
+
+// Adjuster is a provider that can change a record in place.
+type Adjuster interface {
+	// Adjust gives a record the TTL and makes it DNS only.
+	Adjust(ctx context.Context, z Zone, name string, r Record, ttl int) error
+}
+
+// Adopt gives the records of name that stay, but were made by hand or with
+// another TTL, the TTL and makes them DNS only: with a long TTL resolvers
+// keep sending people to a dead node. It reports whether any changed.
+func Adopt(ctx context.Context, p Provider, z Zone, name string, recs []Record, ttl int) (bool, error) {
+	a, ok := p.(Adjuster)
+	if !ok {
+		return false, nil
+	}
+	changed := false
+	for _, r := range recs {
+		if r.TTL == ttl && !r.Proxied {
+			continue
+		}
+		if err := a.Adjust(ctx, z, name, r, ttl); err != nil {
+			return changed, fmt.Errorf("%s: TTL: %w", r.Content, err)
+		}
+		changed = true
+	}
+	return changed, nil
 }
 
 // Providers are the supported providers, by key.
