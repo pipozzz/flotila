@@ -240,7 +240,7 @@ Deploying the template gives an equivalent app under the new name.
 
 A registry is a repository of templates that flotila fetches, so a new
 template needs no new flotila release. Admins add one on the Templates page
-(*Registries*) or with the API:
+(*Registries*, above the gallery) or with the API:
 
 ```
 PUT /api/template-registries/official

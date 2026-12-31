@@ -93,8 +93,8 @@
   const missingHint = $derived.by(() => {
     const reg = missing.includes(':') ? missing.slice(0, missing.indexOf(':')) : ''
     if (!reg) return ''
-    if ((tpl.list ?? []).some((t) => t.source === reg)) return can.admin() ? ` Refresh the registry ${reg} under Registries below: the template may be newer than its last refresh.` : ''
-    if (reg === 'official') return can.admin() ? ' Add the official registry under Registries below, then open the link again.' : ' An admin can add the official registry.'
+    if ((tpl.list ?? []).some((t) => t.source === reg)) return can.admin() ? ` Refresh the registry ${reg} under Registries: the template may be newer than its last refresh.` : ''
+    if (reg === 'official') return can.admin() ? ' Add the official registry under Registries, then open the link again.' : ' An admin can add the official registry.'
     return ''
   })
   let handled = ''
@@ -199,6 +199,7 @@
       </ul>
     </section>
   {/if}
+  <TemplateRegistries onchange={() => loadTemplates(true)} />
   {#if tpl.error && tpl.list}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" compact class="mt-4" />{/if}
 
   {#if !tpl.list}
@@ -255,7 +256,6 @@
     {/if}
   {/if}
 
-  <TemplateRegistries onchange={() => loadTemplates(true)} />
 </div>
 
 <Modal bind:open={useOpen} title="Use {useOf?.title}">

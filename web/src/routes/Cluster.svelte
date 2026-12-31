@@ -174,7 +174,7 @@
         <p class="mt-0.5 text-[12px] {versions.length > 1 ? 'text-warn' : 'text-faint'}">{versions.length > 1 ? 'Mixed versions: an upgrade is in progress or unfinished' : 'Same version everywhere'}</p>
         {#if c.scheduler}
           <p class="mt-1 text-[12px] text-faint" title={c.scheduler.hint ? `Turn it on: ${c.scheduler.hint}` : 'Services may burst above their reserved memory (memory_max_mb)'}>
-            Scheduler {c.scheduler.algorithm || 'binpack'} · memory oversubscription <span class={c.scheduler.memory_oversubscription ? 'text-ok' : 'text-muted'}>{c.scheduler.memory_oversubscription ? 'on' : 'off'}</span>
+            Memory oversubscription <span class={c.scheduler.memory_oversubscription ? 'text-ok' : 'text-muted'}>{c.scheduler.memory_oversubscription ? 'on' : 'off'}</span>
             · <span title={c.scheduler.preemption ? 'A database without room on its node takes the room of apps, which move to other nodes' : 'Databases wait for room on their node. Turn it on: nomad operator scheduler set-config -preempt-service-scheduler=true'}>databases first <span class={c.scheduler.preemption ? 'text-ok' : 'text-muted'}>{c.scheduler.preemption ? 'on' : 'off'}</span></span>
           </p>
         {/if}
@@ -261,7 +261,7 @@
     <NodeMaintenance bind:this={maint} bind:windows {nodes} onchange={load} />
     <NodeMeta bind:this={metaDlg} onchange={load} />
 
-    <ClusterCapacity {nodes} />
+    <ClusterCapacity {nodes} scheduler={c.scheduler} onchange={load} />
 
     <SizePresets />
 

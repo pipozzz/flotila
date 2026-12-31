@@ -93,6 +93,12 @@ type schedulerView struct {
 	MemoryOversubscription bool   `json:"memory_oversubscription"`
 	// Preemption: a database without room on its node takes an app's.
 	Preemption bool `json:"preemption"`
+	// CanSwitch: PUT /api/cluster/scheduler works here (schedulermode.go).
+	CanSwitch bool `json:"can_switch"`
+	// Pending: the algorithm asked for, not in force yet. Failed: it was
+	// not applied; the command that does it.
+	Pending string `json:"pending,omitempty"`
+	Failed  string `json:"failed,omitempty"`
 	// Hint: the command that turns memory oversubscription on.
 	Hint string `json:"hint,omitempty"`
 }
@@ -107,5 +113,6 @@ func (s *Server) schedulerView() (*schedulerView, error) {
 	if !v.MemoryOversubscription {
 		v.Hint = app.MemoryOversubscriptionHint
 	}
+	s.schedulerRequested(v, time.Now())
 	return v, nil
 }

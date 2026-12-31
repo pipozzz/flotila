@@ -5633,7 +5633,7 @@ const cluster = {
   ],
   servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
-  scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, preemption: true, ...(mockOversub ? {} : { hint: oversubHint }) },
+  scheduler: { algorithm: 'binpack', can_switch: true, memory_oversubscription: mockOversub, preemption: true, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
 // A new cluster is one machine (?mock&fresh).
 if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')) Object.assign(cluster, { nodes: cluster.nodes.slice(0, 1), servers: cluster.servers.slice(0, 1), quorum: 1, failure_tolerance: 0, pools: ['default'] })
@@ -6371,6 +6371,12 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     ;(by[dbPoolMock] ??= { name: dbPoolMock, nodes: 0, ready: 0 }).databases = true
     return Object.values(by)
+  }
+  if (p === '/api/cluster/scheduler') {
+    // The agent on the first node applies it within a minute.
+    cluster.scheduler.pending = body.algorithm
+    setTimeout(() => { cluster.scheduler.algorithm = body.algorithm; delete cluster.scheduler.pending }, 3000)
+    return { algorithm: body.algorithm }
   }
   if (p === '/api/cluster/database-pool') { dbPoolMock = body.pool || 'default'; return { pool: dbPoolMock } }
   if (p === '/api/cluster/upgrade' && method === 'GET') { tickUpgrade(); return { upgrade: structuredClone(upgrade), latest: { nomad: '2.1.2', consul: '2.1.2', flotila: '0.5.0' }, flotila_version: '0.4.0' } }

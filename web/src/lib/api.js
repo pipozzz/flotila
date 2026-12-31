@@ -578,6 +578,7 @@ export const api = {
   trustRoot: (refresh) => req('GET', `/api/signatures/trust-root${refresh ? '?refresh=true' : ''}`),
   // Node pools with their ready nodes (placement pickers).
   pools: () => req('GET', '/api/pools'),
+  putScheduler: (algorithm) => req('PUT', '/api/cluster/scheduler', { algorithm }),
   putDatabasePool: (pool) => req('PUT', '/api/cluster/database-pool', { pool }),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
   // Archiving a project (archive.go): {project, archived|null, unarchived, preview (not archived: what an archive stops)}.

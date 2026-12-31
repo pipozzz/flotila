@@ -13,6 +13,26 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-31
+
+New instances can go to the emptier servers instead of filling one after the other.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps.
+
+### Added
+
+- **Fill or spread.** *Cluster → Node pools → New instances* chooses whether
+  Nomad fills one node before the next (as until now) or prefers the emptier
+  ones, which suits a fixed set of servers. Running instances stay until their
+  next deploy.
+
+### Changed
+
+- **Template registries are at the top.** The Templates page shows them in one
+  line above the gallery, which opens to refresh, edit or add one.
+
 ## [0.93.0] - 2026-12-31
 
 App volumes that are not tied to a node: shared storage on S3, as a preview.

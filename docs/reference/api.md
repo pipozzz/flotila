@@ -387,6 +387,12 @@ POST   /api/projects/{project}/registry/rotate  new passwords for both logins, c
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, databases (new
                                  databases go there), archs (the nodes' cpu.arch, for
                                  source.platforms) (every role)
+PUT    /api/cluster/scheduler    {"algorithm":"binpack|spread"} (admin): fill one node after the other
+                                 or spread new instances; 202, applied by the first node's agent
+                                 within a minute, 409 with the command when it cannot; "scheduler" of
+                                 GET /api/cluster has "algorithm", "can_switch", "pending" (asked for)
+                                 and "failed" (the command, when it was not applied); event
+                                 scheduler_changed; see [Fill or spread](/guide/cluster#fill-or-spread)
 PUT    /api/cluster/database-pool  {"pool":"db"} (admin): the pool of new databases that name none
                                  ("default" turns it off; existing ones stay); 422 for a pool
                                  without a node; event database_pool_changed; see

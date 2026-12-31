@@ -2388,6 +2388,13 @@ agents on the nodes are not done from here yet: they need root on each
 machine, which the control plane deliberately does not have: see Rolling
 upgrades.
 
+The placement mode (binpack or spread, `server/schedulermode.go`) is
+switched by the agent on the first node with the management token kept
+there, not by the control plane: Nomad's `operator` write, which the
+setting needs, also saves snapshots and reads the keyring, so it would hand
+every secret to whoever takes over a replica. The agent accepts only the two
+values and applies a request once, so a later change by hand lasts.
+
 ### Rolling upgrades
 `server/upgrades.go`, the agent in `deploy/bootstrap.sh`. A node agent
 (`flotila-agent`, systemd) polls `flotila/cluster/ops/<node id>` every
