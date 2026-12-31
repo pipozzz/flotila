@@ -1,13 +1,17 @@
 <script>
-  // Cluster → Capacity (admin): per node pool what the instances reserve of
-  // the ready, eligible nodes' CPU, memory and disk, the node with the most
-  // room, a 30-day trend and when the pool is full at that growth.
+  // Cluster → Node pools (admin): per pool its nodes, autoscaling groups,
+  // what the instances reserve of the ready, eligible nodes' CPU, memory and
+  // disk, the node with the most room, a 30-day trend and when the pool is
+  // full at that growth, and the apps and add-ons that use it.
   import ErrorState from './ErrorState.svelte'
   import Sparkline from './Sparkline.svelte'
   import { plural } from '../lib/plural.js'
   import { api } from '../lib/api.js'
+  import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
+  // The Cluster page's nodes, ready or not.
+  let { nodes = [] } = $props()
   let v = $state(null)
   let error = $state('')
   const load = () => api.capacity().then((r) => { v = r; error = '' }).catch((e) => (error = e))
@@ -32,11 +36,16 @@
     ['Disk', p.disk_percent, `${mb(p.disk_mb - p.disk_reserved_mb)} free of ${mb(p.disk_mb)}`],
   ]
   const series = (p, name) => (p.trend ?? []).find((s) => s.name === name)?.points.map((x) => x[1]) ?? []
+  const nodesOf = (p) => nodes.filter((n) => n.pool === p.pool)
+  const ready = (n) => n.status === 'ready' && n.eligible && !n.drain
+  const uses = (p, kind) => (p.used_by ?? []).filter((u) => u.kind === kind)
+  const needs = (p) => (p.used_by ?? []).filter((u) => u.requires).length
+  const usedBy = (p) => [[uses(p, 'app').length, 'app'], [uses(p, 'database').length, 'add-on']].filter(([n]) => n).map(([n, w]) => plural(n, w)).join(', ')
 </script>
 
 <section class="card mt-4 overflow-x-auto" aria-labelledby="h-capacity">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
-    <h2 id="h-capacity" class="text-[14px] font-semibold">Capacity</h2>
+    <h2 id="h-capacity" class="text-[14px] font-semibold">Node pools</h2>
     <span class="mr-auto text-[12px] text-faint">Reserved by instances, of the ready, eligible nodes; alert at {low}%</span>
   </div>
   {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
@@ -45,13 +54,16 @@
       <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
         <tr><th class="px-5 py-2.5 font-medium">Pool</th><th class="px-5 py-2.5 font-medium">Reserved</th><th class="px-5 py-2.5 font-medium">Largest free node</th><th class="px-5 py-2.5 font-medium">30 days</th></tr>
       </thead>
-      <tbody class="divide-y divide-line">
+      <tbody>
         {#each v.pools as p (p.pool)}
-          <tr class="align-top">
+          <tr class="border-t border-line align-top first:border-t-0">
             <td class="px-5 py-3">
               <span class="mono font-medium">{p.pool}</span>
-              <p class="text-[11.5px] text-faint">{plural(p.nodes, 'node')}</p>
-              {#if p.grows}<p class="text-[11.5px] text-ok">grows: {p.grows}</p>{:else if p.autoscaling_groups?.length}<p class="text-[11.5px] text-faint">{p.autoscaling_groups.join(', ')} at max</p>{/if}
+              <p class="text-[11.5px] text-faint">{plural(p.nodes, 'ready node')}</p>
+              {#if p.autoscaling_groups?.length}
+                <p class="text-[11.5px] {p.grows ? 'text-ok' : 'text-faint'}">{p.grows ? 'grows with' : 'at max:'}
+                  {#each p.autoscaling_groups as g, i (g)}{i ? ', ' : ''}<a class="underline hover:text-accent" href={href.group(g)}>{g}</a>{/each}</p>
+              {/if}
             </td>
             <td class="min-w-56 px-5 py-3">
               {#if p.nodes}
@@ -79,6 +91,32 @@
                 </p>
               {:else if p.trend_error}<span class="text-[11.5px] text-faint" title={p.trend_error}>no trend</span>
               {:else}<span class="text-faint">—</span>{/if}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="4" class="px-5 pb-3 text-[12.5px]">
+              {#if !p.nodes && !p.grows && needs(p)}<p class="mb-1 text-bad">{needs(p) === 1 ? '1 app or add-on runs' : `${needs(p)} apps and add-ons run`} only in this pool, which has no ready node: new instances cannot start.</p>{/if}
+              {#if usedBy(p) || nodesOf(p).length}
+              <details id="pool-{p.pool}">
+                <summary class="w-fit cursor-pointer text-muted hover:text-ink">{usedBy(p) ? `Used by ${usedBy(p)}` : 'Not used by any app or add-on'}</summary>
+                <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+                  {#if nodesOf(p).length}
+                    <dt class="text-faint">Nodes</dt>
+                    <dd class="flex flex-wrap gap-1.5">{#each nodesOf(p) as n (n.id)}<span class="chip mono">{n.name}{ready(n) ? '' : ` · ${n.status !== 'ready' ? n.status : n.drain ? 'draining' : 'not eligible'}`}</span>{/each}</dd>
+                  {/if}
+                  {#each [['Apps', 'app', href.app], ['Add-ons', 'database', href.db]] as [label, kind, to] (kind)}
+                    {#if uses(p, kind).length}
+                      <dt class="text-faint">{label}</dt>
+                      <dd class="flex flex-wrap gap-1.5">
+                        {#each uses(p, kind) as u (u.id)}
+                          <a class="chip hover:text-accent" href={to(u.id)} title="{plural(u.instances, 'instance')} in this pool{u.requires ? '; runs only here' : ''}"><span class="mono">{u.id.split('--').join('/')}</span> · {plural(u.instances, 'instance')}{#if u.requires}&nbsp;· only here{/if}</a>
+                        {/each}
+                      </dd>
+                    {/if}
+                  {/each}
+                </dl>
+              </details>
+              {:else}<span class="text-faint">Not used by any app or add-on</span>{/if}
             </td>
           </tr>
         {/each}
