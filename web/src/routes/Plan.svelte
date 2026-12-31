@@ -191,6 +191,12 @@
           {#each plan.notes as note}<li class="flex gap-2"><span class="text-faint"><Icon name="alert" class="size-3.5" /></span>{note}</li>{/each}
         </ul>
       {/if}
+      {#if applied}
+        <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+          <p class="text-[12.5px] text-faint">Builds and deploys go on by themselves; their pages show the progress.</p>
+          <a class="btn-primary ml-auto" href={href.env(plan.project, fleet.projects.find((p) => p.name === plan.project)?.environments[0] ?? 'production')}>Open {plan.project}</a>
+        </div>
+      {/if}
       {#if !applied && plan.changes.length}
         <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
           <p class="text-[12.5px] text-faint">{blocked || 'Applies in this order and stops at the first failure. Deploys start as usual.'}</p>

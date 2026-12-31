@@ -13,6 +13,11 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- After applying a file the Plan page leads on to the project.
+- The deploy panel no longer calls an ordinary deploy a "canary, % of traffic".
+
 ## [0.102.0] - 2026-12-31
 
 What a new user stumbles over on the first day: a wrong port is named in under
