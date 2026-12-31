@@ -245,6 +245,34 @@ func sendJSON(c *store.Channel, method, target string, payload any, hdr http.Hea
 	return err
 }
 
+// addedSince are the events that came after 0.97, the last version whose
+// channels do not say which events they knew.
+var addedSince = []string{"volume_move_failed", "storage_down", "storage_degraded"}
+
+// channelEvents are what c is subscribed to: what was chosen and, when that
+// was every alert there was, the default events added since. Nobody edits
+// their channels after an upgrade to hear about a new kind of trouble.
+func channelEvents(c *store.Channel) []string {
+	known := func(e string) bool {
+		if c.Known == nil {
+			return !slices.Contains(addedSince, e)
+		}
+		return slices.Contains(c.Known, e)
+	}
+	for _, e := range alertEvents {
+		if known(e) && !slices.Contains(c.Events, e) {
+			return c.Events
+		}
+	}
+	out := c.Events
+	for _, e := range defaultEvents {
+		if !known(e) && !slices.Contains(out, e) {
+			out = append(out[:len(out):len(out)], e)
+		}
+	}
+	return out
+}
+
 // dispatch sends an event to the channels subscribed to it, or to the
 // channels its alert rule names (whatever they subscribe to).
 func (s *Server) dispatch(chans []*store.Channel, e event) {
@@ -256,7 +284,7 @@ func (s *Server) dispatch(chans []*store.Channel, e event) {
 			if !slices.Contains(e.channels, c.Name) {
 				continue
 			}
-		} else if !slices.Contains(c.Events, e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
+		} else if !slices.Contains(channelEvents(c), e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
 			continue
 		}
 		if len(c.Templates) > 0 && e.link == "" {
@@ -621,7 +649,7 @@ type channelView struct {
 }
 
 func viewChannel(c *store.Channel) channelView {
-	v := channelView{Name: c.Name, Kind: c.Kind, Events: c.Events, Projects: c.Projects, Templates: c.Templates}
+	v := channelView{Name: c.Name, Kind: c.Kind, Events: channelEvents(c), Projects: c.Projects, Templates: c.Templates}
 	switch c.Kind {
 	case "telegram":
 		v.Target, v.Chat = "chat "+c.Chat, c.Chat
@@ -728,6 +756,7 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 	if len(c.Events) == 0 {
 		c.Events = defaultEvents
 	}
+	c.Known = notifyEvents
 	for _, e := range c.Events {
 		if !slices.Contains(notifyEvents, e) {
 			httpErr(w, 422, fmt.Errorf("event %q: one of %s", e, strings.Join(notifyEvents, ", ")))

@@ -183,7 +183,7 @@ job "flotila-log-collector" {
                 if !match(tid, r'^[0-9a-f]{32}$') { tid = "" }
               }
               if lvl == "" {
-                head = slice(msg, 0, 120) ?? msg
+                head = strip_ansi_escape_codes(slice(msg, 0, 120) ?? msg)
                 m, err = parse_regex(head, r'(?i)\b(?P<l>fatal|panic|critical|crit|error|err|warning|warn|info|notice|debug|trace)\b')
                 if err == null { lvl = downcase(string(m.l) ?? "") }
               }

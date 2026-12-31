@@ -37,7 +37,7 @@ const (
 func copiesFiles(rec *store.SharedStorage) bool { return rec.Backup != nil && rec.Backup.Files }
 
 func storageCopyPrefix(rec *store.SharedStorage) string {
-	return rec.Backup.Bucket + "/" + rec.Backup.Path + "-files/" + rec.Setup
+	return rec.Backup.Bucket + "/" + rec.Backup.Path + "-files/" + cmpOrStr(rec.FilesSetup, rec.Setup)
 }
 
 // storageCopyEnv configures rclone's remotes "files" and "copy".

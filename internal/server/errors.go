@@ -66,6 +66,25 @@ const errLogFields = "_time, _msg, level, stream, project, environment, app, gro
 // one run (an app spewing distinct errors pages once, not fifty times).
 const errNewPerRun = 3
 
+var (
+	ansiRe     = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	logLevelRe = regexp.MustCompile(`(?i)\b(fatal|panic|critical|crit|error|err|warning|warn|info|notice|debug|trace)\b`)
+)
+
+// colouredCalm: a line whose level is not an error, but stands inside colour
+// codes, where a collector before 0.100 did not see it and took a later word
+// ("GET /x-error.js").
+func colouredCalm(msg string) bool {
+	if !strings.Contains(msg, "\x1b[") {
+		return false
+	}
+	switch strings.ToLower(logLevelRe.FindString(truncate(ansiRe.ReplaceAllString(msg, ""), 120))) {
+	case "warning", "warn", "info", "notice", "debug", "trace":
+		return true
+	}
+	return false
+}
+
 // ErrorTracking groups new error lines every so often, under a lease.
 func (s *Server) ErrorTracking(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
@@ -187,6 +206,9 @@ func (s *Server) logErrorsOnce(addr string, st *store.ErrorTrackState, now time.
 	for _, m := range rows {
 		t, err := time.Parse(time.RFC3339Nano, m["_time"])
 		if err != nil {
+			continue
+		}
+		if m["level"] == "error" && colouredCalm(m["_msg"]) {
 			continue
 		}
 		id := app.MakeID(m["project"], m["environment"], m["app"])

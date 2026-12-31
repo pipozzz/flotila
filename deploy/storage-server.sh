@@ -75,7 +75,9 @@ valid_doc() { # FILE
 		((.version // "") | test("^([0-9]+\\.[0-9]+\\.[0-9]+)?$")) and
 		([.ca, .cert, .key, .nomad_ca, .consul_ca] | all(startswith("-----BEGIN "))) and
 		([.backup_endpoint, .backup_region, .backup_bucket, .backup_path, .backup_access_key, .backup_secret_key, .backup_cipher] |
-			all((. // "") | test("^[A-Za-z0-9+/=._:-]{0,256}$")))' "$1" >/dev/null 2>&1
+			all((. // "") | test("^[A-Za-z0-9+/=._:-]{0,256}$"))) and
+		((.restore_from // "") | test("^([0-9a-f]{8})?$")) and
+		((.restore_time // "") | test("^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[+]00)?$"))' "$1" >/dev/null 2>&1
 }
 
 apt_updated=''
@@ -227,6 +229,11 @@ patroni_config() {
 	buffers=$((mem / 4))
 	[ $buffers -ge 128 ] || buffers=128
 	tls="sslmode: verify-full, sslrootcert: $ETC/ca.pem"
+	restore=''
+	[ -z "$(item restore_from)" ] ||
+		restore="
+  method: flotila
+  flotila: {command: $LIB/storage-restore, no_params: true, keep_existing_recovery_conf: true}"
 	put /etc/flotila/storage-server/patroni.yml 0640 root:postgres <<EOF || return 0
 # Written by flotila's storage-server.sh. bootstrap: only for a new database.
 scope: shared-$(item setup)
@@ -241,7 +248,7 @@ restapi:
   verify_client: optional
 ctl: {certfile: $ETC/server.pem, keyfile: $ETC/server.key, cacert: $ETC/ca.pem}
 consul: {host: "127.0.0.1:8500", token: "$(item consul_token)", register_service: false}
-bootstrap:
+bootstrap:$restore
   dcs:
     ttl: 20
     loop_wait: 5
@@ -304,10 +311,28 @@ push) [ -f \$conf ] || exit 0; exec pgbackrest --config=\$conf --stanza=$STANZA 
 get) [ -f \$conf ] || exit 1; exec pgbackrest --config=\$conf --stanza=$STANZA archive-get "\$2" "\$3" ;;
 esac
 EOF
-	put $LIB/storage-init 0755 root:root <<'EOF' || true
+	sed "s|@DATA@|$DATA|" <<'EOF' | put $LIB/storage-init 0755 root:root || true
 #!/bin/sh
-# Once, for a new database (Patroni's post_init).
-exec psql -v ON_ERROR_STOP=1 -d postgres -c 'create database shared'
+# Once, for a new database (Patroni's post_init) or one restored from a backup.
+# There nodes still have mounts of a later state: nobody but the control plane
+# may sign in until it has ended them (sharedfs/restored.go knows the comment).
+if [ -z "$(psql -qAtd postgres -c "select 1 from pg_database where datname = 'shared'")" ]; then
+	exec psql -v ON_ERROR_STOP=1 -d postgres -c 'create database shared'
+fi
+exec psql -v ON_ERROR_STOP=1 -v setup="'restored $(cat @DATA@/setup)'" -d postgres <<'SQL'
+select format('alter role %I nologin', rolname) from pg_roles where not rolsuper and not rolreplication and rolcanlogin \gexec
+comment on database shared is :setup;
+SQL
+EOF
+	put $LIB/storage-restore 0755 root:root <<EOF || true
+#!/bin/sh
+# The metadata database from the backups of the setup before (Patroni's
+# bootstrap method, on one of the servers).
+set -- --config=$ETC/pgbackrest.conf --stanza=$STANZA --repo1-path=/$(item backup_path)/$(item restore_from)
+time='$(item restore_time)'
+[ -z "\$time" ] || set -- "\$@" --type=time "--target=\$time" --target-action=promote
+mkdir -p -m 0700 $DATA/pg$PG
+exec pgbackrest "\$@" restore
 EOF
 	put $LIB/storage-backup 0755 root:root <<EOF || true
 #!/bin/sh
@@ -385,6 +410,20 @@ apply() {
 	fi
 }
 
+# Data of an earlier setup, or from before a restore: put aside, not deleted.
+new_setup() {
+	was=$(cat $DATA/setup 2>/dev/null) || was=''
+	if [ -d $DATA/pg$PG ] && [ "$was" != "$(item setup)" ]; then
+		systemctl disable -q --now flotila-patroni
+		aside=$DATA/pg$PG-${was:-before}-$(date +%s)
+		mv $DATA/pg$PG "$aside"
+		log "the database of an earlier setup is in $aside now; delete it when nobody needs it"
+	fi
+	mkdir -p $DATA # apply gives it to postgres, a user the packages make
+	item setup >$DATA/setup
+	chmod 0644 $DATA/setup
+}
+
 # --- agent -----------------------------------------------------------------
 role() {
 	curl -s --max-time 3 --cacert $ETC/ca.pem "https://$(item address):8008/patroni" | jq -r '"\(.role // "unknown") \(.state // "unknown")"' 2>/dev/null
@@ -420,10 +459,11 @@ backups() {
 	systemctl start --no-block flotila-storage-backup
 }
 
-# CPU use since the last report, in percent.
+# CPU use since the last report, in percent. (printf: mawk writes numbers over
+# 2^31 as 3.2e+09, and the counters pass that after some months.)
 CPU_BUSY=0 CPU_ALL=0
 load() {
-	c=$(awk '/^cpu /{print $2+$3+$4+$7+$8+$9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
+	c=$(awk '/^cpu /{ printf "%.0f %.0f", $2+$3+$4+$7+$8+$9, $2+$3+$4+$5+$6+$7+$8+$9 }' /proc/stat)
 	CPU=$(((${c% *} - CPU_BUSY) * 100 / (${c#* } - CPU_ALL + 1)))
 	CPU_BUSY=${c% *} CPU_ALL=${c#* }
 }
@@ -433,7 +473,7 @@ report() {
 	jq -n --arg state "$1" --arg message "$2" --arg role "$ROLE" --arg postgres "$(pkg postgresql-$PG)" --arg patroni "$(pkg patroni)" \
 		--arg consul "$(pkg consul)" --arg version "$(cat $ETC/version 2>/dev/null)" --arg backup "$BACKUP_LAST" --arg backup_error "$BACKUP_NOTE" \
 		--arg disk_free "$(df --output=avail -B1 $DATA | tail -n 1 | tr -d ' ')" --arg disk_size "$(df --output=size -B1 $DATA | tail -n 1 | tr -d ' ')" \
-		--arg cpu "$CPU" --arg memory_free "$(awk '/^MemAvailable/{print $2 * 1024}' /proc/meminfo)" --arg memory_size "$(awk '/^MemTotal/{print $2 * 1024}' /proc/meminfo)" \
+		--arg cpu "$CPU" --arg memory_free "$(awk '/^MemAvailable/ { printf "%.0f", $2 * 1024 }' /proc/meminfo)" --arg memory_size "$(awk '/^MemTotal/ { printf "%.0f", $2 * 1024 }' /proc/meminfo)" \
 		--arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' >$ETC/report.json
 	napi "/v1/var/flotila/cluster/storage/reports/$(item name)" -X PUT --data-binary @$ETC/report.json || true
 }
@@ -479,7 +519,8 @@ agent() {
 				r=''
 				[ "$c1" = "$c2" ] || r=1
 				BAD=''
-				(apply $r) || BAD=1
+				[ "$(cat $DATA/setup 2>/dev/null)" = "$(item setup)" ] || BACKUP_AT=0 BACKUP_LAST='' # another database: at once
+				(new_setup && apply $r) || BAD=1
 			fi
 		fi
 		# (404: no reason to stop, a restored cluster may not know it yet)
@@ -489,6 +530,12 @@ agent() {
 		[ -z "$BAD" ] || NOTE='applying the settings failed: journalctl -u flotila-storage-agent'
 		s=$(role) || s=''
 		ROLE=${s%% *}
+		# What stops a restore, for the page: nobody looks into the journal.
+		case $s in
+		*' running' | *' streaming') ;;
+		*) [ -n "$NOTE" ] || [ -z "$(item restore_from)" ] || NOTE=$(journalctl -u flotila-patroni -o cat --since -90s 2>/dev/null |
+			grep -E 'ERROR: \[|FATAL: ' | grep -v 'starting up\|not yet accepting' | tail -n 1 | cut -c1-300) ;;
+		esac
 		backups
 		is="$s $BACKUP_LAST $BACKUP_NOTE $NOTE"
 		now=$(date +%s)
@@ -557,16 +604,7 @@ join() {
 		curl -fsSL "${FLOTILA_STORAGE_SCRIPT:-https://flotila.dev/${v:+v$v/}storage-server.sh}" -o $SELF || die "cannot download the script"
 	fi
 	umask 022
-	# Data of an earlier setup has other passwords: put aside, not deleted.
-	was=$(cat $DATA/setup 2>/dev/null) || was=''
-	if [ -d $DATA/pg$PG ] && [ "$was" != "$(item setup)" ]; then
-		systemctl disable -q --now flotila-patroni
-		aside=$DATA/pg$PG-${was:-before}-$(date +%s)
-		mv $DATA/pg$PG "$aside"
-		log "the database of an earlier setup is in $aside now; delete it when nobody needs it"
-	fi
-	mkdir -p $DATA # apply gives it to postgres, a user the packages make
-	item setup >$DATA/setup
+	new_setup
 	apply 1
 	systemctl restart flotila-storage-agent
 	log "waiting for the database"

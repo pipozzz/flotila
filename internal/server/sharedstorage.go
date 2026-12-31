@@ -136,7 +136,7 @@ func sharedS3(r *store.SharedStorage) sharedfs.S3 {
 }
 
 func sameSharedConn(a, b *store.SharedStorage) bool {
-	return a.User == b.User && a.CA == b.CA && a.SharedStorageSecrets == b.SharedStorageSecrets && sharedS3(a) == sharedS3(b)
+	return a.Setup == b.Setup && a.User == b.User && a.CA == b.CA && a.SharedStorageSecrets == b.SharedStorageSecrets && sharedS3(a) == sharedS3(b)
 }
 
 func sameServers(a, b []string) bool {
@@ -190,6 +190,15 @@ func (c *sharedConn) init(ctx context.Context, rec *store.SharedStorage) error {
 	defer c.initMu.Unlock()
 	if c.ready {
 		return nil
+	}
+	if rec.Restoring() {
+		if err := c.store.Restored(ctx, rec.Setup); err != nil {
+			return err
+		}
+	} else if rec.Managed && rec.Used == rec.Setup {
+		if err := c.store.There(ctx); err != nil {
+			return err // apps must not start with empty volumes
+		}
 	}
 	if err := c.store.Init(ctx, sharedS3(rec)); err != nil {
 		return err
@@ -289,6 +298,17 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 		}
 		if len(rec.Servers) == 0 {
 			return nil // none installed yet
+		}
+	}
+	if rec.Restoring() {
+		if err := s.finishStorageRestore(ctx, rec, c, now); err != nil {
+			return fmt.Errorf("restore of the metadata: %w", err)
+		}
+	} else if rec.Managed && rec.Used != rec.Setup && c.init(ctx, rec) == nil {
+		next := *rec
+		next.Used = rec.Setup
+		if err := s.store.PutSharedStorage(&next); err != nil {
+			return err
 		}
 	}
 	s.exportStorage(ctx)
@@ -501,6 +521,13 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 	}
 	v := &sharedStorageView{Configured: true, SharedStorage: rec, Status: "ok", Repository: s.storageRepoView()}
 	var fails, warns []string
+	if rec.Restoring() {
+		if since := time.Since(rec.Restore.Started); since < storageRestoreFor {
+			warns = append(warns, "the metadata is being restored from its backup; apps with shared volumes start again when it is done")
+		} else {
+			warns = append(warns, fmt.Sprintf("the restore of the metadata has not finished for %d minutes: what its servers say below is the reason; it can be started again", int(since.Minutes())))
+		}
+	}
 	fail := func(key, f string, a ...any) {
 		fails = append(fails, fmt.Sprintf(f, a...))
 		v.issue(key, fails[len(fails)-1], true)
@@ -871,6 +898,10 @@ func (s *Server) putSharedStorage(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, fmt.Errorf("backup: %w", err))
 			return
 		}
+	}
+	if old != nil && old.Restoring() {
+		httpErr(w, 409, errors.New("the metadata is being restored: change the settings when it is done"))
+		return
 	}
 	if err := manageStorage(next, old, &b, time.Now()); err != nil {
 		httpErr(w, 422, err)

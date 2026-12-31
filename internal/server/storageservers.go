@@ -91,7 +91,7 @@ func manageStorage(next, old *store.SharedStorage, b *sharedStorageBody, now tim
 	next.Managed, next.User = true, "postgres"
 	if old != nil {
 		next.CA, next.CAKey, next.ReplPassword, next.Setup = old.CA, old.CAKey, old.ReplPassword, old.Setup
-		next.Hosts, next.Servers = old.Hosts, old.Servers
+		next.Hosts, next.Servers, next.FilesSetup, next.Restore, next.Used = old.Hosts, old.Servers, old.FilesSetup, old.Restore, old.Used
 	} else {
 		next.Password, next.ReplPassword, next.Setup = store.NewPassword(), store.NewPassword(), store.NewPassword()[:8]
 		var err error
@@ -247,6 +247,12 @@ func storageServerDoc(rec *store.SharedStorage, h store.StorageHost, cluster []s
 		maps.Copy(d, map[string]string{"backup_endpoint": cmpOrStr(b.Endpoint, "https://s3."+b.Region+".amazonaws.com"), "backup_region": b.Region,
 			"backup_bucket": b.Bucket, "backup_path": b.Path, "backup_access_key": rec.BackupAccessKey, "backup_secret_key": rec.BackupSecretKey,
 			"backup_cipher": rec.BackupCipher, "backup_id": b.Asked})
+		if r := rec.Restore; rec.Restoring() { // only then: a server made new later must not take the old state
+			d["restore_from"] = r.From
+			if !r.To.IsZero() {
+				d["restore_time"] = r.To.UTC().Format("2006-01-02 15:04:05+00")
+			}
+		}
 	}
 	return d, nil
 }

@@ -18,6 +18,7 @@
   import StorageServerCloud from '../components/StorageServerCloud.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
+  import { fromLocalInput, toLocalInput } from '../lib/oncall.js'
   import { ago, bytes } from '../lib/format.js'
   import { plural } from '../lib/plural.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -26,7 +27,7 @@
   let s = $state(null)
   let error = $state(null)
   const load = () => api.sharedStorage().then((v) => { s = v; error = null }).catch((e) => (error = e))
-  const starting = $derived(!!s?.configured && (s.installed ?? []).some((h) => !['running', 'streaming'].includes(h.state)))
+  const starting = $derived(!!s?.configured && (s.restore?.status === 'running' || (s.installed ?? []).some((h) => !['running', 'streaming'].includes(h.state))))
   $effect(() => {
     load()
     let n = 0
@@ -188,6 +189,19 @@
     try { await api.copySharedStorage(); toast('Copy started: it shows here when it is done'); await load() } catch (e) { toast(e.message, 'bad') } finally { copying = false }
   }
   const restoring = $derived(s?.copy?.restore?.status === 'running')
+  // The metadata database from its backup.
+  const metaRestore = $derived(s?.restore)
+  const metaRestoring = $derived(metaRestore?.status === 'running')
+  let back = $state({ open: false, to: 'latest', at: '', error: '', busy: false })
+  const openRestore = () => (back = { open: true, to: 'latest', at: toLocalInput(new Date(Date.now() - 36e5)), error: '', busy: false })
+  async function restoreMeta(e) {
+    e.preventDefault()
+    back.busy = true; back.error = ''
+    try {
+      await api.restoreStorageMetadata(back.to === 'time' ? fromLocalInput(back.at) : '')
+      back.open = false; toast('Restore started: it shows here when it is done'); await load()
+    } catch (err) { back.error = err.message } finally { back.busy = false }
+  }
   let backing = $state(false)
   async function backup() {
     backing = true
@@ -298,8 +312,13 @@
             <h2 id="h-sb" class="text-[15px] font-semibold">Backup of the metadata</h2>
             {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono [overflow-wrap:anywhere]">{s.backup.bucket}/{s.backup.path}</span> at <span class="[overflow-wrap:anywhere]">{s.backup.endpoint || 'Amazon S3'}</span>.</p>
             {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{#if repoFits}<p class="mt-1 text-[12.5px] text-muted">The cluster's backups already go to <span class="mono [overflow-wrap:anywhere]">{s.repository.bucket}</span>. This one, and an hourly copy of the files, can go there too.</p>{/if}{/if}
+            {#if metaRestore}<p class="mt-1.5 text-[12.5px]" role="status">
+              {#if metaRestoring}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />Restoring {metaRestore.to ? `the state of ${exact(metaRestore.to)}` : 'the latest state'}, started {ago(metaRestore.started)}</span>
+              {:else}<span class="text-muted" title={exact(metaRestore.finished)}>Restored {ago(metaRestore.finished)}{metaRestore.to ? ` to ${exact(metaRestore.to)}` : ''}.</span>{/if}
+            </p>{/if}
           </div>
-          {#if s.backup}<button type="button" class="btn-outline" onclick={backup} disabled={backing || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
+          {#if s.backup}<button type="button" class="btn-ghost" onclick={openRestore} disabled={!servers.length} title={servers.length ? '' : 'Add a database server first'}>Restore…</button>
+          <button type="button" class="btn-outline" onclick={backup} disabled={backing || metaRestoring || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
           {:else if repoFits}<button type="button" class="btn-ghost" onclick={edit} disabled={using}>Another bucket…</button><button type="button" class="btn-primary" onclick={useRepository} disabled={using}>{using ? 'Testing the bucket…' : 'Back up there'}</button>
           {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
         </div>
@@ -498,6 +517,27 @@
 
 <VolumeMoveDialog bind:open={moveOpen} id={move?.id} svc={move && { name: move.name, shared: false }} onsaved={loadApps} />
 <CloudAccountModal bind:open={accountOpen} onsaved={openAdd} />
+
+<Modal bind:open={back.open} title="Restore the metadata">
+  <form id="ss-back" class="grid gap-4" onsubmit={restoreMeta}>
+    <p class="text-[13px]">For when the database is lost or damaged, or somebody deleted files. The metadata says which files there are, so every shared volume goes back to that moment.</p>
+    <Choice bind:value={back.to} label="Which state" disabled={back.busy} options={[
+      { value: 'latest', title: 'The latest', sub: 'At most a minute old when the servers were lost', icon: 'rotate' },
+      { value: 'time', title: 'An earlier moment', sub: 'What was written after it is gone', icon: 'clock' }]} />
+    {#if back.to === 'time'}<Field label="Date and time" id="ss-back-at" hint="Your browser's time. The backups reach about four weeks back."><input id="ss-back-at" type="datetime-local" class="input" bind:value={back.at} max={toLocalInput()} required disabled={back.busy} /></Field>{/if}
+    <ul class="grid gap-1.5 text-[12.5px] text-muted">
+      <li class="flex gap-2"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0 text-warn" /><span>Apps with shared volumes stop for a few minutes and start again by themselves.</span></li>
+      <li class="flex gap-2"><Icon name="info" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span>The database there is now is put aside on its servers, not deleted.</span></li>
+      {#if s?.backup?.files}<li class="flex gap-2"><Icon name="info" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span>Files missing in the bucket come back from the second bucket meanwhile.</span></li>{/if}
+    </ul>
+    {#if metaRestoring}<p class="text-[12.5px] text-warn">A restore is running. This one takes its place.</p>{/if}
+    {#if back.error}<p role="alert" class="text-[12.5px] text-bad">{back.error}</p>{/if}
+  </form>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (back.open = false)}>Cancel</button>
+    <button type="submit" form="ss-back" class="btn-danger" disabled={back.busy || (back.to === 'time' && !back.at)}>{back.busy ? 'Starting…' : 'Restore'}</button>
+  {/snippet}
+</Modal>
 
 <Modal bind:open={askOpen} title={ask?.title}>
   <p class="text-[13px]">{ask?.text}</p>

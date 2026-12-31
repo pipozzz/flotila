@@ -324,6 +324,9 @@ type Channel struct {
 	Region   string   `json:"region,omitempty"`
 	Events   []string `json:"events"`
 	Projects []string `json:"projects,omitempty"` // empty = all
+	// Known: the events there were when Events was chosen. A channel with all
+	// alerts of then gets later versions' new ones too (server/notify.go).
+	Known []string `json:"known,omitempty"`
 	// Templates: message templates (text/template) by event kind or
 	// "default" (server/notifytemplates.go).
 	Templates map[string]string `json:"templates,omitempty"`
