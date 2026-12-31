@@ -13,6 +13,18 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Memory a template needs.** Each card in the template gallery says how much
+  memory the template reserves with its default settings, add-ons included.
+
+### Changed
+
+- **The Ghost template deploys Ghost 6.** It also turns off the code Ghost mails
+  when staff sign in on a new device, which locked admins out on a site without
+  mail. Ghost sites you already run stay as they are; template updates offer
+  them the change, back up first.
+
 ## [0.90.2] - 2026-12-31
 
 Edge DNS fails over as fast for names you had before, and CrowdSec leaves people signed in with a token alone.
