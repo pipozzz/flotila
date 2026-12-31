@@ -132,7 +132,7 @@
       s.volumes.push({ name, path, uid: h.uid && h.uid > 0 ? h.uid : '', from: '', seed: true })
       done.push(`volume ${path}`)
     }
-    if (s.volumes.length && s.count > 1) s.count = 1
+    if (oneOnly(s) && s.count > 1) s.count = 1
     if (h.health_path && !s.hc.on && s.health_path === '/' && h.health_path !== '/' && (!h.health_port || h.health_port === +s.port)) { s.health_path = h.health_path; done.push(`health check ${h.health_path}`) }
     imgApplied = done.length ? `Filled in: ${done.join(', ')}.` : 'Nothing to fill in: the form already has these.'
   }
@@ -323,7 +323,7 @@
   // stored: a service of the saved app (else new: no_new_privileges on).
   const svc = (s = {}, stored = false) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
-    count: s.count ?? ((s.volumes ?? []).length ? 1 : 2), domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
+    count: s.count ?? ((s.volumes ?? []).length && !s.concurrent_volumes ? 1 : 2), conc: !!s.concurrent_volumes, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command), entrypoint: formatCommand(s.entrypoint),
     asz: { on: !!s.auto_size, ...autoSizeForm(s.auto_size, s.cpu ?? 200, s.memory_mb ?? 256) },
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
@@ -426,6 +426,9 @@
   // On shared storage a volume is mounted by one service at a time.
   const sharedOn = $derived(sys.info?.features?.shared_storage === true)
   const storageOf = (s) => s.vstore.on || (sharedOn ? 'shared' : 'node')
+  // Several instances may use its volumes: only on shared storage, when allowed.
+  const together = (s) => s.conc && storageOf(s) === 'shared' && s.volumes.some((v) => !v.from)
+  const oneOnly = (s) => s.volumes.length > 0 && !together(s)
   const sharable = (s) => services.filter((o) => o !== s && o.name && storageOf(o) !== 'shared').map((o) => ({ name: o.name, vols: o.volumes.filter((v) => !v.from && v.name).map((v) => v.name) })).filter((o) => o.vols.length)
   const latencyBounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
   const strategies = [
@@ -633,8 +636,8 @@
       else if (seen.has(s.name)) e[`s${i}.name`] = 'This service name is already used.'
       seen.add(s.name)
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
-      if (s.dep.strategy !== 'rolling' && !s.volumes.length && (+s.dep.weight < 0 || +s.dep.weight > 100)) e[`s${i}.dep`] = 'Traffic share: 0–100 %.'
-      else if (s.dep.strategy !== 'rolling' && !s.volumes.length && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
+      if (s.dep.strategy !== 'rolling' && !oneOnly(s) && (+s.dep.weight < 0 || +s.dep.weight > 100)) e[`s${i}.dep`] = 'Traffic share: 0–100 %.'
+      else if (s.dep.strategy !== 'rolling' && !oneOnly(s) && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
       if (s.mx.on && !s.web && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'A worker has no port of its own: say where the metrics listen.'
       else if (s.mx.on && s.mx.port !== '' && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'Port: 1–65535 (empty = the service\'s port).'
       else if (s.mx.on && !s.mx.path.trim().startsWith('/')) e[`s${i}.mx`] = 'The path starts with /, e.g. /metrics.'
@@ -678,7 +681,7 @@
         })
         if (s.xp.length > 10) e[`s${i}.xps`] = 'At most 10 extra ports.'
       }
-      if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (oneOnly(s) && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.global) {
         const no = [s.auto && 'autoscaling', s.sched.length && 'scheduled scaling', s.web && s.sleep.on && 'sleeping', s.dep.strategy !== 'rolling' && s.dep.strategy.replace('_', '-'),
           s.vf.on && 'verification', s.volumes.length && 'volumes', s.pl.pool && s.pl.prefer && 'a preferred pool', s.pl.spread && 'spread'].filter(Boolean)
@@ -792,7 +795,7 @@
         if (s.redirs.length + s.rewrites.length > 100) e[`s${i}.rules`] = 'At most 100 redirects and rewrites together.'
         else if (!s.domains.length && (s.redirs.length || s.rewrites.length)) e[`s${i}.rules`] = 'Redirects and rewrites apply at the edge: add a domain.'
       }
-      if (s.auto && !s.volumes.length) {
+      if (s.auto && !oneOnly(s)) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
         else if (!+s.as.cpu && !+s.as.mem && !rps && s.as.metric.kind === 'off') e[`s${i}.auto`] = 'Set at least one target: CPU, memory, requests per second or a custom metric.'
@@ -1039,13 +1042,13 @@
       }
       // Verification: requests for web services, alerts for any (#864).
       const v = s.vf, vreq = vfReq(s)
-      if (!s.volumes.length && v.on && (vreq || vfAlerts(s))) {
+      if (!oneOnly(s) && v.on && (vreq || vfAlerts(s))) {
         o.verify = vreq ? { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
           for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) } : {}
         const kinds = v.aKinds.split(/[\s,]+/).filter(Boolean)
         if (vfAlerts(s)) o.verify.alerts = { ...(v.aWindow !== '10m' ? { window: v.aWindow } : {}), ...(kinds.length ? { kinds } : {}), ...(v.aRollback ? {} : { action: 'notify' }) }
       }
-      if (!s.volumes.length && s.dep.strategy !== 'rolling') {
+      if (!oneOnly(s) && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
       }
       // A stored secret sent without content keeps it.
@@ -1062,13 +1065,14 @@
           ...(Object.keys(env).length ? { env } : {}), ...(x.inherit !== !img ? { inherit_env: x.inherit } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
           ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
+      if (together(s)) o.concurrent_volumes = true
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(v.read_only ? { read_only: true } : {}), ...(v.from ? { from: v.from } : { ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}), ...(storageOf(s) === 'shared' || sharedOn ? { storage: storageOf(s) } : {}), ...(storageOf(s) === 'shared' && +v.size_gb ? { size_gb: +v.size_gb } : {}) }) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
           ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}), ...metricBody(a.metric) }
       }
-      if (!s.volumes.length && s.sched.length) {
+      if (!oneOnly(s) && s.sched.length) {
         o.schedule = s.sched.map((en) => ({ cron: en.cron.trim().replace(/\s+/g, ' '),
           ...(s.auto ? (en.off ? { count: 0 } : { min: +en.min, max: +en.max }) : { count: en.off ? 0 : +en.count }) }))
         if (s.sched_tz.trim()) o.schedule_time_zone = s.sched_tz.trim()
@@ -1211,9 +1215,9 @@
   // stored app sets something in it.
   const svcGroups = [
     { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, cache, countries, client certificates, redirects, maintenance, sleeping' },
-    { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
-    { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
-    { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
+    { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !oneOnly(s), sub: () => 'Autoscaling, scheduled instance counts' },
+    { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', oneOnly(s) ? '' : 'canary and blue-green', s.web && !s.tcp && !oneOnly(s) ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
+    { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !oneOnly(s) ? ', service level objectives' : ''}` },
     { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Self-adjusting size, memory burst, GPUs, ephemeral disk, container options, service env, sidecar and init tasks' },
     { key: 'files', title: 'Volumes and files', icon: 'layers', when: () => true, sub: () => 'Persistent volumes, config files' },
     { key: 'placement', title: 'Placement', icon: 'server', when: () => true, sub: () => 'Node pool, spreading instances' },
@@ -1236,9 +1240,9 @@
       }
     } else if (g === 'scaling') { add(s.auto, 'autoscale'); add(s.sched.length, 'schedule') }
     else if (g === 'deploy') {
-      add(page && s.start_timeout, 'start timeout'); add(!s.volumes.length && s.dep.strategy !== 'rolling', s.dep.strategy.replace('_', '-'))
-      add(page && !s.volumes.length && s.vf.on, 'verification'); add(Object.values(s.after).some(Boolean), 'start after'); add(s.sd.on, 'graceful shutdown')
-    } else if (g === 'health') { add(s.hc.on, 'custom health check'); add(s.mx.on, 'metrics'); add(page && !s.volumes.length && s.slo.on, 'objectives') }
+      add(page && s.start_timeout, 'start timeout'); add(!oneOnly(s) && s.dep.strategy !== 'rolling', s.dep.strategy.replace('_', '-'))
+      add(page && !oneOnly(s) && s.vf.on, 'verification'); add(Object.values(s.after).some(Boolean), 'start after'); add(s.sd.on, 'graceful shutdown')
+    } else if (g === 'health') { add(s.hc.on, 'custom health check'); add(s.mx.on, 'metrics'); add(page && !oneOnly(s) && s.slo.on, 'objectives') }
     else if (g === 'runtime') {
       add(s.asz.on, 'self-adjusting size'); add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk'); add(s.ctr.on, 'container options')
       add(s.senv.keys.length || (s.senv.mode === 'replace' && s.senv.text.trim()), 'service env'); add(s.sc.length, 'sidecar tasks')
@@ -1304,16 +1308,16 @@
     ['Client certificates', 'edge', 'mtls', 'mtls mutual tls ca certificate', (s) => s.web && !s.tcp],
     ['Redirects and rewrites', 'edge', 'rdadd', 'redirect rewrite path rules', (s) => s.web && !s.tcp],
     ['Sleep when idle', 'edge', 'sleep', 'scale to zero idle wake', (s) => s.web && !s.tcp],
-    ['Autoscale', 'scaling', 'auto', 'autoscaling min max target cpu memory requests queue metric', (s) => !s.volumes.length],
-    ['Scheduled scaling', 'scaling', 'schadd', 'schedule cron night weekend instances', (s) => !s.volumes.length],
+    ['Autoscale', 'scaling', 'auto', 'autoscaling min max target cpu memory requests queue metric', (s) => !oneOnly(s)],
+    ['Scheduled scaling', 'scaling', 'schadd', 'schedule cron night weekend instances', (s) => !oneOnly(s)],
     ['Start timeout', 'deploy', 'st', 'deadline first deploy', (s) => s.web && !s.tcp],
-    ['Deploy strategy', 'deploy', 'strat', 'canary blue-green rolling new versions promote', (s) => !s.volumes.length],
-    ['Verify after deploy', 'deploy', 'vf', 'verification rollback check alerts', (s) => !s.volumes.length],
+    ['Deploy strategy', 'deploy', 'strat', 'canary blue-green rolling new versions promote', (s) => !oneOnly(s)],
+    ['Verify after deploy', 'deploy', 'vf', 'verification rollback check alerts', (s) => !oneOnly(s)],
     ['Start after', 'deploy', 'after', 'depends on start order wait', (s) => depTargets(s).length || Object.keys(s.after).length || appOptions(s).length],
     ['Graceful shutdown', 'deploy', 'sd', 'kill signal sigterm sigquit stop timeout delay drain', () => true],
     ['Custom health check', 'health', 'hc', 'health check http tcp grpc command restart', () => true],
     ['Prometheus metrics', 'health', 'mx', 'metrics scrape exporter', () => true],
-    ['Service level objectives', 'health', 'slo', 'slo error budget availability latency', (s) => s.web && !s.tcp && !s.volumes.length],
+    ['Service level objectives', 'health', 'slo', 'slo error budget availability latency', (s) => s.web && !s.tcp && !oneOnly(s)],
     ['Burst above the reserved memory', 'runtime', 'mmx', 'memory limit max oversubscription', () => true],
     ['GPUs', 'runtime', 'gpu', 'gpu nvidia cuda device', () => true],
     ['Ephemeral disk', 'runtime', 'disk', 'disk scratch space', () => true],
@@ -1771,8 +1775,8 @@
                     </div>
                   {/if}
                   {#if all}
-                  <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : s.volumes.length ? `With volumes it runs one instance${storageOf(s) === 'shared' ? '' : ', on the node holding the data'}.` : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
-                    {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />{/if}
+                  <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : oneOnly(s) ? storageOf(s) === 'shared' ? 'With volumes it runs one instance. For more: Allow several instances, under its volumes.' : 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
+                    {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={oneOnly(s) ? 1 : 100} />{/if}
                     <label class="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-global" bind:checked={s.global} /> Run on every node</label>
                   </Field>
                   {/if}
@@ -2210,7 +2214,7 @@
                       {/if}
                     </FormGroup>
                     {/if}
-                    {#if !s.volumes.length}
+                    {#if !oneOnly(s)}
                     <FormGroup {...gp(s, i, 'scaling')} bind:open={s.grp.scaling}>
                       <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
                         <div class="flex items-start gap-3">
@@ -2282,7 +2286,7 @@
                           </select>
                         </Field>
                     {/if}
-                    {#if !s.volumes.length}
+                    {#if !oneOnly(s)}
                       <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
                         <p class="text-[13.5px] font-medium">New versions<HelpLink key="svc.deploy" class="-my-1 ml-0.5" /></p>
                         <div class="mt-2 flex flex-wrap gap-1.5" id="s{s.key}-strat" tabindex="-1" role="radiogroup" aria-label="Deploy strategy of {s.name || 'the service'}">
@@ -2313,7 +2317,7 @@
                             </div>
                           </div>
                         {/if}
-                        {#if !s.volumes.length}
+                        {#if !oneOnly(s)}
                           <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
                             <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
                             <div class="min-w-0 flex-1">
@@ -2497,7 +2501,7 @@
                         {/if}
                       </div>
                     </div>
-                    {#if s.web && !s.tcp && !s.volumes.length}
+                    {#if s.web && !s.tcp && !oneOnly(s)}
                       <div class="flex items-start gap-3 sm:col-span-2">
                         <Toggle id="s{s.key}-slo" bind:checked={s.slo.on} label="Service level objectives" />
                         <div class="min-w-0 flex-1">
@@ -2540,7 +2544,7 @@
                         <Toggle id="s{s.key}-asz" bind:checked={s.asz.on} label="Adjust the size automatically" />
                         <div class="min-w-0">
                           <label for="s{s.key}-asz" class="text-[13px] font-medium">Adjust the size automatically</label>
-                          <p class="mt-0.5 text-[12px] text-muted">flotila raises the memory when an instance runs out of it, and fits memory and CPU to the use at most once a day. A smaller size that fails is undone. Each change is a deploy.{#if s.volumes.length}{' '}A service with volumes is only raised, after it ran out of memory.{/if}</p>
+                          <p class="mt-0.5 text-[12px] text-muted">flotila raises the memory when an instance runs out of it, and fits memory and CPU to the use at most once a day. A smaller size that fails is undone. Each change is a deploy.{#if oneOnly(s)}{' '}A service with volumes is only raised, after it ran out of memory.{/if}</p>
                         </div>
                       </div>
                       {#if s.asz.on}<div class="mt-3"><AutoSizeFields bind:v={s.asz} id="s{s.key}-asz" error={err(`s${i}.asz`)} /></div>{/if}
@@ -2657,7 +2661,7 @@
                     <div class="sm:col-span-2">
                       <div class="mb-1.5 flex items-center justify-between">
                         <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '', from: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '', from: '' }); if (oneOnly(s)) s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
                       </div>
                       {#if s.volumes.some((v) => !v.from) && (sharedOn || storageOf(s) === 'shared')}
                         <div class="mb-3">
@@ -2665,11 +2669,16 @@
                             <p class="text-[12.5px] text-muted">{storageOf(s) === 'shared' ? 'On shared storage: when its node is lost, the service starts on another one with its data.' : 'On a node\'s disk: the service runs only there.'} To change it, use Move volumes on the app's page.</p>
                           {:else}
                             <Field label="Storage" id="s{s.key}-vstore" hint={storageOf(s) === 'shared' ? 'Not tied to a node: when its node is lost, the service starts on another one with its data. Small writes are slower than on a disk: keep an app with an SQLite database on a node.' : 'Fast, but tied to one node: when it is lost, the service waits for it.'}>
-                              <select id="s{s.key}-vstore" class="input" value={storageOf(s)} onchange={(e) => (s.vstore.on = e.currentTarget.value)}>
+                              <select id="s{s.key}-vstore" class="input" value={storageOf(s)} onchange={(e) => { s.vstore.on = e.currentTarget.value; if (oneOnly(s)) s.count = Math.min(s.count, 1) }}>
                                 <option value="shared">Shared storage</option>
                                 <option value="node">A node's disk</option>
                               </select>
                             </Field>
+                          {/if}
+                          {#if storageOf(s) === 'shared'}
+                            <label class="mt-2 flex items-start gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-conc" class="mt-0.5" bind:checked={s.conc} onchange={() => { if (oneOnly(s)) s.count = Math.min(s.count, 1) }} />
+                              <span>Allow several instances <span class="block text-[12px] text-muted">They use the same files at once, on any nodes, and a new version starts before the old one stops. Right for uploads and media.</span></span></label>
+                            {#if s.conc}<p class="mt-1.5 rounded-lg bg-warn/10 px-3 py-2 text-[12.5px] text-warn">Not for an app that keeps a database in its volume (SQLite: Uptime Kuma, Vaultwarden, PocketBase…) or that must run only once, such as Ghost: two instances can damage its data.</p>{/if}
                           {/if}
                         </div>
                       {/if}

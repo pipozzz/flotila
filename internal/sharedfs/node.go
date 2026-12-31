@@ -104,6 +104,8 @@ type Mounts interface {
 	Stop(path string) (clean bool)
 	// Abort ends a mount at once: open requests on it fail.
 	Abort(path string)
+	// InUse says whether an instance still has the mount at path.
+	InUse(path string) bool
 	// Role of the mount at path ("" when it is not known).
 	Role(path string) string
 	// Staged lists the volumes mounted under the plugin's directory, not
@@ -191,6 +193,17 @@ func (n *Node) lock(v string) bool {
 }
 func (n *Node) unlock(v string) { n.mu.Lock(); delete(n.busy, v); n.mu.Unlock() }
 
+// await locks the volume once what runs on it is done: a second instance on
+// this node, or a new one while the last one leaves.
+func (n *Node) await(ctx context.Context, v string) bool {
+	for end := time.Now().Add(n.wait()); !n.lock(v); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) || ctx.Err() != nil {
+			return false
+		}
+	}
+	return true
+}
+
 var errBusy = status.Error(codes.Aborted, "another operation on the volume is running")
 
 func (n *Node) held(ctx context.Context, v string) (Attachment, bool, error) {
@@ -272,7 +285,7 @@ func (n *Node) NodeStageVolume(ctx context.Context, r *csi.NodeStageVolumeReques
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	if !n.lock(v) {
+	if !n.await(ctx, v) {
 		return nil, errBusy
 	}
 	defer n.unlock(v)
@@ -303,7 +316,7 @@ func (n *Node) NodeStageVolume(ctx context.Context, r *csi.NodeStageVolumeReques
 
 // stageReader mounts a volume read-only, whoever holds it.
 func (n *Node) stageReader(ctx context.Context, v, p string) (*csi.NodeStageVolumeResponse, error) {
-	if !n.lock(p) {
+	if !n.await(ctx, p) {
 		return nil, errBusy
 	}
 	defer n.unlock(p)
@@ -337,6 +350,12 @@ func (n *Node) NodeUnstageVolume(ctx context.Context, r *csi.NodeUnstageVolumeRe
 	}
 	defer n.unlock(v)
 	if !n.Mounts.Mounted(p) { // Reconcile gives it up if it is still held
+		return &csi.NodeUnstageVolumeResponse{}, nil
+	}
+	if n.Mounts.InUse(p) {
+		// An instance that started while the last one ended: the mount is
+		// its now, and Nomad unstages again when it ends.
+		slog.Info("shared volume: kept, another instance has it", "volume", v)
 		return &csi.NodeUnstageVolumeResponse{}, nil
 	}
 	role := n.Mounts.Role(p)

@@ -13,6 +13,31 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-31
+
+A service with volumes on shared storage can run as several instances.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. Once a service uses *Allow several instances*,
+  do not go back to an older release: it does not know who holds its volumes.
+
+### Added
+
+- **Several instances on one volume** (`concurrent_volumes`): a service with
+  volumes on shared storage can have more instances, autoscaling, canary deploys
+  and deploys without a break. Press **+** next to its instances. Not for apps
+  with an SQLite database in the volume
+  ([docs](https://flotila.dev/guide/shared-storage#several-instances)).
+- The docs say how fast shared storage is, measured next to a node's disk.
+
+### Fixed
+
+- *Back up now*, *Copy now* and *Restore files* of shared storage showed an error
+  although they had started.
+- The Shared storage page no longer runs off a phone's screen with a long bucket
+  address.
+
 ## [0.97.0] - 2026-12-31
 
 Shared storage needs less from you: its backup, both servers and moving apps

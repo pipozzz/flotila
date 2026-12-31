@@ -185,7 +185,7 @@ func (sv *Service) NextSize(f AutoSizeFacts) *SizeChange {
 	}
 	// The rest is not urgent, and a restart of a service with volumes is
 	// an outage.
-	if f.Usage == nil || len(sv.Volumes) > 0 || !AutoSizeDue(last, f.Now) {
+	if f.Usage == nil || sv.OneWriter() || !AutoSizeDue(last, f.Now) {
 		return nil
 	}
 	u := *f.Usage

@@ -459,6 +459,12 @@ function putApp(id, b) {
     }
     if (svs.some((sv) => sv.mode === 'global') && !svs.every((sv) => sv.mode === 'global')) fail(422, 'mode: the services of an app run either all global or all replicated (an app is one Nomad job); put the global service in an app of its own')
   }
+  // Volumes (app/volumestorage.go): one instance, unless on shared storage and allowed.
+  for (const sv of b.services ?? []) {
+    const sharedVols = sv.volumes?.[0]?.storage === 'shared'
+    if (sv.concurrent_volumes && !sharedVols) fail(422, `service ${sv.name}: concurrent_volumes: only for volumes on shared storage (storage: shared)`)
+    if (sv.volumes?.length && sv.count > 1 && !sv.concurrent_volumes) fail(422, `service ${sv.name}: a service with volumes runs as one instance (one writer): set instances to 1, or put its volumes on shared storage and set concurrent_volumes`)
+  }
   // gpu / disk_mb (app/gpu.go): a new or changed GPU request needs a ready node with enough healthy GPUs.
   for (const sv of b.services ?? []) {
     if (sv.disk_mb && (sv.disk_mb < 10 || sv.disk_mb > 1048576)) fail(422, `service ${sv.name}: disk_mb: 0 (Nomad's default of 300) or 10-1048576`)
@@ -2638,7 +2644,8 @@ let shared = ['fresh', 'nostorage'].some((k) => new URLSearchParams(location.sea
   endpoint: 'https://s3.example.com', region: 'eu-central-1', bucket: 'acme-volumes', last: 2,
   backup: { endpoint: 'https://s3.another.example', region: 'us-east-1', bucket: 'acme-metadata', path: 'flotila-shared-storage', files: true }, copied: Date.now() - 24 * 6e4, backed: Date.now() - 5 * 36e5,
   hosts: [{ name: 'storage-1', address: '10.0.0.31', since: 0 }, { name: 'storage-2', address: '10.0.0.32', since: 0 }],
-  volumes: [{ name: 'v3f1c0a9d2b7e4568', label: 'blog--production--ghost.ghost.content-data', app: 'blog--production--ghost', service: 'ghost', volume: 'content', state: 'held', node: 'n1', node_name: 'node-1', bytes: 1.4e9, limit_bytes: 20 * 2 ** 30 },
+  volumes: [{ name: 'v3f1c0a9d2b7e4568', label: 'blog--production--ghost.ghost.content-data', app: 'blog--production--ghost', service: 'ghost', volume: 'content', state: 'held', node: 'n1', node_name: 'node-1', holders: [{ node: 'n1', node_name: 'node-1', state: 'held' }], bytes: 1.4e9, limit_bytes: 20 * 2 ** 30 },
+    { name: 'v5c2ab7718e90d4f3', label: 'shop--production--web.media-data', app: 'shop--production--web', service: 'web', volume: 'media', state: 'held', node: 'n1', node_name: 'node-1', holders: [{ node: 'n1', node_name: 'node-1', state: 'held' }, { node: 'n2', node_name: 'node-2', state: 'held' }], bytes: 6.2e9 },
     { name: 'v90bb51e2c7a4d813', app: 'shop--staging--old-cms', service: 'web', volume: 'uploads', state: 'idle', bytes: 3.1e8, unused: true }],
 }
 function sharedRepo() {
@@ -2685,7 +2692,12 @@ function sharedStorageMock(method, p, body) {
     else { shared.copying = true; setTimeout(() => shared && Object.assign(shared, { copying: false, copied: Date.now() }), 6000) }
     return null
   }
-  if (part[0] === 'volumes' && method === 'POST') { Object.assign(shared.volumes.find((v) => v.name === part[1]), { state: 'fencing' }); return null }
+  if (part[0] === 'volumes' && method === 'POST') {
+    const v = shared.volumes.find((v) => v.name === part[1]), node = new URLSearchParams(path.split('?')[1]).get('node')
+    if (v.holders.length > 1) v.holders = v.holders.filter((h) => h.node !== node)
+    else Object.assign(v, { state: 'fencing', holders: v.holders.map((h) => ({ ...h, state: 'fencing' })) })
+    return null
+  }
   if (method === 'DELETE' && part[0] === 'volumes') { shared.volumes = shared.volumes.map((v) => (v.name === part[1] ? { ...v, state: 'deleting', unused: undefined } : v)); return null }
   if (method === 'DELETE') { if (shared.volumes.length) fail(409, `there are shared volumes (${shared.volumes.length}): delete them first`); shared = null; return null }
   if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()

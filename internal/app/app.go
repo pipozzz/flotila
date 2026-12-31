@@ -222,6 +222,9 @@ type Service struct {
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
+	// ConcurrentVolumes: several instances may use the volumes at once, on
+	// any nodes; only on shared storage (volumestorage.go).
+	ConcurrentVolumes bool `json:"concurrent_volumes,omitempty"`
 	// Autoscale lets the Nomad Autoscaler set the instance count between
 	// Min and Max (Count is then only the first deploy's count).
 	Autoscale *Autoscale `json:"autoscale,omitempty"`
@@ -358,8 +361,8 @@ func (as *Autoscale) validate(pre string, sv *Service) []error {
 	if as.Cooldown != 0 && (as.Cooldown < 30 || as.Cooldown > 86400) {
 		errs = append(errs, errors.New(pre+"cooldown_seconds: 30-86400"))
 	}
-	if len(sv.Volumes) > 0 {
-		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance and cannot autoscale"))
+	if sv.OneWriter() {
+		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance and cannot autoscale"+concurrentHint))
 	}
 	return errs
 }
@@ -722,8 +725,8 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateMetrics(pre)...)
 	errs = append(errs, sv.validateFiles(pre)...)
 	errs = append(errs, sv.validateEnv(pre)...)
-	if len(sv.Volumes) > 0 && sv.Count > 1 {
-		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (one writer): set instances to 1"))
+	if sv.OneWriter() && sv.Count > 1 {
+		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (one writer): set instances to 1"+concurrentHint))
 	}
 	return errs
 }
@@ -910,7 +913,7 @@ func (a *App) Defaults() {
 		sv.normalizeMode()
 		if sv.Count < 0 {
 			sv.Count = 2 // HA, unless volumes pin it to one instance
-			if len(sv.Volumes) > 0 {
+			if sv.OneWriter() {
 				sv.Count = 1
 			}
 		}

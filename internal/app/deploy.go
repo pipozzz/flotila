@@ -70,8 +70,8 @@ func (sv *Service) validateDeploy(pre string) []error {
 			errs = append(errs, errors.New(pre+"deploy: weight and auto_promote_seconds are for canary and blue_green"))
 		}
 	case StrategyCanary, StrategyBlueGreen:
-		if len(sv.Volumes) > 0 {
-			errs = append(errs, errors.New(pre+"deploy: a service with volumes has one instance (one writer): it cannot run a new version next to the old"))
+		if sv.OneWriter() {
+			errs = append(errs, errors.New(pre+"deploy: a service with volumes has one instance (one writer): it cannot run a new version next to the old"+concurrentHint))
 		}
 	default:
 		errs = append(errs, fmt.Errorf(pre+"deploy: strategy %q: rolling, canary or blue_green", d.Strategy))

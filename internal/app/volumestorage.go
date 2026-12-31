@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -8,7 +9,8 @@ import (
 
 // Where a volume's data is: on the disk of one node, which the service then
 // has to run on, or on shared storage (docs/guide/shared-storage.md), which
-// any node mounts, one at a time. A service's volumes are all of one kind.
+// any node mounts: one at a time, or several when the service allows it
+// (ConcurrentVolumes). A service's volumes are all of one kind.
 const (
 	StorageNode   = "node" // stored as ""
 	StorageShared = "shared"
@@ -23,6 +25,14 @@ func (sv *Service) SharedStorage() bool { return len(sv.Volumes) > 0 && sv.Volum
 
 // NodeVolumes reports whether the service is bound to a node by its volumes.
 func (sv *Service) NodeVolumes() bool { return len(sv.Volumes) > 0 && !sv.Volumes[0].Shared() }
+
+// OneWriter reports whether the service has volumes only one instance may use
+// at a time: no second one, no new version beside the old.
+func (sv *Service) OneWriter() bool {
+	return len(sv.Volumes) > 0 && !(sv.ConcurrentVolumes && sv.SharedStorage())
+}
+
+const concurrentHint = ", or put its volumes on shared storage and set concurrent_volumes"
 
 // VolumeMove is a move of a service's volumes to another kind of storage:
 // the service stops, a job copies the files and compares them, the service
@@ -50,6 +60,9 @@ func (m *VolumeMove) Active() bool { return m != nil && m.Status == "copying" }
 
 func (sv *Service) validateStorage(pre string) []error {
 	var errs []error
+	if sv.ConcurrentVolumes && !sv.SharedStorage() {
+		errs = append(errs, errors.New(pre+"concurrent_volumes: only for volumes on shared storage (storage: shared)"))
+	}
 	for _, v := range sv.Volumes {
 		switch {
 		case v.Storage != "" && v.Storage != StorageNode && v.Storage != StorageShared:

@@ -434,6 +434,62 @@ func TestSharedStorage(t *testing.T) {
 	if code, _ := x.do(t, x.detachSharedVolume, "POST", "/api/shared-storage/volumes/nope/detach", nil); code != 404 {
 		t.Errorf("detach of an unknown volume: %d", code)
 	}
+	// An app that allows several instances: both nodes hold its volume, but not
+	// while it waits for a restore.
+	multi, err := conn.store.Ensure(ctx, "shop--prod--files.data-data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &app.App{ID: "shop--prod--files", Project: "shop", Environment: "prod", Name: "files", Image: "nginx:1", Services: []app.Service{{Name: "web", Port: 80, Count: 2,
+		ConcurrentVolumes: true, Volumes: []app.Volume{{Name: "data", Path: "/data", Storage: "shared"}}}}}
+	if err := x.store.Put(files); err != nil {
+		t.Fatal(err)
+	}
+	nb.Want(ctx, multi, "m1", false)
+	x.sharedGrantOnce(ctx)
+	if _, err := conn.db.Exec(ctx, `create table "`+multi+`".jfs_setting(name text, value text); insert into "`+multi+`".jfs_setting values ('format', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	mine := func(n sharedfs.NodeRecords) (role string) {
+		l, _ := n.Mine(ctx)
+		for _, a := range l {
+			if a.Name == multi {
+				role = a.Role
+			}
+		}
+		return
+	}
+	files.Restoring = &app.VolumeRestore{Service: "web"}
+	if err := x.store.Put(files); err != nil {
+		t.Fatal(err)
+	}
+	na.Want(ctx, multi, "m2", false)
+	x.sharedGrantOnce(ctx)
+	if mine(na) != "" || mine(nb) == "" {
+		t.Fatalf("a restore is not alone: %s", x.sharedErr)
+	}
+	files.Restoring = nil
+	if err := x.store.Put(files); err != nil {
+		t.Fatal(err)
+	}
+	x.sharedGrantOnce(ctx)
+	if mine(na) == "" || mine(nb) == "" {
+		t.Fatalf("not both: %s", x.sharedErr)
+	}
+	for _, y := range get().Volumes {
+		if y.Name == multi && (len(y.Holders) != 2 || y.Holders[0].NodeName != "name-a" || y.State != "held") {
+			t.Errorf("holders %+v", y)
+		}
+	}
+	if code, out := x.do(t, x.detachSharedVolume, "POST", "/api/shared-storage/volumes/"+multi+"/detach?node=a", nil); code != 204 || mine(na) != "" || mine(nb) == "" {
+		t.Fatalf("detach of one: %d %s", code, out)
+	}
+	if err := conn.store.Delete(ctx, multi); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.store.Destroy(ctx, multi); err != nil {
+		t.Fatal(err)
+	}
 	x.node("b", "down")
 	na.Want(ctx, vol, "r3", false)
 	x.sharedGrantOnce(ctx)

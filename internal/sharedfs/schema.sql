@@ -42,6 +42,28 @@ alter table flotila.volumes add column if not exists label text not null default
 alter table flotila.volumes add column if not exists ro_pass text not null default '';
 alter table flotila.volumes add column if not exists deleted_at timestamptz;
 create unique index if not exists volumes_label on flotila.volumes (label) where label <> '' and deleted_at is null;
+-- Version 3: volumes several nodes may hold at once (Store.Several). Once many
+-- is set, holders has a row per node that holds the volume, with the states
+-- above, and state, node, role, pass and req here stay empty. wants: every
+-- node that asks, for all volumes; want_* here only keeps the last one.
+alter table flotila.volumes add column if not exists many boolean not null default false;
+create table if not exists flotila.holders (
+  volume text not null references flotila.volumes (name) on delete cascade,
+  node text not null,
+  state text not null check (state in ('held', 'idle', 'dirty', 'fencing')),
+  role text not null unique,
+  pass text not null,
+  req text not null,
+  primary key (volume, node)
+);
+create table if not exists flotila.wants (
+  volume text not null references flotila.volumes (name) on delete cascade,
+  node text not null,
+  req text not null,
+  fresh boolean not null,
+  at timestamptz not null default now(),
+  primary key (volume, node)
+);
 
 -- The node that is signed in.
 create or replace function flotila.me() returns text
@@ -61,12 +83,25 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select v.name, v.role, v.pass, v.req, v.passphrase, v.pem, s.bucket, s.access_key, s.secret_key
   from flotila.volumes v cross join flotila.settings s
   where v.node = flotila.me() and v.state = 'held' and v.deleted_at is null
+  union all
+  select v.name, h.role, h.pass, h.req, v.passphrase, v.pem, s.bucket, s.access_key, s.secret_key
+  from flotila.holders h join flotila.volumes v on v.name = h.volume cross join flotila.settings s
+  where h.node = flotila.me() and h.state = 'held' and v.deleted_at is null
 $$;
 
--- Take a volume back that this node released cleanly.
+-- Take a volume back that this node released cleanly. When others hold it, too,
+-- or wait for it, the control plane decides (want).
 create or replace function flotila.take(v text) returns boolean
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare n text := flotila.me(); m boolean;
 begin
+  select many into m from flotila.volumes where name = v and deleted_at is null for update;
+  if m then
+    update flotila.holders h set state = 'held' where h.volume = v and h.node = n and h.state = 'idle'
+      and not exists (select from flotila.holders o where o.volume = v and o.node <> n and o.state <> 'idle')
+      and not exists (select from flotila.wants w where w.volume = v and w.node <> n and w.at > now() - interval '70 seconds'); -- wantTTL
+    return found;
+  end if;
   update flotila.volumes set state = 'held', rev = rev + 1
   where name = v and node = flotila.me() and state = 'idle' and deleted_at is null
     and (want_node in ('', node) or want_at < now() - interval '70 seconds'); -- wantTTL
@@ -77,9 +112,15 @@ end $$;
 -- node died and has to be fenced, too.
 create or replace function flotila.want(v text, r text, f boolean) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare n text := flotila.me(); m boolean;
 begin
-  update flotila.volumes set want_node = flotila.me(), want_req = r, want_fresh = f, want_at = now() where name = v and deleted_at is null;
+  select many into m from flotila.volumes where name = v and deleted_at is null for update;
   if not found then raise exception 'no shared volume %', v; end if;
+  insert into flotila.wants as w (volume, node, req, fresh) values (v, n, r, f)
+    on conflict (volume, node) do update set req = excluded.req, fresh = excluded.fresh, at = now();
+  if not m then
+    update flotila.volumes set want_node = n, want_req = r, want_fresh = f, want_at = now() where name = v;
+  end if;
 end $$;
 
 -- Read a volume wherever it is mounted (a backup): with a role that cannot
@@ -111,6 +152,9 @@ language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
   update flotila.volumes set state = case when clean then 'idle' else 'dirty' end, rev = rev + 1
   where name = v and role = r and node = flotila.me() and state = 'held';
+  if found then return true; end if;
+  update flotila.holders set state = case when clean then 'idle' else 'dirty' end
+  where volume = v and role = r and node = flotila.me() and state = 'held';
   return found;
 end $$;
 

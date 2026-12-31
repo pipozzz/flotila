@@ -230,7 +230,7 @@ func rebalanceHow(a *app.App, group string) string {
 	how := ""
 	for i := range a.Services {
 		sv := &a.Services[i]
-		if sv.Name == group && len(sv.Volumes) == 0 && !sv.Staged() {
+		if sv.Name == group && !sv.OneWriter() && !sv.Staged() {
 			how = "redeploy"
 			if sv.Count > 1 && sv.Autoscale == nil {
 				return "stop"
@@ -238,7 +238,7 @@ func rebalanceHow(a *app.App, group string) string {
 		}
 	}
 	// A redeploy replaces every service of the app, not just this one.
-	if slices.ContainsFunc(a.Services, func(sv app.Service) bool { return len(sv.Volumes) > 0 || sv.Staged() }) {
+	if slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.OneWriter() || sv.Staged() }) {
 		return ""
 	}
 	return how

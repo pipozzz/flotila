@@ -38,7 +38,8 @@ range, the targets and the autoscaler's last decision with its reason.
 - A deploy (new image, env, settings) keeps the number of instances the
   autoscaler set, moved into a new min–max if that changed. A `count` in a
   PATCH does not change an autoscaled service.
-- Not for services with volumes (one instance, one writer).
+- Not for services with volumes (one instance, one writer), unless they are on
+  shared storage and [several instances](/guide/shared-storage#several-instances) are allowed.
 
 Terraform: the `autoscale` block of a service in `flotila_app`.
 `flotila.yaml`: the same `autoscale` object under the service.

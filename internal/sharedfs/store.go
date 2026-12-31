@@ -3,11 +3,11 @@
 // S3, metadata in a schema of its own in Postgres (two servers run by Patroni,
 // outside Nomad). Nomad attaches volumes through CSI (node.go).
 //
-// One node at a time holds a volume. The record of who does is in the same
-// Postgres, and each attachment signs in with a role of its own: before a
-// volume goes to another node, that role is cut off, so what the old mount
-// still tries to commit fails (Store.FenceOnce). Nomad's own claims are not
-// relied on.
+// One node at a time holds a volume, unless its app says that several may
+// (Store.Several, many.go). The record of who does is in the same Postgres,
+// and each attachment signs in with a role of its own: before a volume goes to
+// another node, the role of a mount that is lost is cut off, so what it still
+// tries to commit fails (Store.FenceOnce). Nomad's own claims are not relied on.
 package sharedfs
 
 import (
@@ -51,6 +51,9 @@ type Store struct {
 	// Down says whether a node is lost (and only then); an error means it
 	// is not known, and nothing is taken from it.
 	Down func(ctx context.Context, node string) (bool, error)
+	// Several says whether several nodes may hold the volume with the label
+	// at once, now (nil: never).
+	Several func(ctx context.Context, label string) (bool, error)
 
 	at func(step string) // tests: called after each step of a fence
 }
@@ -85,7 +88,7 @@ func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
 
 // schemaVersion goes up with every change of schema.sql, so that a replica of
 // an older release does not put its functions back during an upgrade.
-const schemaVersion = 2
+const schemaVersion = 3
 
 // Init makes or updates the records' schema and where the data goes.
 func (s *Store) Init(ctx context.Context, data S3) error {
@@ -139,6 +142,9 @@ type Volume struct {
 	// WaitingNode asked for the volume and has not got it yet.
 	WaitingNode  string    `json:"waiting_node,omitempty"`
 	WaitingSince time.Time `json:"waiting_since,omitzero"`
+	// Holders: every node with a mount or a record of one; more than one
+	// only when several may hold it.
+	Holders []Holder `json:"holders,omitempty"`
 }
 
 // Volumes lists the volumes by name.
@@ -148,13 +154,20 @@ func (s *Store) Volumes(ctx context.Context) ([]Volume, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (v Volume, err error) {
+	l, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v Volume, err error) {
 		var at *time.Time
 		if err = r.Scan(&v.Name, &v.Label, &v.State, &v.Node, &v.WaitingNode, &at); at != nil {
 			v.WaitingSince = at.UTC()
 		}
+		if v.Node != "" {
+			v.Holders = []Holder{{v.Node, v.State}}
+		}
 		return
 	})
+	if err != nil {
+		return nil, err
+	}
+	return l, s.addHolders(ctx, l)
 }
 
 // ErrNoVolume: there is no volume of that name.
@@ -162,14 +175,18 @@ var ErrNoVolume = errors.New("no such shared volume")
 
 // Detach takes a volume from the node that holds it whether or not Nomad
 // calls the node lost (its daemon hangs, say): the mount there fails from now
-// on, and the next node that asks gets the volume.
-func (s *Store) Detach(ctx context.Context, name string) error {
+// on, and the next node that asks gets the volume. node "": whoever holds it.
+func (s *Store) Detach(ctx context.Context, name, node string) error {
 	v := record{name: name}
-	err := s.DB.QueryRow(ctx, "select state, role from flotila.volumes where name = $1 and deleted_at is null", name).Scan(&v.state, &v.role)
+	many := false
+	err := s.DB.QueryRow(ctx, "select state, node, role, many from flotila.volumes where name = $1 and deleted_at is null", name).Scan(&v.state, &v.node, &v.role, &many)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoVolume
 	}
-	if err != nil || v.state == "free" {
+	if err == nil && many {
+		return s.detachMany(ctx, name, node)
+	}
+	if err != nil || v.state == "free" || node != "" && node != v.node {
 		return err
 	}
 	// Of the role seen: a node that got the volume meanwhile keeps it.
@@ -241,7 +258,19 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	return s.cutOff(ctx, v)
+	if err := s.cutOff(ctx, v); err != nil {
+		return err
+	}
+	l, err := s.holders(ctx, s.DB, name)
+	if err != nil {
+		return err
+	}
+	for _, h := range l {
+		if err := s.cutOff(ctx, record{name: name, role: h.role}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Deleted lists the volumes whose data is to be removed, with how long ago
@@ -268,14 +297,24 @@ func (s *Store) Destroy(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.cutOff(ctx, v); err != nil {
+	roles := []string{v.role}
+	l, err := s.holders(ctx, s.DB, name)
+	if err != nil {
 		return err
+	}
+	for _, h := range l {
+		roles = append(roles, h.role)
+	}
+	for _, r := range roles {
+		if err := s.cutOff(ctx, record{name: name, role: r}); err != nil {
+			return err
+		}
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "drop schema if exists "+ident(name)+" cascade"); err != nil {
 			return err
 		}
-		for _, role := range []string{v.role, name + ".ro", name} {
+		for _, role := range append(roles, name+".ro", name) {
 			there, err := roleExists(ctx, tx, role)
 			if err != nil {
 				return err
@@ -372,29 +411,52 @@ func (s *Store) create(ctx context.Context, name, label string) error {
 }
 
 type record struct {
-	name, state, node, role string
-	rev                     int64
-	wantNode, wantReq       string
-	wantFresh               bool
+	name, label, state, node, role string
+	rev                            int64
+	wantNode, wantReq              string
+	wantFresh                      bool
 }
 
 // FenceOnce grants the volumes nodes wait for. Every step may be repeated and
 // two replicas may do it at once: the record changes check-and-set.
 func (s *Store) FenceOnce(ctx context.Context) error {
-	rows, err := s.DB.Query(ctx, `select name, state, node, role, rev, want_node, want_req, want_fresh
+	rows, err := s.DB.Query(ctx, `select name, label, state, node, role, rev, want_node, want_req, want_fresh
 		from flotila.volumes where want_node <> '' and want_at > now() - make_interval(secs => $1)`, wantTTL.Seconds())
 	if err != nil {
 		return err
 	}
 	recs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v record, err error) {
-		err = r.Scan(&v.name, &v.state, &v.node, &v.role, &v.rev, &v.wantNode, &v.wantReq, &v.wantFresh)
+		err = r.Scan(&v.name, &v.label, &v.state, &v.node, &v.role, &v.rev, &v.wantNode, &v.wantReq, &v.wantFresh)
 		return
 	})
 	if err != nil {
 		return err
 	}
+	// Before the first grant: want_node knows only the last node that asked.
+	single := recs[:0]
+	for _, v := range recs {
+		if ok, _ := s.several(ctx, v.label); ok {
+			if err := s.makeMany(ctx, v.name); err != nil {
+				return err
+			}
+		} else {
+			single = append(single, v)
+		}
+	}
+	recs = single
+	many, err := s.wanted(ctx)
+	if err != nil {
+		return err
+	}
 	var wg sync.WaitGroup
-	errs := make([]error, len(recs))
+	errs := make([]error, len(recs)+len(many))
+	for i, v := range many {
+		wg.Go(func() {
+			if err := s.grantMany(ctx, v); err != nil {
+				errs[len(recs)+i] = fmt.Errorf("shared volume %s: %w", v.name, err)
+			}
+		})
+	}
 	for i, v := range recs { // one volume never waits for another
 		wg.Go(func() {
 			if err := s.grant(ctx, v); err != nil {
@@ -447,24 +509,15 @@ func (s *Store) grant(ctx context.Context, v record) error {
 		if tag.RowsAffected() == 0 {
 			return errChanged
 		}
-		// The locks the old mount left would block the new one.
-		for _, t := range []string{"jfs_flock", "jfs_plock"} {
-			var there bool
-			if err := tx.QueryRow(ctx, "select to_regclass($1) is not null", ident(v.name)+"."+t).Scan(&there); err != nil {
-				return err
-			}
-			if there {
-				if _, err := tx.Exec(ctx, "delete from "+ident(v.name)+"."+t); err != nil {
-					return err
-				}
-			}
-		}
-		if there, err := roleExists(ctx, tx, v.role); err != nil {
+		if _, err := tx.Exec(ctx, "delete from flotila.wants where volume = $1 and node = $2 and req = $3", v.name, v.wantNode, v.wantReq); err != nil {
 			return err
-		} else if there { // the tables it made go to the volume's role
-			if _, err := tx.Exec(ctx, "reassign owned by "+ident(v.role)+" to "+ident(v.name)+"; drop owned by "+ident(v.role)+"; drop role "+ident(v.role)); err != nil {
-				return err
-			}
+		}
+		// The locks the old mount left would block the new one.
+		if err := dropLocks(ctx, tx, v.name); err != nil {
+			return err
+		}
+		if err := dropRole(ctx, tx, v.name, v.role); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, "create role "+ident(role)+" login password '"+pass+"' in role "+ident(v.name)); err != nil {
 			return err
@@ -478,7 +531,39 @@ func (s *Store) grant(ctx context.Context, v record) error {
 	return err
 }
 
+// dropLocks forgets the locks of mounts that are gone, when there is no other.
+func dropLocks(ctx context.Context, tx pgx.Tx, volume string) error {
+	for _, t := range []string{"jfs_flock", "jfs_plock"} {
+		there, err := tableExists(ctx, tx, volume, t)
+		if err != nil {
+			return err
+		}
+		if there {
+			if _, err := tx.Exec(ctx, "delete from "+ident(volume)+"."+t); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func tableExists(ctx context.Context, q queryer, volume, table string) (there bool, err error) {
+	err = q.QueryRow(ctx, "select to_regclass($1) is not null", ident(volume)+"."+table).Scan(&there)
+	return
+}
+
+// dropRole removes a mount's role; the tables it made go to the volume's.
+func dropRole(ctx context.Context, tx pgx.Tx, volume, role string) error {
+	there, err := roleExists(ctx, tx, role)
+	if err != nil || !there {
+		return err
+	}
+	_, err = tx.Exec(ctx, "reassign owned by "+ident(role)+" to "+ident(volume)+"; drop owned by "+ident(role)+"; drop role "+ident(role))
+	return err
+}
+
 type queryer interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 

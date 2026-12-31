@@ -872,7 +872,9 @@ Kubernetes' `readOnly` are imported as this.
 A volume is on one node's disk, and its service runs only there. Where the
 cluster has [shared storage](/guide/shared-storage), a new service's volumes
 go there instead (`"storage":"shared"`), and the service starts on another node
-when its own is lost. `"storage":"node"` keeps them on a node.
+when its own is lost. `"storage":"node"` keeps them on a node. With
+`"concurrent_volumes":true` on the service it can run
+[several instances](/guide/shared-storage#several-instances) on the same files.
 
 ### Shared volumes
 

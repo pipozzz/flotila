@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -348,5 +349,216 @@ func TestVolumeLife(t *testing.T) {
 	s.DB.QueryRow(ctx, "select count(*) from pg_roles where rolname = $1 or rolname like $2", v, v+".%").Scan(&left)
 	if left != 0 {
 		t.Fatalf("%d roles left", left)
+	}
+}
+
+// Several nodes on one volume, while its app allows it.
+func TestMany(t *testing.T) {
+	s, as := testStore(t)
+	ctx := t.Context()
+	several, down := false, map[string]bool{}
+	s.Several = func(_ context.Context, label string) (bool, error) {
+		return several && label == "shop--prod--web.data", nil
+	}
+	s.Down = func(_ context.Context, n string) (bool, error) { return down[n], nil }
+	a, b, c := addNode(t, s, as, "a"), addNode(t, s, as, "b"), addNode(t, s, as, "c")
+	v, err := s.Ensure(ctx, "shop--prod--web.data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fence := func() {
+		t.Helper()
+		if err := s.FenceOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(r NodeRecords, req string, fresh bool) {
+		t.Helper()
+		if err := r.Want(ctx, v, req, fresh); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Held by one node before the app allows more: its mount goes on.
+	want(a, "a1", false)
+	fence()
+	first := get(t, a, v)
+	want(b, "b1", false)
+	want(c, "c1", false)
+	fence()
+	if first == nil || get(t, b, v) != nil || get(t, c, v) != nil {
+		t.Fatal("not one holder")
+	}
+	several = true
+	fence()
+	if h := get(t, a, v); h == nil || h.Role != first.Role {
+		t.Fatal("the holder lost its role")
+	}
+	if get(t, b, v) != nil {
+		t.Fatal("granted while the first mount may still format the volume")
+	}
+	ma := as(first.Role, first.Pass)
+	if _, err := ma.Exec(ctx, "create table "+ident(v)+".jfs_setting(name text, value text); create table "+ident(v)+".jfs_flock(i int); insert into "+ident(v)+".jfs_flock values (1)"); err != nil {
+		t.Fatal(err)
+	}
+	fence()
+	if get(t, b, v) != nil {
+		t.Fatal("granted while the format is not complete")
+	}
+	if _, err := ma.Exec(ctx, "insert into "+ident(v)+".jfs_setting values ('format', '{}')"); err != nil {
+		t.Fatal(err)
+	}
+	fence()
+	hb, hc := get(t, b, v), get(t, c, v)
+	if hb == nil || hc == nil || hb.Role == hc.Role {
+		t.Fatalf("not granted beside the first: %+v %+v", hb, hc)
+	}
+	mb := as(hb.Role, hb.Pass)
+	for _, m := range []*pgxpool.Pool{ma, mb} {
+		if _, err := m.Exec(ctx, "insert into "+ident(v)+".jfs_flock values (2)"); err != nil {
+			t.Fatal("a mount cannot write beside the others:", err)
+		}
+	}
+	l, err := s.Volumes(ctx)
+	if err != nil || len(l) != 1 || l[0].State != "held" || len(l[0].Holders) != 3 || l[0].WaitingNode != "" {
+		t.Fatalf("%+v %v", l, err)
+	}
+
+	// Node a is lost: cut off, the others stay and keep their locks.
+	down["a"] = true
+	if err := s.FenceLost(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ma.Exec(ctx, "insert into "+ident(v)+".jfs_flock values (3)"); err == nil || get(t, a, v) != nil {
+		t.Fatal("the lost node still writes")
+	}
+	var locks int
+	if err := mb.QueryRow(ctx, "select count(*) from "+ident(v)+".jfs_flock").Scan(&locks); err != nil || locks != 3 {
+		t.Fatal("locks of the others:", locks, err)
+	}
+	if get(t, b, v) == nil || get(t, c, v) == nil {
+		t.Fatal("a neighbour lost the volume")
+	}
+	down["a"] = false
+
+	// Put back cleanly, then asked for again beside c.
+	b.Release(ctx, v, hb.Role, true)
+	if ok, err := b.Take(ctx, v); ok || err != nil {
+		t.Fatal("taken without the control plane beside another holder", err)
+	}
+	want(b, "b2", false)
+	fence()
+	if h := get(t, b, v); h == nil || h.Role == hb.Role {
+		t.Fatalf("not granted again: %+v", h)
+	}
+
+	// Several no longer (a restore): the next one waits until all let go.
+	several = false
+	want(a, "a2", false)
+	fence()
+	if get(t, a, v) != nil {
+		t.Fatal("granted beside others")
+	}
+	b.Release(ctx, v, get(t, b, v).Role, true)
+	fence()
+	if get(t, a, v) != nil {
+		t.Fatal("granted beside another")
+	}
+	c.Release(ctx, v, hc.Role, false)
+	fence()
+	ha := get(t, a, v)
+	if ha == nil {
+		t.Fatal("not granted when all let go")
+	}
+	if err := as(ha.Role, ha.Pass).QueryRow(ctx, "select count(*) from "+ident(v)+".jfs_flock").Scan(&locks); err != nil || locks != 0 {
+		t.Fatal("locks left:", locks, err)
+	}
+	for _, r := range []NodeRecords{b, c} {
+		if ok, _ := r.Take(ctx, v); ok {
+			t.Fatal("taken beside the only holder")
+		}
+	}
+	// Alone, it may take it back at once.
+	a.Release(ctx, v, ha.Role, true)
+	if ok, err := a.Take(ctx, v); !ok || err != nil {
+		t.Fatal("not taken back", err)
+	}
+
+	// Taken from one node by hand.
+	several = true
+	want(b, "b3", false)
+	fence()
+	if err := s.Detach(ctx, v, "a"); err != nil || get(t, a, v) != nil || get(t, b, v) == nil {
+		t.Fatal("detach", err)
+	}
+
+	// The loop dies after each step of a fence and starts again.
+	for _, step := range []string{"mark", "cut", "grant"} {
+		want(c, "c-"+step, true)
+		want(b, "b-"+step, true)
+		s.at = func(at string) {
+			if at == step {
+				panic(errors.New("killed"))
+			}
+		}
+		func() {
+			defer func() { recover() }()
+			s.grantMany(ctx, record{name: v, label: "shop--prod--web.data"})
+		}()
+		s.at = nil
+		for end := time.Now().Add(5 * time.Second); get(t, b, v) == nil || get(t, b, v).Req != "b-"+step || get(t, c, v) == nil || get(t, c, v).Req != "c-"+step; {
+			if s.FenceOnce(ctx); time.Now().After(end) {
+				t.Fatal("never granted after dying at", step)
+			}
+		}
+	}
+	var roles int
+	s.DB.QueryRow(ctx, "select count(*) from pg_roles where rolname like $1", v+".%").Scan(&roles)
+	if roles != 2 {
+		t.Fatalf("%d roles", roles)
+	}
+
+	if err := s.Delete(ctx, v); err != nil || get(t, b, v) != nil {
+		t.Fatal("deleted and still held", err)
+	}
+	if err := s.Destroy(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.QueryRow(ctx, "select count(*) from pg_roles where rolname like $1", v+"%").Scan(&roles)
+	if roles != 0 {
+		t.Fatalf("%d roles left", roles)
+	}
+}
+
+// Two nodes that ask for a new volume at the same moment: both get it, one
+// after the other.
+func TestManyFromTheStart(t *testing.T) {
+	s, as := testStore(t)
+	ctx := t.Context()
+	s.Several = func(context.Context, string) (bool, error) { return true, nil }
+	a, b := addNode(t, s, as, "a"), addNode(t, s, as, "b")
+	v, err := s.Ensure(ctx, "shop--prod--web.data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Want(ctx, v, "a1", false)
+	b.Want(ctx, v, "b1", false)
+	var wg sync.WaitGroup
+	for range 3 { // replicas
+		wg.Go(func() { s.FenceOnce(ctx) })
+	}
+	wg.Wait()
+	s.FenceOnce(ctx)
+	h, other := get(t, a, v), get(t, b, v)
+	if (h == nil) == (other == nil) {
+		t.Fatal("not exactly one before the volume is formatted")
+	}
+	if h == nil {
+		h = other
+	}
+	if _, err := as(h.Role, h.Pass).Exec(ctx, "create table "+ident(v)+".jfs_setting(name text, value text); insert into "+ident(v)+".jfs_setting values ('format', '{}')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FenceOnce(ctx); err != nil || get(t, a, v) == nil || get(t, b, v) == nil {
+		t.Fatal("the second was not granted", err)
 	}
 }
