@@ -12,6 +12,7 @@
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
+  import VolumeMoveDialog from '../components/VolumeMoveDialog.svelte'
   import CloudAccountModal from '../components/CloudAccountModal.svelte'
   import StorageServerCloud from '../components/StorageServerCloud.svelte'
   import { api } from '../lib/api.js'
@@ -40,8 +41,18 @@
   const volumes = $derived(s?.volumes ?? [])
   // Apps whose volumes are still on a node's disk: they stay there until moved.
   let apps = $state([])
-  $effect(() => { if (s?.configured) api.apps().then((l) => (apps = l)).catch(() => {}) })
-  const onNodes = $derived(apps.filter((a) => a.services?.some((x) => x.volumes) && !volumes.some((v) => v.app === a.id)))
+  const loadApps = () => api.apps().then((l) => (apps = l)).catch(() => {})
+  const configured = $derived(!!s?.configured)
+  $effect(() => { if (configured) loadApps() })
+  const onNodes = $derived(apps.flatMap((a) => (a.services ?? []).filter((x) => x.node_volumes || x.moving).map((x) => ({ id: a.id, name: x.name, n: x.node_volumes ?? 0, moving: x.moving }))))
+  const moving = $derived(onNodes.some((x) => x.moving))
+  $effect(() => {
+    if (!moving) return
+    const t = setInterval(() => { if (!document.hidden) { loadApps(); load() } }, 3000)
+    return () => clearInterval(t)
+  })
+  let moveOpen = $state(false)
+  let move = $state(null)
   const lastBackup = $derived((s?.installed ?? []).map((h) => h.last_backup).filter(Boolean).sort().at(-1))
   const role = (h) => h.role === 'primary' ? 'Primary' : h.sync?.role === 'sync_standby' ? 'Synchronous copy' : h.role === 'replica' ? 'Copy' : '—'
   const tone = { ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', fail: 'bg-bad/10 text-bad' }
@@ -60,18 +71,22 @@
     ...(!ed.bucket.trim() ? { bucket: 'Required.' } : {}),
     ...(!s?.configured && !ed.access_key.trim() ? { access_key: 'Required.' } : {}),
     ...(!s?.configured && !ed.secret_key ? { secret_key: 'Required.' } : {}),
-    ...(ed.backupOn ? {
+    ...(ed.backupTo === 'repo' && s?.repository?.bucket === ed.bucket.trim() && s.repository.endpoint === ed.endpoint.trim().replace(/\/$/, '') ? { repo: 'The volumes are in the bucket of the backup repository: losing it must not lose both. Use another bucket for one of them.' } : {}),
+    ...(ed.backupTo === 'own' ? {
       ...(!/^https:\/\/[^\s/]+\/?$/.test(ed.b.endpoint.trim()) ? { b_endpoint: 'An https address without the bucket.' } : {}),
       ...(!ed.b.bucket.trim() ? { b_bucket: 'Required.' }
         : ed.b.bucket.trim() === ed.bucket.trim() && ed.b.endpoint.trim() === ed.endpoint.trim() ? { b_bucket: 'Another bucket than the files: losing one must not lose both.' } : {}),
-      ...(!s?.backup && !ed.b.access_key.trim() ? { b_access_key: 'Required.' } : {}),
-      ...(!s?.backup && !ed.b.secret_key ? { b_secret_key: 'Required.' } : {}),
+      ...(!ownBackup && !ed.b.access_key.trim() ? { b_access_key: 'Required.' } : {}),
+      ...(!ownBackup && !ed.b.secret_key ? { b_secret_key: 'Required.' } : {}),
     } : {}),
   })
+  const repoOk = $derived(!!s?.repository && !s.repository.reason)
+  // Its keys are kept when they are left empty.
+  const ownBackup = $derived(!!s?.backup && !s.backup.repository)
   function edit() {
-    const b = s?.backup
+    const b = s?.backup, own = ownBackup ? b : null
     ed = { endpoint: s?.endpoint ?? '', region: s?.region ?? '', bucket: s?.bucket ?? '', access_key: '', secret_key: '',
-      backupOn: !s?.configured || !!b, b: { endpoint: b?.endpoint ?? '', region: b?.region ?? '', bucket: b?.bucket ?? '', path: b?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files }
+      backupTo: b?.repository || !own && repoOk ? 'repo' : own || !s?.configured ? 'own' : 'off', b: { endpoint: own?.endpoint ?? '', region: own?.region ?? '', bucket: own?.bucket ?? '', path: own?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files }
     tried = false; saveError = ''; setOpen = true
   }
   const filled = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
@@ -80,15 +95,27 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true; saveError = ''
-    const { b, backupOn, files, ...data } = ed
+    const { b, backupTo, files, ...data } = ed
     try {
       const first = !s?.configured
-      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupOn ? { backup: { ...filled(b), files } } : {}) })
+      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupTo === 'repo' ? { backup: { repository: true, files } } : backupTo === 'own' ? { backup: { ...filled(b), files } } : {}) })
       setOpen = false
       toast(first ? 'Shared storage set up · add its database servers' : 'Shared storage saved')
       await load()
     } catch (x) { saveError = x.message } finally { saving = false }
   }
+
+  // The backup with one button: into the bucket the cluster backs up to.
+  let using = $state(false)
+  async function useRepository() {
+    using = true
+    try {
+      await api.putSharedStorage({ managed: true, endpoint: s.endpoint, region: s.region, bucket: s.bucket, backup: { repository: true, files: true } })
+      toast('Shared storage is backed up now: the first backup starts within minutes')
+      await load()
+    } catch (e) { toast(e.message, 'bad', 8000) } finally { using = false }
+  }
+  const repoFits = $derived(repoOk && !(s.repository.bucket === s.bucket && s.repository.endpoint === s.endpoint))
 
   // Add a database server: flotila makes it in a cloud account, or the
   // address of one's own machine and then the command to run on it.
@@ -102,21 +129,30 @@
   let addError = $state('')
   let adding = $state(false)
   let cmd = $state(null)
+  let both = $state(true) // the first time: the pair
+  let creating = $state(1)
+  let made = $state([]) // names, of this dialog
   async function openAdd() {
-    address = ''; addError = ''; cmd = null; pick = null
+    address = ''; addError = ''; cmd = null; pick = null; both = true; made = []
     try { accounts = await api.clouds() } catch { accounts = [] }
     how = accounts.length ? 'cloud' : 'own'
     addOpen = true
   }
-  async function add(body) {
-    adding = true; addError = ''
-    try { cmd = await api.addStorageServer(body); load() } catch (e) { addError = e.message } finally { adding = false }
+  const pair = $derived(how === 'cloud' && !servers.length && both)
+  async function add(body, n = 1) {
+    adding = true; addError = ''; creating = n
+    try {
+      let last
+      for (let i = 0; i < n; i++) { last = await api.addStorageServer(body); made = [...made, last.name] }
+      cmd = last
+    } catch (e) { addError = made.length ? `${made.join(', ')} is created, the next one is not: ${e.message}` : e.message } finally { adding = false; load() }
   }
-  function submitAdd(e) { e.preventDefault(); if (how === 'own') add({ address: address.trim() }); else if (pick) add(pick) }
+  function submitAdd(e) { e.preventDefault(); if (how === 'own') add({ address: address.trim() }); else if (pick) add(pick, pair ? 2 : 1) }
   function command(h) { how = 'own'; address = h.address; addError = ''; cmd = null; addOpen = true; add({ address: h.address }) }
   // The dialog of the account takes the place of this one and gives it back.
   function connect() { addOpen = false; accountOpen = true }
-  const added = $derived(cmd && servers.find((h) => h.name === cmd.name))
+  const added = $derived(!cmd ? [] : servers.filter((h) => h.name === cmd.name || made.includes(h.name)))
+  const pending = $derived(added.find((h) => !good(h)))
 
   // Confirmations. The API answers 409 with "?force=true" where going on
   // costs the data's safety: then it is asked for apart.
@@ -177,7 +213,7 @@
     {/if}
   </div>
 
-  <p class="mt-4 flex items-start gap-2 rounded-lg bg-info/10 px-3 py-2 text-[12.5px] text-info"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>Preview. New services put their volumes here; those already on a node stay there until you move them on the app's page.</span></p>
+  <p class="mt-4 flex items-start gap-2 rounded-lg bg-info/10 px-3 py-2 text-[12.5px] text-info"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>Preview. New services put their volumes here; those already on a node stay there until you move them.</span></p>
   {#if error && s}<ErrorState {error} retry={load} what="shared storage" compact class="mt-4" />{/if}
 
   {#if !s && error}
@@ -189,7 +225,7 @@
       <ul class="mt-3 grid max-w-lg gap-1.5 text-left text-[13px] text-muted">
         <li class="flex gap-2"><Icon name="server" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">Two machines outside the cluster</b> in its private network, for the database. flotila creates them at Hetzner or DigitalOcean, or gives you a command for each of your own.</span></li>
         <li class="flex gap-2"><Icon name="layers" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">An S3 bucket</b> for the files.</span></li>
-        <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata and a copy of the files, best at another provider.</span></li>
+        <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata and a copy of the files{repoOk ? `: your backup repository (${s.repository.bucket}) does` : ', best at another provider'}.</span></li>
       </ul>
       {#snippet action()}<button type="button" class="btn-primary" onclick={edit}><Icon name="plus" class="size-3.5" />Set up</button>{/snippet}
     </EmptyState>
@@ -257,9 +293,10 @@
           <div class="mr-auto min-w-0 flex-1 basis-72">
             <h2 id="h-sb" class="text-[15px] font-semibold">Backup of the metadata</h2>
             {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono break-all">{s.backup.bucket}/{s.backup.path}</span> at {s.backup.endpoint || 'Amazon S3'}.</p>
-            {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{/if}
+            {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{#if repoFits}<p class="mt-1 text-[12.5px] text-muted">The cluster's backups already go to <span class="mono break-all">{s.repository.bucket}</span>. This one, and an hourly copy of the files, can go there too.</p>{/if}{/if}
           </div>
           {#if s.backup}<button type="button" class="btn-outline" onclick={backup} disabled={backing || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
+          {:else if repoFits}<button type="button" class="btn-ghost" onclick={edit} disabled={using}>Another bucket…</button><button type="button" class="btn-primary" onclick={useRepository} disabled={using}>{using ? 'Testing the bucket…' : 'Back up there'}</button>
           {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
         </div>
       </section>
@@ -314,10 +351,25 @@
           </tbody>
         </table>
       </div>
-      {#if onNodes.length}
-        <p class="border-t border-line px-5 py-3 text-[12.5px] text-muted">Still on a node's disk: {#each onNodes as a, i (a.id)}{i ? ', ' : ''}<a class="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink" href={href.app(a.id)}>{a.id.replaceAll('--', '/')}</a>{/each}. To move them here, choose <b class="font-medium text-ink">Move volumes…</b> on the app's page.</p>
-      {/if}
     </section>
+
+    {#if onNodes.length}
+      <section class="card mt-6 overflow-hidden" aria-labelledby="h-so">
+        <div class="border-b border-line px-5 py-3.5">
+          <h2 id="h-so" class="text-[15px] font-semibold">Still on a node's disk</h2>
+          <p class="text-[12.5px] text-muted">When that node is lost, these services wait for it. One with an SQLite database is better left there.</p>
+        </div>
+        <ul class="divide-y divide-line text-[13px]">
+          {#each onNodes as x (x.id + '/' + x.name)}
+            <li class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2">
+              <span class="min-w-0 flex-1 break-words"><a class="font-medium hover:underline" href={href.app(x.id)}>{x.id.replaceAll('--', '/')}</a><span class="text-muted"> · {x.name}{x.n ? ` · ${plural(x.n, 'volume')}` : ''}</span></span>
+              {#if x.moving}{@render chip('Moving…', 'bg-info/10 text-info')}
+              {:else}<button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" disabled={!nodes.some((n) => n.ready)} title={nodes.some((n) => n.ready) ? '' : 'No node mounts shared volumes yet'} onclick={() => { move = x; moveOpen = true }} aria-label="Move {x.id.replaceAll('--', '/')} {x.name} here">Move here…</button>{/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-sn">
       <div class="border-b border-line px-5 py-3.5">
@@ -352,16 +404,24 @@
         </div>
       </fieldset>
       <fieldset class="grid gap-4 border-t border-line pt-4">
-        <legend class="sr-only">Backup of the metadata</legend>
-        <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.backupOn} /><span><span class="text-[14px] font-semibold">Back the metadata up to a second bucket</span><span class="block text-[12px] text-muted">Without the metadata the files cannot be read. Use another provider if you can; it must speak https.</span></span></label>
-        {#if ed.backupOn}
+        <legend class="mb-1 float-left w-full text-[14px] font-semibold">Backup</legend>
+        <Field label="Where the backup goes" id="ss-bto" error={tried ? errs.repo : ''} hint={ed.backupTo === 'repo' ? 'Beside the backups of your databases, with the same keys.' : ed.backupTo === 'own' ? 'Best at another provider; it must speak https.' : 'Losing the database servers or the bucket then loses every volume.'}>
+          <select id="ss-bto" class="input" bind:value={ed.backupTo}>
+            {#if repoOk || ed.backupTo === 'repo'}<option value="repo">The cluster's backup repository{s?.repository?.bucket ? ` (${s.repository.bucket})` : ''}</option>{/if}
+            <option value="own">Another bucket</option>
+            <option value="off">No backup</option>
+          </select>
+        </Field>
+        {#if ed.backupTo === 'own'}
           <div class="grid gap-4 sm:grid-cols-2">
             <Field label="Backup endpoint" id="ss-bep" error={tried ? errs.b_endpoint : ''}><input id="ss-bep" class="input mono" bind:value={ed.b.endpoint} placeholder="https://s3.another.example" autocomplete="off" /></Field>
             <Field label="Backup bucket" id="ss-bbk" error={tried ? errs.b_bucket : ''}><input id="ss-bbk" class="input mono" bind:value={ed.b.bucket} placeholder="acme-metadata" autocomplete="off" /></Field>
-            <Field label="Backup access key" id="ss-bak" error={tried ? errs.b_access_key : ''} hint={s?.backup ? 'Empty keeps it.' : ''}><input id="ss-bak" class="input mono" bind:value={ed.b.access_key} autocomplete="off" /></Field>
-            <Field label="Backup secret key" id="ss-bsk" error={tried ? errs.b_secret_key : ''} hint={s?.backup ? 'Empty keeps it.' : ''}><input id="ss-bsk" type="password" class="input mono" bind:value={ed.b.secret_key} autocomplete="new-password" /></Field>
+            <Field label="Backup access key" id="ss-bak" error={tried ? errs.b_access_key : ''} hint={ownBackup ? 'Empty keeps it.' : ''}><input id="ss-bak" class="input mono" bind:value={ed.b.access_key} autocomplete="off" /></Field>
+            <Field label="Backup secret key" id="ss-bsk" error={tried ? errs.b_secret_key : ''} hint={ownBackup ? 'Empty keeps it.' : ''}><input id="ss-bsk" type="password" class="input mono" bind:value={ed.b.secret_key} autocomplete="new-password" /></Field>
             <Field label="Backup region" id="ss-brg" optional><input id="ss-brg" class="input mono" bind:value={ed.b.region} placeholder="us-east-1" autocomplete="off" /></Field>
           </div>
+        {/if}
+        {#if ed.backupTo !== 'off'}
           <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.files} /><span>Copy the files there too, every hour<span class="block text-[12px] text-muted">It takes as much room again as the volumes, and somewhat more: deleted files stay for 35 days.</span></span></label>
         {/if}
       </fieldset>
@@ -374,9 +434,9 @@
   {/snippet}
 </Modal>
 
-<Modal bind:open={addOpen} wide title={cmd ? `Install ${cmd.name}` : 'Add a database server'}>
+<Modal bind:open={addOpen} wide title={cmd ? `Install ${made.length > 1 ? made.join(' and ') : cmd.name}` : 'Add a database server'}>
   {#if cmd}
-    {#if cmd.machine}<p class="text-[13px]"><span class="mono">{cmd.machine.name}</span> is created and installs Postgres, Patroni and a firewall by itself in about three minutes. You can close this.</p>
+    {#if cmd.machine}<p class="text-[13px]">{#if made.length > 1}Both servers are created and install{:else}<span class="mono">{cmd.machine.name}</span> is created and installs{/if} Postgres, Patroni and a firewall by {made.length > 1 ? 'themselves' : 'itself'} in about three minutes. You can close this.</p>
     {:else}
     <p class="text-[13px]">Run this as root on <span class="mono">{cmd.address}</span>. It installs Postgres, Patroni and a firewall in about two minutes; running it again repairs an installation.</p>
     <div class="mt-3 flex items-start gap-1 rounded-lg border border-line bg-surface-2 p-2.5">
@@ -385,9 +445,9 @@
     <p class="mt-2 text-[12px] text-faint">The command holds a token for this server only, valid until {exact(cmd.expires)}.</p>
     {/if}
     <p class="mt-3 text-[13px]" role="status">
-      {#if added && good(added)}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />{added.name} is running</span>
-      {:else if added && !['waiting', 'installing'].includes(added.state)}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{added.message ? `${added.name}: ${added.message}` : `${added.name} is starting…`}</span>
-      {:else}<span class="inline-flex items-center gap-1.5 text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Waiting for the server…</span>{/if}
+      {#if added.length && !pending}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />{added.map((h) => h.name).join(' and ')} {added.length > 1 ? 'are' : 'is'} running</span>
+      {:else if pending && !['waiting', 'installing'].includes(pending.state)}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{pending.message ? `${pending.name}: ${pending.message}` : `${pending.name} is starting…`}</span>
+      {:else}<span class="inline-flex items-center gap-1.5 text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Waiting for {pending?.name ?? 'the server'}…</span>{/if}
     </p>
   {:else}
     <form id="ss-add" class="grid gap-4" onsubmit={submitAdd}>
@@ -405,6 +465,7 @@
         </div>
       {:else}
         <StorageServerCloud {accounts} disabled={adding} bind:pick bind:price={pickPrice} />
+        {#if !servers.length}<label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={both} disabled={adding} /><span>Create both servers<span class="block text-[12px] text-muted">The second has every change and takes over when the first is lost. At Hetzner they run on different physical machines.</span></span></label>{/if}
         {#if addError}<p role="alert" class="text-[12.5px] text-bad">{addError}</p>{/if}
       {/if}
     </form>
@@ -413,11 +474,12 @@
     {#if cmd}<button type="button" class="btn-primary" onclick={() => (addOpen = false)}>Done</button>
     {:else}
       <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
-      <button type="submit" form="ss-add" class="btn-primary" disabled={adding || (how === 'own' ? !address.trim() : !pick)}>{how === 'own' ? (adding ? 'Adding…' : 'Add') : adding ? 'Creating the server…' : `Create server${pickPrice ? ` · ${pickPrice}/month` : ''}`}</button>
+      <button type="submit" form="ss-add" class="btn-primary" disabled={adding || (how === 'own' ? !address.trim() : !pick)}>{how === 'own' ? (adding ? 'Adding…' : 'Add') : adding ? (creating > 1 ? `Creating server ${made.length + 1} of ${creating}…` : 'Creating the server…') : pair ? `Create 2 servers${pickPrice ? ` · 2 × ${pickPrice}/month` : ''}` : `Create server${pickPrice ? ` · ${pickPrice}/month` : ''}`}</button>
     {/if}
   {/snippet}
 </Modal>
 
+<VolumeMoveDialog bind:open={moveOpen} id={move?.id} svc={move && { name: move.name, shared: false }} onsaved={loadApps} />
 <CloudAccountModal bind:open={accountOpen} onsaved={openAdd} />
 
 <Modal bind:open={askOpen} title={ask?.title}>

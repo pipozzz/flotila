@@ -13,6 +13,31 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-31
+
+Shared storage needs less from you: its backup, both servers and moving apps
+are a button each.
+
+### Breaking / action needed
+
+- Nothing beyond the usual steps. When the Shared storage page says that the
+  metadata is not backed up, choose *Back up there*.
+
+### Added
+
+- **Shared storage backs up to the cluster's backup repository** without entering
+  a bucket or keys, and follows when they change
+  ([docs](https://flotila.dev/guide/shared-storage#backups)).
+- *Add server* creates both database servers at once; at Hetzner they run on
+  different physical machines.
+- The Shared storage page moves volumes from a node's disk: *Move here…* at each
+  service.
+
+### Changed
+
+- The move dialog and the app form say that apps with an SQLite database are
+  better left on a node's disk.
+
 ## [0.96.0] - 2026-12-31
 
 flotila creates the database servers of shared storage by itself.

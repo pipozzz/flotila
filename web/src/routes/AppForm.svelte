@@ -2664,7 +2664,7 @@
                           {#if s.vstore.fixed}
                             <p class="text-[12.5px] text-muted">{storageOf(s) === 'shared' ? 'On shared storage: when its node is lost, the service starts on another one with its data.' : 'On a node\'s disk: the service runs only there.'} To change it, use Move volumes on the app's page.</p>
                           {:else}
-                            <Field label="Storage" id="s{s.key}-vstore" hint={storageOf(s) === 'shared' ? 'Not tied to a node: when its node is lost, the service starts on another one with its data. Small writes are slower than on a disk.' : 'Fast, but tied to one node: when it is lost, the service waits for it.'}>
+                            <Field label="Storage" id="s{s.key}-vstore" hint={storageOf(s) === 'shared' ? 'Not tied to a node: when its node is lost, the service starts on another one with its data. Small writes are slower than on a disk: keep an app with an SQLite database on a node.' : 'Fast, but tied to one node: when it is lost, the service waits for it.'}>
                               <select id="s{s.key}-vstore" class="input" value={storageOf(s)} onchange={(e) => (s.vstore.on = e.currentTarget.value)}>
                                 <option value="shared">Shared storage</option>
                                 <option value="node">A node's disk</option>

@@ -973,6 +973,10 @@ type svcSummary struct {
 	Running  int    `json:"running"`
 	Sleeping bool   `json:"sleeping,omitempty"`
 	Volumes  int    `json:"volumes,omitempty"`
+	// NodeVolumes: its own volumes on a node's disk; Moving: they are being
+	// moved from or to shared storage.
+	NodeVolumes int  `json:"node_volumes,omitempty"`
+	Moving      bool `json:"moving,omitempty"`
 	// Global: one instance per eligible node (Count: how many nodes).
 	Global bool `json:"global,omitempty"`
 }
@@ -1104,7 +1108,11 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 		}
 	}
 	for _, sv := range a.Services {
-		ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes), Global: sv.Global()}
+		ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes), Global: sv.Global(),
+			Moving: a.VolumeMove.Active() && a.VolumeMove.Service == sv.Name}
+		if !sv.SharedStorage() {
+			ss.NodeVolumes = len(sv.OwnVolumes())
+		}
 		if groups != nil {
 			ss.Running = groups[sv.Name].Running
 		}

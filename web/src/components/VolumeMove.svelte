@@ -1,14 +1,11 @@
 <script>
   // Where a service's own volumes are (a node's disk or shared storage) and
-  // moving them: the service stops while its files are copied.
+  // moving them.
   import Icon from './Icon.svelte'
-  import Modal from './Modal.svelte'
-  import { api } from '../lib/api.js'
+  import VolumeMoveDialog from './VolumeMoveDialog.svelte'
   import { can } from '../lib/data.svelte.js'
   import { sys } from '../lib/system.svelte.js'
   import { ago } from '../lib/format.js'
-  import { onOpen } from '../lib/follow.svelte.js'
-  import { toast } from '../lib/toast.svelte.js'
 
   let { id, app, onsaved = () => {}, class: cls = '' } = $props()
 
@@ -26,20 +23,7 @@
     return () => clearInterval(t)
   })
 
-  let open = $state(false), svc = $state(null), empty = $state(false), replace = $state(false), error = $state(''), busy = $state(false)
-  const to = $derived(svc?.shared ? 'node' : 'shared')
-  onOpen(() => open, () => { empty = false; replace = false; error = '' })
-  async function start(e) {
-    e.preventDefault()
-    busy = true
-    error = ''
-    try {
-      await api.moveVolumes(id, { service: svc.name, to, ...(empty ? { empty } : {}), ...(replace ? { replace } : {}) })
-      open = false
-      toast(empty ? `${svc.name} starts on new, empty volumes` : `Moving the volumes of ${svc.name}`)
-      onsaved()
-    } catch (e) { error = e.message } finally { busy = false }
-  }
+  let open = $state(false), svc = $state(null)
 </script>
 
 {#if shown}
@@ -66,23 +50,5 @@
     </ul>
   </section>
 
-  <Modal bind:open title="Move the volumes of {svc?.name} to {place(to)}">
-    <form id="vmove-form" class="grid gap-3 text-[13px]" onsubmit={start}>
-      {#if empty}
-        <p class="text-muted">The service starts on new, empty volumes. What is in the old ones stays behind and is not copied.</p>
-      {:else}
-        <p class="text-muted">The service stops while its files are copied and every copy is compared, then it starts on the new volumes and the old ones are deleted. When the copy fails, it starts again where it was.</p>
-      {/if}
-      {#if to === 'node'}<p class="text-muted">On a node's disk the service is tied to that node.</p>{/if}
-      {#if can.admin(id)}
-        <label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" bind:checked={empty} /><span>Start empty, without a copy<span class="block text-[12px] text-faint">When the node with the data is lost. Restore a backup afterwards.</span></span></label>
-        <label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" bind:checked={replace} /><span>Overwrite volumes left there<span class="block text-[12px] text-faint">From an earlier move or service of the same name.</span></span></label>
-      {/if}
-      {#if error}<p class="text-bad" role="alert">{error}</p>{/if}
-    </form>
-    {#snippet footer()}
-      <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
-      <button type="submit" form="vmove-form" class="btn-primary" disabled={busy}>{empty ? 'Start empty' : 'Move'}</button>
-    {/snippet}
-  </Modal>
+  <VolumeMoveDialog bind:open {id} {svc} {onsaved} />
 {/if}

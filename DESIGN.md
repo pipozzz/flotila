@@ -4385,6 +4385,11 @@ control plane's part, `flotila storage-node` the daemon on each node (#995).
   emptied does not empty the copy an hour later. Copying stops during a
   restore, and after one that failed, or it would take a half-filled bucket for
   the truth.
+- **The backup may live in the cluster's backup repository.** The record
+  keeps copies of its address and keys rather than a reference, so storage does
+  not depend on that variable at run time; the sync loop refreshes them. When
+  the repository can no longer be used, the last good copy stays and the page
+  warns.
 - **Moving is an action, never a side effect of a save.** An app's PUT that
   changes `storage` is refused, so a file applied from Git cannot stop a
   service for a copy. The copy runs with the service held, compares each

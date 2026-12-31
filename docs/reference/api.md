@@ -509,7 +509,10 @@ PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","pa
                                  CA are kept; 409 for another bucket or keys while there are
                                  volumes. {"managed":true,"endpoint","bucket",…,"backup":
                                  {"endpoint","region","bucket","path","access_key","secret_key",
-                                 "files":true}} (files: copy the volumes' files there too):
+                                 "files":true}} (files: copy the volumes' files there too;
+                                 "backup":{"repository":true}: into the cluster's backup
+                                 repository's bucket with its keys, followed when they change;
+                                 GET's repository {endpoint,bucket} or {reason} it cannot):
                                  flotila installs the database servers and makes the CA and the
                                  passwords itself (admin)
 POST   /api/shared-storage/servers   {"address":"10.0.0.31"} → {name, address, command, expires}:

@@ -2764,7 +2764,12 @@ account (`POST .../servers {cloud, location, type}`, `GET
 sizes >= 2 CPU/4 GB, label `flotila-storage`, join command as user data,
 `StorageHost.Machine`, deleted only while its database never reported;
 `server/storagecloud.go`, `autoscale/private.go`,
-`StorageServerCloud.svelte`); `test/bootstrap/storage.sh` runs the command on
+`StorageServerCloud.svelte`, the UI creates the pair with two calls, Hetzner
+placement group `flotila-storage` (spread)); `backup.repository`: the bucket
+and keys of the cluster's backup repository, copied into the record and
+followed by the sync (`server/storagerepo.go`); the app list's services have
+`node_volumes`/`moving` for the page's *Move here* (`VolumeMoveDialog.svelte`);
+`test/bootstrap/storage.sh` runs the command on
 a bare machine;
 `server/sharedstorage.go`, `server/storageservers.go`,
 `store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,

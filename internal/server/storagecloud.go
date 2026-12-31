@@ -206,7 +206,13 @@ func (h hetznerStorage) offer(ctx context.Context, cluster []string) (*storageCl
 }
 
 func (h hetznerStorage) create(ctx context.Context, name, userData string, o *storageCloudOffer, c storageCloudChoice) (*autoscale.Server, error) {
-	return h.c.Create(ctx, storageCloudGroup, name, userData, autoscale.Template{ServerTypes: []string{c.Type}, Location: c.Location,
+	// One broken machine must not take both database servers.
+	pg, err := h.c.SpreadGroup(ctx, storageCloudGroup)
+	if err != nil {
+		return nil, fmt.Errorf("placement group: %w", err)
+	}
+	return h.c.Create(ctx, storageCloudGroup, name, userData, autoscale.Template{PlacementGroup: pg,
+		ServerTypes: []string{c.Type}, Location: c.Location,
 		Image: o.images[o.typeOf(c.Type).arch], Network: o.network, SSHKeys: o.keys})
 }
 

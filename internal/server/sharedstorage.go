@@ -249,6 +249,13 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 	if rec == nil || c == nil {
 		return err
 	}
+	if changed, err := s.followStorageRepository(rec); err != nil {
+		slog.Warn("shared storage: " + err.Error()) // the bucket it had stays
+	} else if changed {
+		if rec, c, err = s.shared(true); rec == nil || c == nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, sharedLease-10*time.Second) // within the lease
 	defer cancel()
 	if rec.Managed {
@@ -444,6 +451,8 @@ type sharedStorageView struct {
 	Nodes     []sharedNodeView   `json:"nodes,omitempty"`
 	Volumes   []sharedVolumeView `json:"volumes,omitempty"`
 	Copy      *storageCopyView   `json:"copy,omitempty"`
+	// Repository: the cluster's backup repository, for the backup.
+	Repository *storageRepoView `json:"repository,omitempty"`
 }
 
 func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
@@ -452,14 +461,17 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 		return nil, err
 	}
 	if rec == nil {
-		return &sharedStorageView{}, nil
+		return &sharedStorageView{Repository: s.storageRepoView()}, nil
 	}
-	v := &sharedStorageView{Configured: true, SharedStorage: rec, Status: "ok"}
+	v := &sharedStorageView{Configured: true, SharedStorage: rec, Status: "ok", Repository: s.storageRepoView()}
 	var fails, warns []string
 	fail := func(f string, a ...any) { fails = append(fails, fmt.Sprintf(f, a...)) }
 	warn := func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) }
 	if v.CAExpires = caExpiry(rec.CA); time.Until(v.CAExpires) < sharedCertWarn {
 		warn("the database servers' CA expires on %s", v.CAExpires.Format(time.DateOnly))
+	}
+	if rec.Backup != nil && rec.Backup.Repository && v.Repository.Reason != "" {
+		warn("the backup still goes to %s, no longer to the cluster's backup repository: %s", rec.Backup.Bucket, v.Repository.Reason)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -794,6 +806,12 @@ func (s *Server) putSharedStorage(w http.ResponseWriter, r *http.Request) {
 		next.SecretKey = cmpOrStr(next.SecretKey, old.SecretKey)
 		if strings.TrimSpace(b.CA) == "" {
 			next.CA = old.CA
+		}
+	}
+	if b.Backup != nil && b.Backup.Repository {
+		if err := s.fillStorageRepository(b.Backup); err != nil {
+			httpErr(w, 422, fmt.Errorf("backup: %w", err))
+			return
 		}
 	}
 	if err := manageStorage(next, old, &b, time.Now()); err != nil {

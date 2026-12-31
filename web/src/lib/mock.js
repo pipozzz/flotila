@@ -2073,7 +2073,8 @@ function appDetail(id) {
         tcp_port: v.tcp_port, udp_port: v.udp_port, allow_ips: v.allow_ips,
         ...(!v.port && s.environment === 'production' ? { memory_max_mb: 2048 } : {}),
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
-        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content', ...(volumesOn[id] === 'shared' ? { storage: 'shared', size_gb: 20 } : {}) }] : undefined,
+        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content', ...(volumesOn[id] === 'shared' ? { storage: 'shared', size_gb: 20 } : {}) }]
+          : id === 'analytics--production--plausible' && v.port ? [{ name: 'data', path: '/var/lib/plausible', ...(volumesOn[id] === 'shared' ? { storage: 'shared' } : {}) }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(s.id === 'blog--production--ghost' ? { auto_size: { min_memory_mb: 256, max_memory_mb: 2048 } } : {}),
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
@@ -2640,14 +2641,18 @@ let shared = ['fresh', 'nostorage'].some((k) => new URLSearchParams(location.sea
   volumes: [{ name: 'v3f1c0a9d2b7e4568', label: 'blog--production--ghost.ghost.content-data', app: 'blog--production--ghost', service: 'ghost', volume: 'content', state: 'held', node: 'n1', node_name: 'node-1', bytes: 1.4e9, limit_bytes: 20 * 2 ** 30 },
     { name: 'v90bb51e2c7a4d813', app: 'shop--staging--old-cms', service: 'web', volume: 'uploads', state: 'idle', bytes: 3.1e8, unused: true }],
 }
+function sharedRepo() {
+  const [, endpoint, bucket] = (backupRepo.repository ?? '').match(/^s3:(https:\/\/[^/]+)\/([^/]+)/) ?? []
+  return bucket ? { endpoint, bucket } : { reason: 'the cluster has no backup repository yet (System page)' }
+}
 function sharedStorageMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
   const part = p.split('?')[0].split('/').slice(3), force = p.includes('force=true')
   if (method === 'PUT') {
-    shared = { last: 0, hosts: [], volumes: [], ...shared, endpoint: body.endpoint, region: body.region, bucket: body.bucket, backup: body.backup ? { region: 'us-east-1', path: 'flotila-shared-storage', endpoint: body.backup.endpoint, bucket: body.backup.bucket, files: body.backup.files } : undefined }
+    shared = { last: 0, hosts: [], volumes: [], ...shared, endpoint: body.endpoint, region: body.region, bucket: body.bucket, backup: body.backup?.repository ? { repository: true, region: 'eu-central-1', path: 'flotila-shared-storage', ...sharedRepo(), files: body.backup.files !== false } : body.backup ? { region: 'us-east-1', path: 'flotila-shared-storage', endpoint: body.backup.endpoint, bucket: body.backup.bucket, files: body.backup.files } : undefined }
     return sharedStorageMock('GET', '/api/shared-storage')
   }
-  if (!shared) { if (method === 'GET') return { configured: false }; fail(404, 'shared storage is not set up') }
+  if (!shared) { if (method === 'GET') return { configured: false, repository: sharedRepo() }; fail(404, 'shared storage is not set up') }
   const age = (h) => Date.now() - h.since, up = shared.hosts.filter((h) => age(h) > 12000)
   if (part[0] === 'clouds') {
     const a = clouds.find((c) => c.name === part[1]) ?? fail(404, 'no such cloud account')
@@ -2696,7 +2701,7 @@ function sharedStorageMock(method, p, body) {
   if (up.length && shared.backup?.files) shared.copied ??= Date.now()
   const done = shared.copied && { id: 'c1', status: 'succeeded', started: new Date(shared.copied - 4e4).toISOString(), finished: new Date(shared.copied).toISOString(), files: shared.volumes.length ? 418 : 0, bytes: shared.volumes.length ? 1.71e9 : 0 }
   const copy = shared.backup?.files ? { bucket: `${shared.backup.bucket}/${shared.backup.path}-files/1f62a07c`, keep_days: 35, running: !!shared.copying, last_run: done, last_ok: done, restore: shared.restore } : undefined
-  return structuredClone({ configured: true, managed: true, copy, endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, volumes: shared.volumes, installed, problems,
+  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, volumes: shared.volumes, installed, problems,
     status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
     members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
     nodes: shared.hosts.length ? ['node-1', 'node-2', 'node-3'].map((n, i) => ({ id: 'n' + (i + 1), name: n, status: 'ready', sign_in: true, ready: !!up.length, agent: up.length ? 'running' : 'installing' })) : [] })
@@ -7748,7 +7753,12 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return warnings.length ? { app: id, warnings } : null
   }
   if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
-  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { addons: links[a.id].map(([db, env]) => ({ addon: db, env })) } : {}),
+  const onNode = (a, v) => {
+    if (a.id !== 'analytics--production--plausible' && v.name !== 'ghost') return {}
+    const m = volumeMoveOf(a.id)
+    return { ...(volumesOn[a.id] === 'shared' || a.id.startsWith('analytics') && !v.port ? {} : { node_volumes: 1 }), ...(m?.status === 'copying' && m.service === v.name ? { moving: true } : {}) }
+  }
+  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), services: a.services.map((v) => ({ ...structuredClone(v), ...onNode(a, v) })), ...(links[a.id]?.length ? { addons: links[a.id].map(([db, env]) => ({ addon: db, env })) } : {}),
     // Last deploy: a few hours to some days ago, the same for each app.
     ...(a.status === 'awaiting build' ? {} : { deployed_at: new Date(Date.now() - (([...a.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) * 613) % (9 * 86400)) * 1000 - 1800e3).toISOString() }) }))
   if (p === '/api/addons') return dbs.map(({ _def, ...d }) => structuredClone(d))
