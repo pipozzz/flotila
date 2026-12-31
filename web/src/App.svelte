@@ -53,6 +53,7 @@
   import Autoscaling from './routes/Autoscaling.svelte'
   import Cluster from './routes/Cluster.svelte'
   import Edge from './routes/Edge.svelte'
+  import Storage from './routes/Storage.svelte'
   import AutoscalingGroup from './routes/AutoscalingGroup.svelte'
   import AutoscalingForm from './routes/AutoscalingForm.svelte'
   import TemplateDeploy from './routes/TemplateDeploy.svelte'
@@ -145,7 +146,7 @@
   // Pages for admins (of the project, for its settings) and the rollout
   // form for deployers: anyone else is told which role it takes instead of
   // landing on the overview.
-  const adminPages = ['users', 'cluster', 'components', 'edge', 'groups', 'group', 'groupForm', 'system', 'setup', 'notifications', 'project']
+  const adminPages = ['users', 'cluster', 'components', 'edge', 'storage', 'groups', 'group', 'groupForm', 'system', 'setup', 'notifications', 'project']
   const needRole = $derived(adminPages.includes(cur.name) && !can.admin(cur.name === 'project' ? cur.project : undefined) ? 'admin'
     : cur.name === 'rolloutForm' && !can.deployAny() ? 'deployer' : '')
   // The admins' "No backups" banner, hidden for this browser session.
@@ -492,6 +493,8 @@
           <Components />
         {:else if cur.name === 'edge' && can.admin()}
           <Edge />
+        {:else if cur.name === 'storage' && can.admin()}
+          <Storage />
         {:else if cur.name === 'groups' && can.admin()}
           <Autoscaling />
         {:else if cur.name === 'group' && can.admin()}

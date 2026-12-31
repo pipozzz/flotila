@@ -479,6 +479,42 @@ GET    /api/cluster/network-isolation   mode (off, audit, enforce), trusted_jobs
 PUT    /api/cluster/network-isolation   {"mode":"audit","trusted_jobs":["monitoring/prom*"]}: an
                                  omitted field stays; network_isolation_changed event;
                                  answers like GET (admin)
+GET    /api/shared-storage       configured, servers, user, endpoint, region, bucket (never the
+                                 passwords and keys), ca_expires, status (ok, warn, fail),
+                                 problems, primary, members (the database servers with role,
+                                 state, lag), nodes (sign_in, ready), volumes (state, the node
+                                 that holds it, the node that waits, app, service, volume,
+                                 bytes, unused: no app has it); with managed also hosts,
+                                 backup (without keys) and installed (each server flotila
+                                 installs: state, role, versions, last_backup, backup_error,
+                                 disk); copy (of the files to the second bucket: running,
+                                 last_run, last_ok, restore) (admin); see [Shared storage](/guide/shared-storage)
+PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","password","ca":"<PEM>",
+                                 "endpoint","region","bucket","access_key","secret_key"}: signs in
+                                 and writes a test object before saving (422); omitted secrets and
+                                 CA are kept; 409 for another bucket or keys while there are
+                                 volumes. {"managed":true,"endpoint","bucket",…,"backup":
+                                 {"endpoint","region","bucket","path","access_key","secret_key",
+                                 "files":true}} (files: copy the volumes' files there too):
+                                 flotila installs the database servers and makes the CA and the
+                                 passwords itself (admin)
+POST   /api/shared-storage/servers   {"address":"10.0.0.31"} → {name, address, command, expires}:
+                                 a database server; run the command on it as root within a
+                                 day. The same address again: a new command (admin)
+DELETE /api/shared-storage/servers/{name}   its database stops, its data stays; 409 while no
+                                 other server is known to have all the data (?force=true) (admin)
+POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
+POST   /api/shared-storage/copy     copy the files to the second bucket now → 202 (admin)
+POST   /api/shared-storage/copy/restore   bring files missing in the bucket back from the copy
+                                 → 202; 409 without a finished copy or volumes (admin)
+DELETE /api/shared-storage       409 while there are volumes, or while it is not known whether
+                                 there are (?force=true removes it then); the servers and the
+                                 bucket stay (admin)
+POST   /api/shared-storage/volumes/{name}/detach   take a volume from the node that holds it
+                                 although Nomad calls the node ready → 204; its instance there
+                                 gets I/O errors (admin)
+DELETE /api/shared-storage/volumes/{name}   a volume no app has (409 otherwise) → 204; its
+                                 files are deleted from the bucket an hour later (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the
@@ -1400,6 +1436,12 @@ POST   /api/security/blocks      (admin, step-up) {"address","minutes","reason",
                                  201 the block; blocked requests get 403 {"code":"address_blocked"}
                                  with Retry-After, the root token never
 DELETE /api/security/blocks/{id} (admin, step-up) lift a block → 204
+POST   /api/apps/{id}/volumes/move   {"service","to":"shared"|"node"} → 202: stops the service,
+                                 copies and compares its files, starts it on the new volumes and
+                                 deletes the old ones; the app's volume_move {status: copying,
+                                 done, failed, error}. "empty":true starts on empty volumes
+                                 without a copy, "replace":true overwrites volumes left on the
+                                 target (both the project's admin)
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
                                  "owner","kind","service","volume","node","bytes","growth_per_day",
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",
@@ -3404,4 +3446,3 @@ Every response carries browser security headers (`Content-Security-Policy`,
 `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and
 `Strict-Transport-Security` over https); routes with a policy of their own,
 such as public status pages, keep theirs. They only matter to browsers:
-see [hardening](/guide/hardening#browser-security-headers).

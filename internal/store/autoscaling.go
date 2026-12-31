@@ -190,6 +190,9 @@ type JoinSettings struct {
 	Token  string
 	Pin    string
 	Script string
+	// StorageScript installs a database server of shared storage; empty until
+	// a bootstrap.sh that prepares the cluster for them ran.
+	StorageScript string
 }
 
 // ClusterJoin returns what bootstrap.sh stored for joining new nodes, or
@@ -202,5 +205,5 @@ func (s *Store) ClusterJoin() (JoinSettings, error) {
 	if v == nil || v.Items["jwt_key"] == "" && v.Items["join_token"] == "" {
 		return JoinSettings{}, ErrNotFound
 	}
-	return JoinSettings{Key: v.Items["jwt_key"], Token: v.Items["join_token"], Pin: v.Items["pin"], Script: v.Items["script"]}, nil
+	return JoinSettings{Key: v.Items["jwt_key"], Token: v.Items["join_token"], Pin: v.Items["pin"], Script: v.Items["script"], StorageScript: v.Items["storage_script"]}, nil
 }

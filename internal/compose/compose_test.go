@@ -627,7 +627,7 @@ func TestSharedVolumes(t *testing.T) {
   worker:
     image: ghcr.io/acme/cms:1.0
     command: ["worker"]
-    volumes: ["uploads:/srv/files"]
+    volumes: ["uploads:/srv/files:ro"]
   other:
     image: ghcr.io/acme/other:1.0
     volumes: ["uploads:/x"]
@@ -639,7 +639,7 @@ volumes:
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(pf.Environments["production"].Apps["web"]["services"])
-	if !strings.Contains(string(b), `"volumes":[{"from":"web","name":"uploads","path":"/srv/files"}]`) {
+	if !strings.Contains(string(b), `"volumes":[{"from":"web","name":"uploads","path":"/srv/files","read_only":true}]`) {
 		t.Errorf("services %s", b)
 	}
 	all := strings.Join(warns, "\n")

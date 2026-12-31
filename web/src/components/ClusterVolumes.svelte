@@ -67,7 +67,7 @@
         {#each v.volumes.slice(0, 8) as x (x.name)}
           <li class="flex items-center gap-3 py-1.5">
             <a class="mono min-w-0 flex-1 truncate text-accent hover:underline" href={x.kind === 'app' ? href.app(x.owner) : href.db(x.owner)}>{where(x)}</a>
-            <span class="mono text-faint">{x.node}</span>
+            <span class="mono text-faint">{x.shared ? "shared storage" : x.node}</span>
             {#if x.growth_per_day > 0}<span class="tabular-nums text-warn">+{bytes(x.growth_per_day)}/day</span>{/if}
             <span class="w-20 text-right font-medium tabular-nums">{x.bytes != null ? bytes(x.bytes) : '—'}</span>
           </li>

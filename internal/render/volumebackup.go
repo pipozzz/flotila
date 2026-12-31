@@ -22,6 +22,9 @@ type VolumeLoc struct {
 	NodeID          string
 	HostPath        string
 	Alias           string
+	// Shared: the volume is on shared storage; its ID in the system
+	// namespace (SharedVolumeAlias). No node then.
+	Shared string
 }
 
 // VolumeBackupJob renders the periodic backup of an app's service volumes
@@ -50,7 +53,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		tg := api.NewTaskGroup(svc, 1)
 		tg.RestartPolicy = base.tg.RestartPolicy
 		tg.ReschedulePolicy = base.tg.ReschedulePolicy
-		tg.Constraints = []*api.Constraint{{LTarget: "${node.unique.id}", Operand: "=", RTarget: vols[0].NodeID}}
+		tg.Constraints = onNode(vols[0].NodeID)
 		tags := fmt.Sprintf(`--tag %s --tag %s%s`, a.ID, ServiceTag, svc)
 		// Groups run at the same time: the first run's init may race
 		// (retried), prunes wait for each other's lock.
@@ -64,10 +67,8 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		var binds []string
 		for _, l := range vols {
 			dir := "/data/" + svc + "/" + l.Volume
-			if l.Alias != "" {
-				aliasMount(tg, t, "vol-"+l.Volume, l.Alias, dir, true)
-			} else {
-				binds = append(binds, l.HostPath+":"+dir+":ro")
+			if b := mountLoc(tg, t, "vol-"+l.Volume, l, dir, true); b != "" {
+				binds = append(binds, b)
 			}
 		}
 		if len(binds) > 0 {
@@ -103,13 +104,9 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		if l.Service != svc {
 			continue
 		}
-		tg.Constraints = []*api.Constraint{{LTarget: "${node.unique.id}", Operand: "=", RTarget: l.NodeID}}
+		tg.Constraints = onNode(l.NodeID)
 		dir := "/data/" + svc + "/" + l.Volume
-		if l.Alias != "" {
-			mounts = append(mounts, l)
-		} else {
-			binds = append(binds, l.HostPath+":"+dir)
-		}
+		mounts = append(mounts, l)
 		steps = append(steps, fmt.Sprintf(`if restic ls --json %[1]s %[2]s | grep -q '"path":"%[2]s"'; then echo "flotila: restoring volume %[3]s"; restic restore %[1]s:%[2]s --target %[2]s --delete; else echo "flotila: volume %[3]s is not in the snapshot, left as it is"; fi`,
 			snapshot, dir, l.Volume))
 	}
@@ -118,11 +115,13 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		strings.Join(steps, "; ") + `; echo 'flotila: restore finished'`
 	t := resticTask("restore", "", repoCreds+optVar(id))
 	t.SetConfig("args", batchScript("set -e; "+ResticLocks+script))
+	for _, l := range mounts {
+		if b := mountLoc(tg, t, "vol-"+l.Volume, l, "/data/"+svc+"/"+l.Volume, false); b != "" {
+			binds = append(binds, b)
+		}
+	}
 	if len(binds) > 0 {
 		t.SetConfig("volumes", binds)
-	}
-	for _, l := range mounts {
-		aliasMount(tg, t, "vol-"+l.Volume, l.Alias, "/data/"+svc+"/"+l.Volume, false)
 	}
 	burst(t, 500, 512)
 	tg.Tasks = []*api.Task{t}

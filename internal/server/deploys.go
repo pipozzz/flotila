@@ -28,7 +28,7 @@ import (
 // between, from the repository's connection.
 
 // deployVolatile are record fields that are not configuration.
-var deployVolatile = []string{"id", "name", "project", "environment", "build", "released", "restoring"}
+var deployVolatile = []string{"id", "name", "project", "environment", "build", "released", "restoring", "volume_move"}
 
 // deploySpec is the app as deployed, env values replaced by hashes.
 func deploySpec(a *app.App) json.RawMessage {

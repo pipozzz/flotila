@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -56,11 +57,14 @@ type linkModel struct {
 }
 
 type volumeModel struct {
-	Name types.String `tfsdk:"name"`
-	Path types.String `tfsdk:"path"`
-	UID  types.Int64  `tfsdk:"uid"`
-	Seed types.Bool   `tfsdk:"seed"`
-	From types.String `tfsdk:"from"`
+	Name     types.String `tfsdk:"name"`
+	Path     types.String `tfsdk:"path"`
+	UID      types.Int64  `tfsdk:"uid"`
+	Seed     types.Bool   `tfsdk:"seed"`
+	From     types.String `tfsdk:"from"`
+	Storage  types.String `tfsdk:"storage"`
+	ReadOnly types.Bool   `tfsdk:"read_only"`
+	SizeGB   types.Int64  `tfsdk:"size_gb"`
 }
 
 type serviceModel struct {
@@ -758,11 +762,14 @@ type apiApp struct {
 		Shutdown   *apiShutdown  `json:"shutdown,omitempty"`
 		Container  *apiContainer `json:"container,omitempty"`
 		Volumes    []struct {
-			Name string `json:"name"`
-			Path string `json:"path"`
-			UID  int64  `json:"uid,omitempty"`
-			Seed bool   `json:"seed,omitempty"`
-			From string `json:"from,omitempty"`
+			Name     string `json:"name"`
+			Path     string `json:"path"`
+			UID      int64  `json:"uid,omitempty"`
+			Seed     bool   `json:"seed,omitempty"`
+			From     string `json:"from,omitempty"`
+			Storage  string `json:"storage,omitempty"`
+			ReadOnly bool   `json:"read_only,omitempty"`
+			SizeGB   int64  `json:"size_gb,omitempty"`
 		} `json:"volumes,omitempty"`
 		BasicAuth []struct {
 			User string `json:"user"`
@@ -1069,6 +1076,10 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				"seed": schema.BoolAttribute{Optional: true, Description: "Fill the volume with the image's files at its path whenever it is empty when an instance starts (as Docker does for a named volume). The image needs sh and cp."},
 				"from": schema.StringAttribute{Optional: true, Description: "Another service of the app whose volume of the same name this service mounts (at its own path) instead of a volume of its own. " +
 					"Both services run on the volume's node; the owner keeps backups and volume usage."},
+				"read_only": schema.BoolAttribute{Optional: true, Description: "The service cannot write to the volume."},
+				"size_gb":   schema.Int64Attribute{Optional: true, Description: "The most the volume may hold, only on shared storage (default: no limit)."},
+				"storage": schema.StringAttribute{Optional: true, Description: "shared: on shared storage, not tied to a node (the cluster's shared storage must be set up); node: on a node's disk. " +
+					"Without it, a new service's volumes are on shared storage when the cluster has it. All volumes of a service are of one kind; data is moved with flotila apps move-volumes, not by changing this."},
 			}}},
 		}}}
 	resp.Schema = schema.Schema{Description: "An app: one Nomad job with one task group per service.", Attributes: attrs}
@@ -1321,6 +1332,15 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			}
 			if f := v.From.ValueString(); f != "" {
 				vm["from"] = f
+			}
+			if s := v.Storage.ValueString(); s != "" {
+				vm["storage"] = s
+			}
+			if v.ReadOnly.ValueBool() {
+				vm["read_only"] = true
+			}
+			if p := intPtr(v.SizeGB); p != nil {
+				vm["size_gb"] = *p
 			}
 			vols = append(vols, vm)
 		}
@@ -1619,8 +1639,11 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Env = mapOf(senv, p.Env)
 		for j, v := range s.Volumes {
-			uid, seed, from := types.Int64Null(), types.BoolNull(), types.StringNull()
+			uid, seed, from, storage := types.Int64Null(), types.BoolNull(), types.StringNull(), types.StringNull()
 			if j < len(p.Volumes) {
+				if !p.Volumes[j].Storage.IsNull() { // unset: where flotila put it
+					storage = types.StringValue(cmp.Or(v.Storage, "node"))
+				}
 				uid, seed, from = optInt(v.UID, p.Volumes[j].UID), optBool(v.Seed, p.Volumes[j].Seed), optString(v.From, p.Volumes[j].From)
 			} else {
 				if v.UID != 0 {
@@ -1633,7 +1656,18 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 					from = types.StringValue(v.From)
 				}
 			}
-			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid, Seed: seed, From: from})
+			readOnly, size := types.BoolNull(), types.Int64Null()
+			if j < len(p.Volumes) {
+				readOnly, size = optBool(v.ReadOnly, p.Volumes[j].ReadOnly), optInt(v.SizeGB, p.Volumes[j].SizeGB)
+			} else {
+				if v.ReadOnly {
+					readOnly = types.BoolValue(true)
+				}
+				if v.SizeGB != 0 {
+					size = types.Int64Value(v.SizeGB)
+				}
+			}
+			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid, Seed: seed, From: from, Storage: storage, ReadOnly: readOnly, SizeGB: size})
 		}
 		if len(sm.Volumes) == 0 && p.Volumes != nil {
 			sm.Volumes = []volumeModel{}

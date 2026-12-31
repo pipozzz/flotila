@@ -253,6 +253,9 @@ func cmdApps(args []string) error {
 	if len(args) > 0 && (args[0] == "pause" || args[0] == "resume") {
 		return appsPause(args[0], args[1:])
 	}
+	if len(args) > 0 && args[0] == "move-volumes" {
+		return appsMoveVolumes(args[1:])
+	}
 	if len(args) > 0 && args[0] == "bulk" {
 		return appsBulk(args[1:])
 	}

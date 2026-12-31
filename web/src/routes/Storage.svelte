@@ -1,0 +1,388 @@
+<script>
+  // Shared storage (admin, /api/shared-storage): volumes that are not tied
+  // to a node. flotila installs the database servers of its metadata; here
+  // they are added (one command per machine), watched and removed, next to
+  // the nodes that mount, the volumes and the backups.
+  import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Copy from '../components/Copy.svelte'
+  import Field from '../components/form/Field.svelte'
+  import { api } from '../lib/api.js'
+  import { href } from '../lib/router.svelte.js'
+  import { ago, bytes } from '../lib/format.js'
+  import { plural } from '../lib/plural.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let s = $state(null)
+  let error = $state(null)
+  const load = () => api.sharedStorage().then((v) => { s = v; error = null }).catch((e) => (error = e))
+  const starting = $derived(!!s?.configured && (s.installed ?? []).some((h) => !['running', 'streaming'].includes(h.state)))
+  $effect(() => {
+    load()
+    let n = 0
+    const t = setInterval(() => { if (!document.hidden && s?.configured && (starting || ++n % 3 === 0)) load() }, 5000)
+    return () => clearInterval(t)
+  })
+
+  const servers = $derived(!s?.configured ? [] : s.managed
+    ? (s.installed ?? []).map((h) => ({ ...h, sync: (s.members ?? []).find((m) => m.name === h.name) }))
+    : (s.servers ?? []).map((a) => { const m = (s.members ?? []).find((x) => x.host === a); return { name: m?.name ?? a, address: a, state: m?.state ?? 'unknown', role: m?.role === 'leader' ? 'primary' : m ? 'replica' : '', sync: m } }))
+  const good = (h) => ['running', 'streaming'].includes(h.state)
+  const nodes = $derived(s?.nodes ?? [])
+  const volumes = $derived(s?.volumes ?? [])
+  const lastBackup = $derived((s?.installed ?? []).map((h) => h.last_backup).filter(Boolean).sort().at(-1))
+  const role = (h) => h.role === 'primary' ? 'Primary' : h.sync?.role === 'sync_standby' ? 'Synchronous copy' : h.role === 'replica' ? 'Copy' : '—'
+  const tone = { ok: 'bg-ok/10 text-ok', warn: 'bg-warn/10 text-warn', fail: 'bg-bad/10 text-bad' }
+  const statusLabel = { ok: 'Healthy', warn: 'Needs attention', fail: 'Not working' }
+  const exact = (t) => (t ? new Date(t).toLocaleString() : '')
+
+  // Set up, or change the keys and the backup.
+  let setOpen = $state(false)
+  let ed = $state(null)
+  let tried = $state(false)
+  let saving = $state(false)
+  let saveError = $state('')
+  const urlRe = /^https?:\/\/[^\s/]+\/?$/
+  const errs = $derived(!ed ? {} : {
+    ...(!urlRe.test(ed.endpoint.trim()) ? { endpoint: 'The address without the bucket, like https://s3.example.com.' } : {}),
+    ...(!ed.bucket.trim() ? { bucket: 'Required.' } : {}),
+    ...(!s?.configured && !ed.access_key.trim() ? { access_key: 'Required.' } : {}),
+    ...(!s?.configured && !ed.secret_key ? { secret_key: 'Required.' } : {}),
+    ...(ed.backupOn ? {
+      ...(!/^https:\/\/[^\s/]+\/?$/.test(ed.b.endpoint.trim()) ? { b_endpoint: 'An https address without the bucket.' } : {}),
+      ...(!ed.b.bucket.trim() ? { b_bucket: 'Required.' }
+        : ed.b.bucket.trim() === ed.bucket.trim() && ed.b.endpoint.trim() === ed.endpoint.trim() ? { b_bucket: 'Another bucket than the files: losing one must not lose both.' } : {}),
+      ...(!s?.backup && !ed.b.access_key.trim() ? { b_access_key: 'Required.' } : {}),
+      ...(!s?.backup && !ed.b.secret_key ? { b_secret_key: 'Required.' } : {}),
+    } : {}),
+  })
+  function edit() {
+    const b = s?.backup
+    ed = { endpoint: s?.endpoint ?? '', region: s?.region ?? '', bucket: s?.bucket ?? '', access_key: '', secret_key: '',
+      backupOn: !s?.configured || !!b, b: { endpoint: b?.endpoint ?? '', region: b?.region ?? '', bucket: b?.bucket ?? '', path: b?.path ?? '', access_key: '', secret_key: '' }, files: !b || !!b.files }
+    tried = false; saveError = ''; setOpen = true
+  }
+  const filled = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
+  async function save(e) {
+    e?.preventDefault()
+    tried = true
+    if (Object.keys(errs).length) return
+    saving = true; saveError = ''
+    const { b, backupOn, files, ...data } = ed
+    try {
+      const first = !s?.configured
+      await api.putSharedStorage({ managed: true, ...filled(data), ...(backupOn ? { backup: { ...filled(b), files } } : {}) })
+      setOpen = false
+      toast(first ? 'Shared storage set up · add its database servers' : 'Shared storage saved')
+      await load()
+    } catch (x) { saveError = x.message } finally { saving = false }
+  }
+
+  // Add a database server: its address, then the command to run on it.
+  let addOpen = $state(false)
+  let address = $state('')
+  let addError = $state('')
+  let adding = $state(false)
+  let cmd = $state(null)
+  function openAdd() { address = ''; addError = ''; cmd = null; addOpen = true }
+  async function add(a) {
+    adding = true; addError = ''
+    try { cmd = await api.addStorageServer(a.trim()); load() } catch (e) { addError = e.message } finally { adding = false }
+  }
+  function command(h) { address = h.address; addError = ''; cmd = null; addOpen = true; add(h.address) }
+  const added = $derived(cmd && servers.find((h) => h.name === cmd.name))
+
+  // Confirmations. The API answers 409 with "?force=true" where going on
+  // costs the data's safety: then it is asked for apart.
+  let ask = $state(null)
+  let askOpen = $state(false)
+  let force = $state(false)
+  let forceMsg = $state('')
+  let busy = $state(false)
+  function confirm(a) { ask = a; force = false; forceMsg = ''; askOpen = true }
+  async function go() {
+    busy = true
+    try {
+      await ask.run(force)
+      askOpen = false; toast(ask.done); await load()
+    } catch (e) {
+      if (e.status === 409 && /force=true/.test(e.message)) forceMsg = e.message.replace(/ ?\(\?force=true[^)]*\)/, '')
+      else { askOpen = false; toast(e.message, 'bad', 8000) }
+    } finally { busy = false }
+  }
+  const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
+  const detach = (v) => confirm({ title: `Take ${v.name} from ${v.node_name}?`, text: `Only when ${v.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${v.node_name}`, run: () => api.detachSharedVolume(v.name) })
+  const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
+  const removeAll = () => confirm({ title: 'Remove shared storage?', text: s.managed ? 'The database servers stop and the nodes no longer mount volumes. The data stays on the servers and in the buckets, but setting it up again starts empty.' : 'The nodes no longer mount volumes. Your database servers and the bucket stay as they are.', button: 'Remove', done: 'Shared storage removed', run: (f) => api.deleteSharedStorage(f) })
+
+  const restore = () => confirm({ title: 'Restore missing files?', text: `Files that are missing in ${s.bucket} are copied back from the second bucket. Files that are there stay as they are and apps may keep running. No copy is made meanwhile.`, button: 'Restore', done: 'Restore started: it shows here when it is done', run: () => api.restoreSharedStorage() })
+  let copying = $state(false)
+  async function copyNow() {
+    copying = true
+    try { await api.copySharedStorage(); toast('Copy started: it shows here when it is done'); await load() } catch (e) { toast(e.message, 'bad') } finally { copying = false }
+  }
+  const restoring = $derived(s?.copy?.restore?.status === 'running')
+  let backing = $state(false)
+  async function backup() {
+    backing = true
+    try { await api.backupSharedStorage(); toast('Backup started: it shows here when it is done') } catch (e) { toast(e.message, 'bad') } finally { backing = false }
+  }
+</script>
+
+{#snippet chip(text, t)}<span class="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-semibold {t}">{text}</span>{/snippet}
+
+<div class="mx-auto max-w-6xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.components()} class="hover:text-ink">Components</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Shared storage</span>
+  </nav>
+  <div class="mt-3 flex flex-wrap items-start gap-3">
+    <div class="min-w-0 flex-1 basis-80">
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Shared storage</h1>
+      <HelpLink class="ml-1" key="page.storage" />
+      {#if s?.configured}<span class="ml-2 align-middle">{@render chip(statusLabel[s.status] ?? s.status, tone[s.status])}</span>{/if}
+      <p class="mt-1 max-w-3xl text-[13.5px] text-muted">Volumes that are not tied to a node: the files are in an S3 bucket, their metadata in a Postgres pair beside the cluster. When a node is lost, the app starts on another one with its data.</p>
+    </div>
+    {#if s?.configured}
+      <div class="flex flex-wrap gap-2">
+        {#if s.managed}<button type="button" class="btn-outline" onclick={edit}><Icon name="settings" class="size-3.5" />Settings</button>{/if}
+        <button type="button" class="btn-ghost text-bad" onclick={removeAll}>Remove</button>
+      </div>
+    {/if}
+  </div>
+
+  <p class="mt-4 flex items-start gap-2 rounded-lg bg-info/10 px-3 py-2 text-[12.5px] text-info"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" /><span>Preview. New services put their volumes here; those already on a node stay there until you move them on the app's page.</span></p>
+  {#if error && s}<ErrorState {error} retry={load} what="shared storage" compact class="mt-4" />{/if}
+
+  {#if !s && error}
+    <ErrorState {error} retry={load} what="shared storage" class="mt-6" />
+  {:else if !s}
+    <Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-6" />
+  {:else if !s.configured}
+    <EmptyState icon="layers" title="Not set up" class="mt-6">
+      <ul class="mt-3 grid max-w-lg gap-1.5 text-left text-[13px] text-muted">
+        <li class="flex gap-2"><Icon name="server" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">Two machines outside the cluster</b> with Debian or Ubuntu in its private network. flotila installs the database on them with one command each.</span></li>
+        <li class="flex gap-2"><Icon name="layers" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">An S3 bucket</b> for the files.</span></li>
+        <li class="flex gap-2"><Icon name="rotate" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span><b class="font-medium text-ink">A second S3 bucket</b> for backups of the metadata and a copy of the files, best at another provider.</span></li>
+      </ul>
+      {#snippet action()}<button type="button" class="btn-primary" onclick={edit}><Icon name="plus" class="size-3.5" />Set up</button>{/snippet}
+    </EmptyState>
+  {:else}
+    {#if s.problems?.length}
+      <section class="card mt-4 p-4 {s.status === 'fail' ? 'border-bad/40' : 'border-warn/40'}" aria-label="Problems">
+        <ul class="grid gap-1.5 text-[13px]">
+          {#each s.problems as p, i (i)}<li class="flex items-start gap-2"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0 {s.status === 'fail' ? 'text-bad' : 'text-warn'}" /><span class="min-w-0 break-words">{p[0].toUpperCase() + p.slice(1)}</span></li>{/each}
+        </ul>
+      </section>
+    {/if}
+
+    <dl class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="card p-4"><dt class="text-[12px] text-muted">Database servers</dt><dd class="mt-1 text-[20px] font-semibold">{servers.filter(good).length}<span class="text-[14px] font-normal text-faint"> / {servers.length} running</span></dd></div>
+      <div class="card p-4"><dt class="text-[12px] text-muted">Nodes that mount</dt><dd class="mt-1 text-[20px] font-semibold">{nodes.filter((n) => n.ready).length}<span class="text-[14px] font-normal text-faint"> / {nodes.length}</span></dd></div>
+      <div class="card p-4"><dt class="text-[12px] text-muted">Volumes</dt><dd class="mt-1 text-[20px] font-semibold">{volumes.length}</dd></div>
+      <div class="card p-4"><dt class="text-[12px] text-muted">Last backup of the metadata</dt><dd class="mt-1 text-[20px] font-semibold {s.managed && !lastBackup ? 'text-warn' : ''}" title={exact(lastBackup)}>{lastBackup ? ago(lastBackup) : s.managed ? 'none' : '—'}</dd>{#if !s.managed}<dd class="mt-0.5 text-[11.5px] text-faint">backed up by you</dd>{/if}</div>
+    </dl>
+
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-ss">
+      <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
+        <div class="mr-auto min-w-0 flex-1 basis-72">
+          <h2 id="h-ss" class="text-[15px] font-semibold">Database servers</h2>
+          <p class="text-[12.5px] text-muted">{s.managed ? 'Postgres under Patroni on machines outside the cluster. The second one has every change before it counts and takes over by itself.' : 'Your own Postgres servers under Patroni.'}</p>
+        </div>
+        {#if s.managed && servers.length < 3}<button type="button" class={servers.length < 2 ? 'btn-primary' : 'btn-outline'} onclick={openAdd}><Icon name="plus" class="size-3.5" />Add server</button>{/if}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13px]">
+          <thead class="bg-surface-2 text-[11.5px] uppercase tracking-wide text-faint">
+            <tr><th class="px-5 py-2 font-medium">Server</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Role</th><th class="px-3 py-2 font-medium">Version</th><th class="px-3 py-2 font-medium">Disk free</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {#each servers as h (h.name)}
+              <tr>
+                <td class="px-5 py-2.5"><span class="font-medium">{h.name}</span>{#if h.address !== h.name}<span class="mono block text-[12px] text-faint">{h.address}</span>{/if}</td>
+                <td class="px-3 py-2.5">
+                  {#if h.state === 'waiting'}{@render chip('Waiting for its command', 'bg-info/10 text-info')}
+                  {:else if good(h)}{@render chip('Running', tone.ok)}
+                  {:else}{@render chip(h.state === 'error' ? 'Error' : h.state, tone.warn)}{/if}
+                  {#if h.message}<span class="mt-1 block max-w-sm break-words text-[12px] text-bad">{h.message}</span>{/if}
+                </td>
+                <td class="px-3 py-2.5 text-muted">{role(h)}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
+                <td class="px-3 py-2.5">
+                  {#if s.managed}<div class="flex justify-end gap-1">
+                    <button type="button" class="{h.state === 'waiting' ? 'btn-outline' : 'btn-ghost'} h-8 px-2.5 text-[12.5px]" onclick={() => command(h)} aria-label="Install command of {h.name}">Command</button>
+                    <button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] text-bad" onclick={() => removeServer(h)} aria-label="Remove {h.name}">Remove</button>
+                  </div>{/if}
+                </td>
+              </tr>
+            {:else}
+              <tr><td colspan="6" class="px-5 py-6 text-center text-muted">No server yet: add the first one, then a second that takes over when it is lost.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {#if s.managed}
+      <section class="card mt-6 p-5" aria-labelledby="h-sb">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="mr-auto min-w-0 flex-1 basis-72">
+            <h2 id="h-sb" class="text-[15px] font-semibold">Backup of the metadata</h2>
+            {#if s.backup}<p class="text-[12.5px] text-muted">Every day, and each change within a minute, encrypted, to <span class="mono break-all">{s.backup.bucket}/{s.backup.path}</span> at {s.backup.endpoint || 'Amazon S3'}.</p>
+            {:else}<p class="text-[12.5px] text-warn">Not backed up: losing the database servers loses every shared volume.</p>{/if}
+          </div>
+          {#if s.backup}<button type="button" class="btn-outline" onclick={backup} disabled={backing || !servers.some(good)} title={servers.some(good) ? '' : 'No database server is running'}><Icon name="download" class="size-3.5" />Back up now</button>
+          {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
+        </div>
+      </section>
+    {/if}
+
+    {#if s.managed || s.copy}
+      <section class="card mt-6 p-5" aria-labelledby="h-sc">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="mr-auto min-w-0 flex-1 basis-72">
+            <h2 id="h-sc" class="text-[15px] font-semibold">Copy of the files</h2>
+            {#if s.copy}
+              <p class="text-[12.5px] text-muted">New files every hour to <span class="mono break-all">{s.copy.bucket}</span>. A file deleted from the volumes stays there for {s.copy.keep_days} more days.</p>
+              <p class="mt-1.5 text-[12.5px]" role="status">
+                {#if restoring}<span class="text-info">Restoring missing files, started {ago(s.copy.restore.started)}</span>
+                {:else if s.copy.restore?.status === 'failed'}<span class="text-bad">The restore failed: {s.copy.restore.error}</span>
+                {:else if s.copy.running}<span class="text-info">Copying now…</span>
+                {:else if s.copy.last_run?.status === 'failed'}<span class="break-words text-bad">The last copy failed {ago(s.copy.last_run.finished)}: {s.copy.last_run.error}</span>
+                {:else if !s.copy.last_ok}<span class="text-muted">No copy yet: the first one starts within a minute.</span>{/if}
+                {#if s.copy.last_ok}<span class="text-muted" title={exact(s.copy.last_ok.finished)}>Last copy {ago(s.copy.last_ok.finished)}: {plural(s.copy.last_ok.files, 'object')}, {bytes(s.copy.last_ok.bytes)}.</span>{/if}
+                {#if s.copy.restore?.status === 'succeeded'}<span class="text-muted" title={exact(s.copy.restore.finished)}>Last restore {ago(s.copy.restore.finished)}.</span>{/if}
+              </p>
+            {:else}<p class="text-[12.5px] text-warn">Not copied: losing the bucket {s.bucket} loses the files of every shared volume.</p>{/if}
+          </div>
+          {#if s.copy}
+            <button type="button" class="btn-ghost" onclick={restore} disabled={restoring || !s.copy.last_ok || !volumes.length}>Restore files</button>
+            <button type="button" class="btn-outline" onclick={copyNow} disabled={copying || restoring || s.copy.running}><Icon name="download" class="size-3.5" />Copy now</button>
+          {:else}<button type="button" class="btn-primary" onclick={edit}>Set up</button>{/if}
+        </div>
+      </section>
+    {/if}
+
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-sv">
+      <div class="border-b border-line px-5 py-3.5">
+        <h2 id="h-sv" class="text-[15px] font-semibold">Volumes</h2>
+        <p class="text-[12.5px] text-muted">One node holds a volume at a time. It moves by itself when its node is down.</p>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-[13px]">
+          <thead class="bg-surface-2 text-[11.5px] uppercase tracking-wide text-faint"><tr><th class="px-5 py-2 font-medium">Volume</th><th class="px-3 py-2 font-medium">Size</th><th class="px-3 py-2 font-medium">State</th><th class="px-3 py-2 font-medium">Node</th><th class="px-3 py-2"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody class="divide-y divide-line">
+            {#each volumes as v (v.name)}
+              <tr>
+                <td class="px-5 py-2.5">{#if v.app}{#if v.unused || v.state === 'deleting'}{v.app.replaceAll('--', '/')}{:else}<a class="hover:underline" href={href.app(v.app)}>{v.app.replaceAll('--', '/')}</a>{/if}<span class="text-muted"> · {v.service} / {v.volume}</span>{/if}<span class="mono block text-[11.5px] text-faint">{v.name}</span></td>
+                <td class="px-3 py-2.5 tabular-nums text-muted">{v.bytes != null ? bytes(v.bytes) : '—'}{#if v.limit_bytes}{' '}<span class="text-faint">of {bytes(v.limit_bytes)}</span>{/if}</td>
+                <td class="px-3 py-2.5">{#if v.state === 'held'}{@render chip('In use', tone.ok)}{:else if v.state === 'fencing'}{@render chip('Being taken', tone.warn)}{:else if v.state === 'deleting'}{@render chip('Being deleted', 'bg-surface-2 text-muted')}{:else}{@render chip('Not mounted', 'bg-surface-2 text-muted')}{/if}{#if v.unused}<span class="block text-[12px] text-warn">No app has it</span>{/if}</td>
+                <td class="px-3 py-2.5 text-muted">{v.state === 'idle' || v.state === 'deleting' ? '—' : v.node_name}{#if v.waiting_node && v.waiting_node !== v.node}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
+                <td class="px-3 py-2.5 text-right">{#if v.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v)} aria-label="Take {v.name} from {v.node_name}">Take from node</button>{/if}{#if v.unused}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => removeVolume(v)} aria-label="Delete {v.name}">Delete</button>{/if}</td>
+              </tr>
+            {:else}
+              <tr><td colspan="5" class="px-5 py-6 text-center text-muted">No volumes yet: a new service with volumes gets them here.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-sn">
+      <div class="border-b border-line px-5 py-3.5">
+        <h2 id="h-sn" class="text-[15px] font-semibold">Nodes</h2>
+        <p class="text-[12.5px] text-muted">Each node installs what it needs by itself. One that stays not ready needs this release's bootstrap.sh run again.</p>
+      </div>
+      <ul class="divide-y divide-line text-[13px]">
+        {#each nodes as n (n.id)}
+          <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
+            <span class="font-medium">{n.name}</span>
+            {#if n.ready}{@render chip('Ready', tone.ok)}{:else if n.status !== 'ready'}{@render chip('Node is ' + n.status, 'bg-surface-2 text-muted')}{:else}{@render chip('Not ready', tone.warn)}{/if}
+            {#if !n.ready && (n.message || n.agent)}<span class="min-w-0 break-words text-[12px] text-muted">{n.message || n.agent}</span>{/if}
+          </li>
+        {:else}<li class="px-5 py-6 text-center text-muted">No nodes yet: they are set up once a database server runs.</li>{/each}
+      </ul>
+    </section>
+  {/if}
+</div>
+
+<Modal bind:open={setOpen} wide title={s?.configured ? 'Shared storage settings' : 'Set up shared storage'}>
+  {#if ed}
+    <form id="ss-form" class="grid gap-5" onsubmit={save}>
+      <fieldset class="grid gap-4">
+        <legend class="mb-1 text-[14px] font-semibold">Bucket for the files</legend>
+        {#if volumes.length}<p class="text-[12.5px] text-muted">Fixed while there are volumes: {plural(volumes.length, 'volume')} use it.</p>{/if}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="S3 endpoint" id="ss-ep" error={tried ? errs.endpoint : ''}><input id="ss-ep" class="input mono" bind:value={ed.endpoint} disabled={!!volumes.length} placeholder="https://s3.example.com" autocomplete="off" /></Field>
+          <Field label="Bucket" id="ss-bk" error={tried ? errs.bucket : ''}><input id="ss-bk" class="input mono" bind:value={ed.bucket} disabled={!!volumes.length} placeholder="acme-volumes" autocomplete="off" /></Field>
+          <Field label="Access key" id="ss-ak" error={tried ? errs.access_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-ak" class="input mono" bind:value={ed.access_key} disabled={!!volumes.length} autocomplete="off" /></Field>
+          <Field label="Secret key" id="ss-sk" error={tried ? errs.secret_key : ''} hint={s?.configured ? 'Empty keeps it.' : ''}><input id="ss-sk" type="password" class="input mono" bind:value={ed.secret_key} disabled={!!volumes.length} autocomplete="new-password" /></Field>
+          <Field label="Region" id="ss-rg" optional><input id="ss-rg" class="input mono" bind:value={ed.region} disabled={!!volumes.length} placeholder="us-east-1" autocomplete="off" /></Field>
+        </div>
+      </fieldset>
+      <fieldset class="grid gap-4 border-t border-line pt-4">
+        <legend class="sr-only">Backup of the metadata</legend>
+        <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.backupOn} /><span><span class="text-[14px] font-semibold">Back the metadata up to a second bucket</span><span class="block text-[12px] text-muted">Without the metadata the files cannot be read. Use another provider if you can; it must speak https.</span></span></label>
+        {#if ed.backupOn}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Backup endpoint" id="ss-bep" error={tried ? errs.b_endpoint : ''}><input id="ss-bep" class="input mono" bind:value={ed.b.endpoint} placeholder="https://s3.another.example" autocomplete="off" /></Field>
+            <Field label="Backup bucket" id="ss-bbk" error={tried ? errs.b_bucket : ''}><input id="ss-bbk" class="input mono" bind:value={ed.b.bucket} placeholder="acme-metadata" autocomplete="off" /></Field>
+            <Field label="Backup access key" id="ss-bak" error={tried ? errs.b_access_key : ''} hint={s?.backup ? 'Empty keeps it.' : ''}><input id="ss-bak" class="input mono" bind:value={ed.b.access_key} autocomplete="off" /></Field>
+            <Field label="Backup secret key" id="ss-bsk" error={tried ? errs.b_secret_key : ''} hint={s?.backup ? 'Empty keeps it.' : ''}><input id="ss-bsk" type="password" class="input mono" bind:value={ed.b.secret_key} autocomplete="new-password" /></Field>
+            <Field label="Backup region" id="ss-brg" optional><input id="ss-brg" class="input mono" bind:value={ed.b.region} placeholder="us-east-1" autocomplete="off" /></Field>
+          </div>
+          <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={ed.files} /><span>Copy the files there too, every hour<span class="block text-[12px] text-muted">It takes as much room again as the volumes, and somewhat more: deleted files stay for 35 days.</span></span></label>
+        {/if}
+      </fieldset>
+      {#if saveError}<p role="alert" class="text-[12.5px] text-bad">{saveError}</p>{/if}
+    </form>
+  {/if}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (setOpen = false)}>Cancel</button>
+    <button type="submit" form="ss-form" class="btn-primary" disabled={saving}>{saving ? 'Testing the buckets…' : 'Test and save'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={addOpen} wide title={cmd ? `Install ${cmd.name}` : 'Add a database server'}>
+  {#if cmd}
+    <p class="text-[13px]">Run this as root on <span class="mono">{cmd.address}</span>. It installs Postgres, Patroni and a firewall in about two minutes; running it again repairs an installation.</p>
+    <div class="mt-3 flex items-start gap-1 rounded-lg border border-line bg-surface-2 p-2.5">
+      <pre class="mono min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all text-[12px]">{cmd.command}</pre><Copy text={cmd.command} label="Copy the command" />
+    </div>
+    <p class="mt-2 text-[12px] text-faint">The command holds a token for this server only, valid until {exact(cmd.expires)}.</p>
+    <p class="mt-3 text-[13px]" role="status">
+      {#if added && good(added)}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />{added.name} is running</span>
+      {:else if added && added.state !== 'waiting'}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{added.message ? `${added.name}: ${added.message}` : `${added.name} is starting…`}</span>
+      {:else}<span class="inline-flex items-center gap-1.5 text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Waiting for the server…</span>{/if}
+    </p>
+  {:else}
+    <form id="ss-add" onsubmit={(e) => { e.preventDefault(); add(address) }}>
+      <Field label="Private IP address" id="ss-ad" error={addError} hint="A machine with Debian or Ubuntu in the cluster's private network that is not a node of it.">
+        <input id="ss-ad" class="input mono" bind:value={address} placeholder="10.0.0.31" autocomplete="off" />
+      </Field>
+    </form>
+  {/if}
+  {#snippet footer()}
+    {#if cmd}<button type="button" class="btn-primary" onclick={() => (addOpen = false)}>Done</button>
+    {:else}
+      <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
+      <button type="submit" form="ss-add" class="btn-primary" disabled={adding || !address.trim()}>{adding ? 'Adding…' : 'Add'}</button>
+    {/if}
+  {/snippet}
+</Modal>
+
+<Modal bind:open={askOpen} title={ask?.title}>
+  <p class="text-[13px]">{ask?.text}</p>
+  {#if forceMsg}
+    <p role="alert" class="mt-3 text-[13px] text-bad">{forceMsg}</p>
+    <label class="mt-2 flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={force} />Go on anyway</label>
+  {/if}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (askOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" disabled={busy || (!!forceMsg && !force)} onclick={go}>{busy ? 'Working…' : ask?.button}</button>
+  {/snippet}
+</Modal>

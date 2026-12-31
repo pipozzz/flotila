@@ -4292,6 +4292,82 @@ and `credentials = false` keeps a password out of the state entirely.
   **Hide**: platform health findings are shown next to it but do not keep
   it open, since a real cluster always has some warning.
 
+### Shared storage (preview)
+
+App volumes on host volumes tie an app to one node. Shared volumes are
+JuiceFS file systems: data in S3, metadata in Postgres, attached through
+CSI. `internal/sharedfs` is the mechanism, `server/sharedstorage.go` the
+control plane's part, `flotila storage-node` the daemon on each node (#995).
+
+- **Metadata outside Nomad**: two Postgres servers under Patroni with the
+  cluster's Consul as its store. In a Nomad job, storage would need Nomad
+  to start and Nomad's jobs would need storage.
+- **One holder per volume, fenced in the database.** Nomad may start an
+  instance elsewhere while the old node, cut off, still writes. So each
+  volume has a record with its holder and each attachment its own database
+  role. Taking a volume over marks it `fencing` (check-and-set), closes the
+  old role and ends its sessions, and only then makes a role for the new
+  node: the old mount cannot commit metadata any more, whatever it does.
+- **A volume is taken only when Nomad says the holder is down**, or gone,
+  read from the leader; an error takes nothing. An admin can detach one by
+  hand (`POST .../detach`).
+- **Two loops.** Grants run every second on *every* replica without a lease:
+  an app waits for them, a lease would add its expiry to each failover, and
+  the record's check-and-set makes two replicas at once harmless. The
+  plugin job, node sign-ins and the servers learnt from Patroni are synced
+  every 30 s under a lease.
+- **Nodes have little to steal**: a node signs in with its own role, which
+  can only call security-definer functions about its own mounts; its
+  password is in `flotila/cluster/storage/nodes/<id>`. The variable is
+  written as not ready before the database knows the role, and as ready
+  after, so an interrupted sync repeats with the same password.
+- **The mounts belong to a daemon outside Nomad**; the CSI plugin job only
+  passes calls to its socket. Updating or losing the plugin's container
+  does not touch a mount, and the job needs no privileges.
+- **Database servers are set up from a document.** flotila keeps one per
+  server in `flotila/cluster/storage/servers/<name>` (strings only) and
+  `deploy/storage-server.sh`, as an agent on the machine, applies it: it
+  checks every value against a pattern before it reaches a configuration
+  file. A server joins with a JWT for its name only, then reads with a token
+  that sees these documents and nothing else. What flotila may not read, the
+  cluster's Consul key, comes from `bootstrap/join-storage`, written by
+  bootstrap.sh. Names are never used twice, and each setup has an ID in the
+  Patroni scope and the backup path, so an old server or an earlier setup's
+  data cannot mix with a new one.
+- **Mounts reach Postgres through the daemon, which speaks its protocol**
+  (`sharedfs/proxy.go`). JuiceFS hands a lost connection to the app as an I/O
+  error and repeats a transaction only for "bad connection". The proxy
+  answers that when the primary goes away, but not once a COMMIT was sent:
+  whether that one happened is unknown. systemd holds the listening socket,
+  so a restart of the daemon (each release) makes connections wait.
+- **App volumes keep their names.** A volume on shared storage is a CSI volume
+  with the name its host volume would have, so a job differs only in the
+  volume's type. In JuiceFS and the bucket it has a random short name:
+  a deleted volume's name is free at once while its files are still being
+  removed. CSI volumes belong to a namespace, so a second registration in
+  `flotila-system` serves backups, restores and moves.
+- **Apps see a subdirectory** of the file system (`data`): JuiceFS puts its
+  own files (`.trash`, `.stats`) into the root, and an app that lists or
+  changes the owner of its volume would trip over them.
+- **Backups read beside the app**: a read-only role per volume, outside the
+  holder record, which cannot change metadata.
+- **The files are copied by rclone, not by JuiceFS.** A block never changes
+  once written and is written before the metadata that names it, so a copy
+  made after a point in time holds every block that point needs. What leaves the
+  bucket moves aside in the copy for 35 days, longer than the metadata's
+  oldest backup: an older restore finds its blocks, and a bucket somebody
+  emptied does not empty the copy an hour later. Copying stops during a
+  restore, and after one that failed, or it would take a half-filled bucket for
+  the truth.
+- **Moving is an action, never a side effect of a save.** An app's PUT that
+  changes `storage` is refused, so a file applied from Git cannot stop a
+  service for a copy. The copy runs with the service held, compares each
+  file, and the record switches only after it; the source is deleted last.
+- **Files are deleted an hour after the volume**, prefix by prefix, so a
+  mount that is still ending does not write into a half-emptied one.
+- **The bucket and its keys are fixed while volumes exist**: JuiceFS keeps
+  them in each volume's metadata. Rotating them is not solved yet.
+
 ### Network isolation between projects
 
 Opt-in (`flotila/network-isolation`, mode `off`/`audit`/`enforce`,

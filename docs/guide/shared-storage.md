@@ -1,0 +1,204 @@
+# Shared storage
+
+::: warning Preview
+Shared storage is new ([#995](https://github.com/pipozzz/flotila/issues/995)).
+Keep [backups](/guide/concepts#volume-backups) of the volumes you put on it.
+:::
+
+A volume on shared storage is not tied to a node: when its node is lost, the
+app starts on another one with its data. The files are in an S3 bucket, encrypted, and
+their metadata is in a Postgres pair that runs beside the cluster, not in
+Nomad. Databases do not use it; they have
+[replicas](/guide/databases).
+
+## What it needs
+
+- **Two machines outside the cluster** for the metadata database, with
+  Debian 12 or 13 or Ubuntu 22.04 or later, in the private network of the
+  nodes. They are not Nomad nodes: storage must not need the cluster that
+  needs the storage. Two CPUs, 4 GB of memory and a fast disk are a good
+  start. With one machine everything works, but losing it stops every shared
+  volume.
+- **An S3 bucket** for the files, over https (http only to a private IP
+  address).
+- **A second S3 bucket** for backups of the metadata and a copy of the files,
+  over https, best at another provider. Without the metadata the files in the first bucket
+  cannot be read.
+
+A cluster made by an older release needs this release's `bootstrap.sh` run
+again on every node first ([Upgrading](/guide/upgrading)).
+
+## Set it up
+
+1. Open **Shared storage** in the sidebar (or on the Components page) and
+   choose **Set up**. Enter both buckets with their keys. flotila writes a
+   test object to each before it saves anything.
+2. **Add server**: enter the private address of the first machine, copy the
+   command and run it there as root. The page shows when the server runs, in
+   about two minutes. Do the same with the second one.
+3. The nodes need nothing: each installs JuiceFS and the daemon that mounts
+   volumes by itself.
+
+The command installs Postgres 17, Patroni, pgBackRest and Consul (as a client
+of the cluster's), and a firewall that lets in SSH and the private network.
+It works for a day and for that server only; **Command** makes a new one, and
+running it again repairs an installation. The first server becomes the
+primary, the next one follows it synchronously.
+
+The keys are never shown again. The bucket for the files and its keys cannot
+change while there are volumes.
+
+Over the API:
+
+```sh
+flotila api PUT /api/shared-storage -d @shared.json
+flotila api POST /api/shared-storage/servers -d '{"address":"10.0.0.31"}'
+flotila api /api/shared-storage
+```
+
+```json
+{
+  "managed": true,
+  "endpoint": "https://s3.example.com", "bucket": "volumes",
+  "access_key": "…", "secret_key": "…",
+  "backup": {
+    "endpoint": "https://s3.another.example", "bucket": "metadata-backups",
+    "access_key": "…", "secret_key": "…"
+  }
+}
+```
+
+## Volumes of apps
+
+Once shared storage is set up, a new service with
+[volumes](/guide/concepts#volumes) gets them there. The app form's **Storage**
+chooses, as does `storage` in flotila.yaml and Terraform:
+
+```yaml
+services:
+  - name: web
+    volumes: [{name: uploads, path: /app/uploads, storage: shared}]   # or node
+```
+
+- All of a service's volumes are of one kind, and the service still runs one
+  instance: one instance mounts a volume at a time.
+- Another service cannot mount it with
+  [`from`](/guide/concepts#shared-volumes); that needs a volume on a node.
+- `size_gb` limits how much a volume may hold (default: no limit); the app then
+  gets "no space left on device". It can be changed any time and applies within
+  a minute, a new volume's too. Volumes on a node have no limit.
+- Files are cached on the node (up to 10 GB per volume). Reading them again
+  is fast, but every small write that must be safe (`fsync`) goes to S3 and
+  Postgres. Uploads, media and documents fit well; a database, SQLite too,
+  belongs on a node's disk.
+- Backups and restores work as for other volumes. A backup runs beside the
+  app and reads the volume without stopping it.
+
+### Move existing volumes
+
+A save never moves data. **Move volumes…** on the app's page does, in both
+directions, or:
+
+```sh
+flotila apps move-volumes shop/production/blog -to shared -wait
+```
+
+The service stops while its files are copied and each copy is compared with
+its original, then it starts on the new volumes and the old ones are deleted.
+A failed copy changes nothing: the service starts again where it was.
+
+When the node with the data is lost for good there is nothing to copy. A
+project's admin can start the service on new, empty volumes (`-empty`) and
+[restore a backup](/guide/concepts#volume-backups) into them.
+
+### Deleted volumes
+
+A volume goes when its app is deleted together with its data (from the
+[trash](/guide/trash) when it is purged). Its files leave the bucket an hour
+later, and the copy in the second bucket 35 days after that. The Shared storage page marks a volume that no app has any more, such
+as one removed from a service, and only there it can be deleted.
+
+## When a database server is lost
+
+The other one takes over in about 25 seconds. Apps wait on their volumes
+meanwhile; only a write that was being committed at that very moment can end
+in an I/O error. A server that comes back follows the new primary by itself.
+
+To replace a server, **Remove** it and add another machine (or the same one).
+The page asks again before it removes the only server that has all the data.
+A removed server's database stays on its disk.
+
+## Backups
+
+The primary backs the metadata up every day (a full backup once a week, four
+of them kept) and sends each change within a minute, encrypted. **Back up
+now** makes one at once.
+
+The files are copied to the same second bucket every hour (**Copy the files
+there too** in the settings, `backup.files` in the API, on for a new setup). Only
+new files travel. They are encrypted with a key that is in the metadata, so the
+copy is worth nothing without the metadata's backup, nor to anybody who gets
+into that bucket. A file deleted from the volumes stays in the copy for 35 days,
+longer than the oldest backup of the metadata. The second bucket therefore needs
+somewhat more room than the first.
+
+The health check reports a copy that failed or is more than three hours old,
+and a bucket that holds far less than the volumes.
+
+### Restore files
+
+When files are missing in the bucket (somebody emptied it, or its provider lost
+them), apps get I/O errors on them. **Restore files** copies what is missing back
+from the second bucket. Files that are there stay, and apps may keep running:
+what failed to read can be read again. Files written after the last copy, at
+most an hour, are lost. When the bucket itself is gone, make it again under the
+same name and with the same keys first.
+
+- No copy is made during a restore, nor after one that failed, until a restore
+  succeeds.
+- Files deleted in the last 35 days come back to the bucket too. They are not
+  seen in the volumes and only take room there.
+
+Moving to another bucket or other keys while there are volumes is not possible
+yet, and restoring the metadata is not automated yet.
+
+## With your own Postgres
+
+Without `managed`, give flotila a Postgres 17 pair under Patroni with a
+synchronous standby: Postgres on port 5432 and Patroni's API on 8008, both
+with certificates of one CA, an empty database `shared` and a superuser.
+
+```json
+{
+  "servers": ["10.0.0.31", "10.0.0.32"],
+  "user": "postgres", "password": "…", "ca": "-----BEGIN CERTIFICATE-----…",
+  "endpoint": "https://s3.example.com", "bucket": "volumes",
+  "access_key": "…", "secret_key": "…"
+}
+```
+
+With a `backup` bucket as above flotila copies the files there; the metadata of
+your own Postgres is yours to back up.
+
+## When a node is lost
+
+One node holds a volume at a time. The volume moves only once Nomad reports
+the holder down: flotila first ends the old node's access to the metadata,
+then lets the new one in. A node that was only cut off gets I/O errors when
+it comes back, so two instances never write at once.
+
+If Nomad still calls a node ready but it does not let go of a volume, take
+it by hand with **Take from node**. The instance there gets I/O errors at once
+and does not recover by itself: restart the app afterwards.
+
+The **Shared storage** [health check](/guide/cluster#health-checks) reports
+a server out of sync, nodes where volumes do not mount and volumes that
+wait.
+
+## Remove it
+
+**Remove** is refused while there are volumes, deleted ones included until
+their files are gone from the bucket. The database stops on its servers and the
+nodes' daemons end; the data stays on the servers and in the buckets. Setting
+it up again starts with an empty database and puts the old one aside, in
+`/var/lib/flotila-storage` of each server.

@@ -22,6 +22,13 @@ import (
 )
 
 func main() {
+	if ran, err := runStorage(os.Args); ran {
+		if err != nil {
+			slog.Error("shared storage", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if isCLI(os.Args) {
 		os.Exit(runCLI(os.Args))
 	}
@@ -160,6 +167,7 @@ func main() {
 	go srv.NodeMaintenance(ctx, 30*time.Second)
 	go srv.NetworkIsolation(ctx, 5*time.Second)
 	go srv.GeoDB(ctx, time.Hour)
+	go srv.SharedStorage(ctx, time.Second)
 	go srv.ScheduledDeploys(ctx, 30*time.Second)
 	go srv.CronRunsRecord(ctx, 30*time.Second)
 	go srv.BackupStatsRecord(ctx, time.Minute)

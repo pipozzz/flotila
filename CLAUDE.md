@@ -2710,6 +2710,48 @@ POST; Move… in the database's ⋯ menu and `DbMove.svelte`, `flotila addon
 move`, `db_moved`/`db_move_failed`; `app/dbmove.go`, `server/dbmove.go`,
 docs/guide/placement.md#move-a-database).
 
+shared storage, preview (#995: JuiceFS volumes not tied to a node: S3 +
+metadata in a Postgres pair outside Nomad under Patroni; `internal/sharedfs`
+holder records, roles per attachment and the fence, `flotila storage-node`
+the daemon that mounts, `flotila storage-csi` the CSI plugin's proxy (job
+`flotila-storage-csi`, `render/sharedstorage.go`); `GET/PUT/DELETE
+/api/shared-storage`, `POST .../volumes/{name}/detach` admin; settings and
+secrets in `flotila/shared-storage`, a node's sign-in in
+`flotila/cluster/storage/nodes/<id>` (written not ready, then the role, then
+ready); grants every second on every replica without a lease (check-and-set;
+only from a node Nomad calls down), a 30 s sync under one; health check
+`shared_storage`; the bucket and keys fixed while volumes exist; `managed`:
+flotila makes the CA, certificates and passwords and installs up to 3
+database servers (`POST/DELETE .../servers[/{name}]`, `POST .../backup`)
+with `deploy/storage-server.sh` (install and agent in one; settings from
+`flotila/cluster/storage/servers/<name>`, reports in
+`flotila/cluster/storage/reports/`, `setup` separates setups, names never
+reused); the node agent's `storage_step` (`AGENT_VERSION=4`) installs JuiceFS
+and the daemon with `flotila-storage.socket`; the daemon's Postgres proxy
+turns a lost primary into JuiceFS' "bad connection" unless a COMMIT is under
+way (`sharedfs/proxy.go`); page `#/storage` `routes/Storage.svelte` (mock
+`?mock&nostorage`); app volumes: a volume's `storage` `shared`/`node` (stored
+"" = node, one kind per service, default shared for a new service while
+`sharedUsable`, `features.shared_storage`), CSI volume `App.VolumeName` in
+`default` + `flotila-shared-<external>` in `flotila-system` for backup/
+restore/move jobs, apps see the subdirectory `data`, read-only role
+`<vol>.ro` beside the holder, a changed `storage` in a save is 422, `POST
+/api/apps/{id}/volumes/move` (`App.VolumeMove`, job `flotila-volmove-<app>`,
+stepped by the reconciler, `empty`/`replace` admin, `flotila apps
+move-volumes`, `VolumeMove.svelte`, `volume_moved`/`volume_move_failed`),
+`size_gb` (shared only: `Store.Limit` writes JuiceFS' `Capacity` in the 30 s
+sync), `read_only` on any volume (the app task's mount only), files purged an hour after the delete, `DELETE .../volumes/{name}` for one no
+app has; `app/volumestorage.go`, `render/sharedvolume.go`,
+`server/volumemove.go`; the files copied hourly to the backup bucket (`backup.files`, job
+`flotila-storage-copy` = rclone sync into `<path>-files/<setup>/current`, what
+leaves the bucket 35 days in `deleted/<day>`), `POST .../copy[/restore]` (no copy
+during a restore or after a failed one), record `flotila/shared-storage-copy`,
+`server/storagecopy.go`, `render/storagecopy.go`; not yet: metadata restore,
+another bucket or keys while there are volumes;
+`server/sharedstorage.go`, `server/storageservers.go`,
+`store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
+docs/guide/shared-storage.md).
+
 What is planned next: the open GitHub issues.
 
 ## Build and test

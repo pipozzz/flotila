@@ -34,6 +34,7 @@
 //   #/cluster                nodes, servers, drain, add node (admin)
 //   #/components             flotila's own jobs: state, remove (admin)
 //   #/edge                   edge nodes, certificates, routes, settings (admin)
+//   #/storage                shared storage: database servers, volumes, nodes (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/setup                  first-run setup: admin, backups, notifications, registry, project (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
@@ -73,6 +74,7 @@ function parse(h) {
     case 'setup': return { name: 'setup', step: parts[1] }
     case 'cluster': return { name: 'cluster' }
     case 'edge': return { name: 'edge' }
+    case 'storage': return { name: 'storage' }
     case 'components': return { name: 'components' }
     case 'autoscaling':
       if (parts[1] === 'new') return { name: 'groupForm' }
@@ -158,6 +160,7 @@ export const href = {
   setup: (step) => '#/setup' + (step ? '/' + encodeURIComponent(step) : ''),
   cluster: () => '#/cluster',
   edge: () => '#/edge',
+  storage: () => '#/storage',
   components: () => '#/components',
   groups: () => '#/autoscaling',
   group: (n) => `#/autoscaling/${encodeURIComponent(n)}`,

@@ -17,6 +17,7 @@ export const help = {
   'page.dashboards': { topic: 'Dashboards', doc: 'guide/ui#dashboards' },
   'page.db': { topic: 'Add-ons', doc: 'guide/databases' },
   'page.deployRepo': { topic: 'Deploying a repository', doc: 'guide/builds' },
+  'page.storage': { topic: 'Shared storage', doc: 'guide/shared-storage' },
   'page.edge': { topic: 'Edge, TLS and DNS', doc: 'guide/edge#the-edge-page' },
   'page.environment': { topic: 'Projects and environments', doc: 'guide/concepts' },
   'page.events': { topic: 'Events and webhooks', doc: 'guide/events' },

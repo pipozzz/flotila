@@ -13,6 +13,43 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-31
+
+App volumes that are not tied to a node: shared storage on S3, as a preview.
+
+### Breaking / action needed
+
+- Nothing for clusters upgraded with **Cluster → Upgrades → flotila** or with
+  `bootstrap.sh` on every node: both apply the control plane's new ACL rules and
+  the node agent that shared storage needs. If you apply the policies yourself,
+  apply `deploy/acl/flotila-cp.hcl` again.
+- Shared storage is off until you set it up. It has not run on production
+  clusters yet, and restoring its metadata is a manual step: try it with an app
+  you can restore from a backup.
+
+### Added
+
+- Volumes can be read-only for a service (`read_only`), and on shared storage
+  limited in size (`size_gb`).
+- **Shared storage (preview)**: app volumes that are not
+  tied to a node, on JuiceFS with an S3 bucket and a Postgres pair outside
+  Nomad. flotila installs the database servers (one command per machine,
+  `storage-server.sh`) with Patroni, a firewall, certificates and backups to
+  a second bucket, and the daemon on each node; the new Shared storage page
+  sets it up and shows its state. It moves a volume when Nomad
+  reports its node down. New services get their volumes there
+  (`storage: shared` or `node`), backups and restores included; **Move
+  volumes** on the app's page and `flotila apps move-volumes` copy existing
+  ones there or back. The files are copied to the second bucket every hour and
+  **Restore files** brings missing ones back
+  ([#995](https://github.com/pipozzz/flotila/issues/995),
+  [docs](https://flotila.dev/guide/shared-storage)).
+
+### Fixed
+
+- A one-off run's variables, which hold the app's env, are removed before its
+  job, so they do not stay behind when the removal fails halfway.
+
 ## [0.92.0] - 2026-12-31
 
 Several apps can share one database add-on, each with a database and a user of its own.

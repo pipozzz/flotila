@@ -5,6 +5,8 @@ import { allows, validLicenseID } from "./licenses.js"
 import { strength } from "./password.js"
 import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
+// Volumes on shared storage, and moves there and back (6 s of copying).
+const volumesOn = { 'blog--production--ghost': 'shared' }, volumeMoves = {}
 
 // '8h', '3d' as ms (ephemeral environments).
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
@@ -2037,7 +2039,25 @@ function mockClientCAFacts() {
   ]
 }
 
+function moveVolumesMock(id, body) {
+  const a = appDetail(id).app, sv = a.services.find((x) => x.name === body.service)
+  if (!sv?.volumes?.length) fail(422, `service ${body.service} has no volumes of its own`)
+  if ((sv.volumes[0].storage === 'shared' ? 'shared' : 'node') === body.to) fail(409, `the volumes of service ${body.service} are already there`)
+  volumeMoves[id] = { service: body.service, to: body.to, id: 'm1', status: body.empty ? 'done' : 'copying', started: new Date().toISOString(), by: me.name }
+  if (body.empty) volumesOn[id] = body.to
+  return { volume_move: volumeMoves[id] }
+}
+function volumeMoveOf(id) {
+  const m = volumeMoves[id]
+  if (m?.status === 'copying' && Date.now() - new Date(m.started) > 6000) {
+    Object.assign(m, { status: 'done', finished: new Date().toISOString() })
+    volumesOn[id] = m.to
+  }
+  return m
+}
+
 function appDetail(id) {
+  const moved = volumeMoveOf(id)
   if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], service_env_keys: structuredClone(svcEnvKeys[id] ?? {}), webhook_url_path: `/hooks/${id}` }
   const s = apps.find((a) => a.id === id)
   if (!s) throw Object.assign(new Error('not found'), { status: 404 })
@@ -2053,7 +2073,7 @@ function appDetail(id) {
         tcp_port: v.tcp_port, udp_port: v.udp_port, allow_ips: v.allow_ips,
         ...(!v.port && s.environment === 'production' ? { memory_max_mb: 2048 } : {}),
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
-        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
+        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content', ...(volumesOn[id] === 'shared' ? { storage: 'shared', size_gb: 20 } : {}) }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(s.id === 'blog--production--ghost' ? { auto_size: { min_memory_mb: 256, max_memory_mb: 2048 } } : {}),
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
@@ -2097,6 +2117,7 @@ function appDetail(id) {
       backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14, drill: { schedule: '0 5 * * 0' } } : undefined,
       paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_origin ? { origin: s.paused_origin } : {}), ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
       paused_counts: s.paused ? s.paused_counts : undefined,
+      volume_move: moved && { ...moved },
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       scheduled: s.environment === 'staging' && s.services.some((v) => !v.port) ? Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 7 * * 1-5', count: 1, since: new Date(Date.now() - 3 * 3600e3).toISOString() }])) : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
@@ -2407,7 +2428,7 @@ function volumesOfMock(id) {
   if (d) return [volumeMock(id, `${id}-data`, { kind: 'addon' }), ...Array.from({ length: d.replicas ?? 0 }, (_, i) => volumeMock(id, `${id}-data-${i + 1}`, { kind: 'addon', member: i + 1 }))]
   const a = apps.find((x) => x.id === id)
   if (!a) return null
-  return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content' }))
+  return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content', ...(volumesOn[id] === 'shared' ? { shared: true, node: undefined } : {}) }))
 }
 let volumesMeasuring = false
 const volumesRun = () => new Date(Date.now() - 23 * 60e3).toISOString()
@@ -2609,6 +2630,61 @@ function backupRepoView() {
   }
   const { fresh, ...v } = backupRepo
   return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, snapshots_encrypted: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + (apps.length ? 1 : 0) })
+}
+// Shared storage. ?fresh or ?nostorage: not set up. A new server is waiting,
+// starting and running within some seconds.
+let shared = ['fresh', 'nostorage'].some((k) => new URLSearchParams(location.search).has(k)) ? null : {
+  endpoint: 'https://s3.example.com', region: 'eu-central-1', bucket: 'acme-volumes', last: 2,
+  backup: { endpoint: 'https://s3.another.example', region: 'us-east-1', bucket: 'acme-metadata', path: 'flotila-shared-storage', files: true }, copied: Date.now() - 24 * 6e4, backed: Date.now() - 5 * 36e5,
+  hosts: [{ name: 'storage-1', address: '10.0.0.31', since: 0 }, { name: 'storage-2', address: '10.0.0.32', since: 0 }],
+  volumes: [{ name: 'v3f1c0a9d2b7e4568', label: 'blog--production--ghost.ghost.content-data', app: 'blog--production--ghost', service: 'ghost', volume: 'content', state: 'held', node: 'n1', node_name: 'node-1', bytes: 1.4e9, limit_bytes: 20 * 2 ** 30 },
+    { name: 'v90bb51e2c7a4d813', app: 'shop--staging--old-cms', service: 'web', volume: 'uploads', state: 'idle', bytes: 3.1e8, unused: true }],
+}
+function sharedStorageMock(method, p, body) {
+  if (me.role !== 'admin') fail(403, 'forbidden')
+  const part = p.split('?')[0].split('/').slice(3), force = p.includes('force=true')
+  if (method === 'PUT') {
+    shared = { last: 0, hosts: [], volumes: [], ...shared, endpoint: body.endpoint, region: body.region, bucket: body.bucket, backup: body.backup ? { region: 'us-east-1', path: 'flotila-shared-storage', endpoint: body.backup.endpoint, bucket: body.backup.bucket, files: body.backup.files } : undefined }
+    return sharedStorageMock('GET', '/api/shared-storage')
+  }
+  if (!shared) { if (method === 'GET') return { configured: false }; fail(404, 'shared storage is not set up') }
+  const age = (h) => Date.now() - h.since, up = shared.hosts.filter((h) => age(h) > 12000)
+  if (part[0] === 'servers' && method === 'POST') {
+    if (!/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/.test(body.address)) fail(422, "address: the server's IPv4 address in the cluster's private network")
+    let h = shared.hosts.find((x) => x.address === body.address)
+    if (!h) shared.hosts.push(h = { name: `storage-${++shared.last}`, address: body.address, since: Date.now() })
+    return { name: h.name, address: h.address, expires: new Date(Date.now() + 864e5).toISOString(),
+      command: `curl -fsSL 'https://flotila.dev/storage-server.sh' | sudo sh -s -- \\\n  --join 10.0.0.11 --join-token 'eyJhbGciOiJFUzI1NiJ9.example.example' \\\n  --pin 'sha256//example=' --name ${h.name}` }
+  }
+  if (part[0] === 'servers' && method === 'DELETE') {
+    if (!force && up.length < 2 && up.some((h) => h.name === part[1])) fail(409, `no other database server is known to have all the data: removing ${part[1]} would stop shared storage (?force=true removes it anyway)`)
+    shared.hosts = shared.hosts.filter((h) => h.name !== part[1]); return null
+  }
+  if (part[0] === 'backup') { setTimeout(() => shared && (shared.backed = Date.now()), 3000); return null }
+  if (part[0] === 'copy') {
+    if (part[1]) { const r = (shared.restore = { id: 'r1', status: 'running', by: me.name, started: new Date().toISOString() }); setTimeout(() => Object.assign(r, { status: 'succeeded', finished: new Date().toISOString(), files: 418, bytes: 1.71e9 }), 6000) }
+    else { shared.copying = true; setTimeout(() => shared && Object.assign(shared, { copying: false, copied: Date.now() }), 6000) }
+    return null
+  }
+  if (part[0] === 'volumes' && method === 'POST') { Object.assign(shared.volumes.find((v) => v.name === part[1]), { state: 'fencing' }); return null }
+  if (method === 'DELETE' && part[0] === 'volumes') { shared.volumes = shared.volumes.map((v) => (v.name === part[1] ? { ...v, state: 'deleting', unused: undefined } : v)); return null }
+  if (method === 'DELETE') { if (shared.volumes.length) fail(409, `there are shared volumes (${shared.volumes.length}): delete them first`); shared = null; return null }
+  if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()
+  const last = shared.backed && shared.backup ? new Date(shared.backed).toISOString() : undefined
+  const installed = shared.hosts.map((h) => ({ name: h.name, address: h.address, ...(age(h) < 6000 ? { state: 'waiting' }
+    : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9 }) }))
+  const problems = []
+  if (!up.length) problems.push(shared.hosts.length ? 'the metadata database: no primary database server; mounted volumes cannot write until it is back' : 'no database server yet: add two')
+  for (const h of installed) if (h.state === 'waiting') problems.push(`database server ${h.name} (${h.address}) is not installed yet: run its command there`)
+  if (shared.hosts.length === 1) problems.push('one database server: losing it stops every shared volume; add a second')
+  if (!shared.backup) problems.push('the metadata is not backed up: losing the database servers loses every shared volume')
+  if (up.length && shared.backup?.files) shared.copied ??= Date.now()
+  const done = shared.copied && { id: 'c1', status: 'succeeded', started: new Date(shared.copied - 4e4).toISOString(), finished: new Date(shared.copied).toISOString(), files: shared.volumes.length ? 418 : 0, bytes: shared.volumes.length ? 1.71e9 : 0 }
+  const copy = shared.backup?.files ? { bucket: `${shared.backup.bucket}/${shared.backup.path}-files/1f62a07c`, keep_days: 35, running: !!shared.copying, last_run: done, last_ok: done, restore: shared.restore } : undefined
+  return structuredClone({ configured: true, managed: true, copy, endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, volumes: shared.volumes, installed, problems,
+    status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
+    members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
+    nodes: shared.hosts.length ? ['node-1', 'node-2', 'node-3'].map((n, i) => ({ id: 'n' + (i + 1), name: n, status: 'ready', sign_in: true, ready: !!up.length, agent: up.length ? 'running' : 'installing' })) : [] })
 }
 function backupRepoMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
@@ -4447,7 +4523,7 @@ const sysState = {
   version: 'dev', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   cli: { min: 'v0.55.0', recommended: 'v0.55.0' },
   backup_repository: !noBackupsDemo,
-  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
+  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'shared_storage', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -5904,6 +5980,7 @@ export async function handle(method, path, body, opts = {}) {
     if (opts.ifMatch && opts.ifMatch !== '*' && opts.ifMatch !== mockETag(key)) fail(412, 'changed since you read it: reload it and apply your change again', { code: 'etag_mismatch', etag: mockETag(key) })
     return handleInner(method, path, body, opts)
   }
+  if (method === 'POST' && (m0 = p.match(/^\/api\/apps\/([^/]+)\/volumes\/move$/))) { await wait(180); return moveVolumesMock(decodeURIComponent(m0[1]), body) }
   if ((m0 = p.match(/^\/api\/apps\/([^/]+)\/undo$/))) { await wait(180); return undoMock(method, decodeURIComponent(m0[1]), body) }
   // The last change of each app (undo.go reads it from the deploy records).
   const um = p.match(/^\/api\/apps\/([^/]+?)(\/pause|\/resume)?$/)
@@ -6112,6 +6189,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) secretStores.push(s); else secretStores[i] = s
     return { store: view(s), rollout: '' }
   }
+  if (p.startsWith('/api/shared-storage')) return sharedStorageMock(method, p, body)
   if (p.startsWith('/api/backups/repository')) return backupRepoMock(method, p, body)
   if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/backups/copy') {
@@ -8930,6 +9008,7 @@ const compDefs = [
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
   { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-ops', installer: 'bootstrap.sh', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to the backup repository with restic. bootstrap.sh installs it in flotila-ops, out of flotila\'s reach.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
     state: { type: 'batch', image: 'restic/restic:0.17.3', encryption: 'age', recipient: 'age1dw66462s4w38frynmdcyxd8dlk08zkpvf9dy9pspjrjxyvytdyds2n8jkg', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
+  { key: 'shared-storage', title: 'Shared storage', job: 'flotila-storage-csi', namespace: 'flotila-system', managed_on: 'storage', description: 'Volumes that are not tied to a node, on JuiceFS: files in S3, metadata in a Postgres pair beside the cluster. Preview.', needed_for: ['shared volumes'], docs: '/guide/shared-storage', state: null },
   { key: 'crowdsec', title: 'CrowdSec', job: 'flotila-crowdsec', namespace: 'flotila-system', managed_on: 'edge', description: 'Local API and agents on the edge nodes; the edge blocks the IPs it decides on.', needed_for: ['blocking attackers at the edge'], docs: '/guide/edge#crowdsec', state: null },
 ]
 function compView(d) {

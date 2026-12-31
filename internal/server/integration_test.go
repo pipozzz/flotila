@@ -21753,7 +21753,7 @@ envVarGroups:
 		s.feats.mu.Unlock()
 		f := get(root.must(200, "GET", "/api/system", nil), "features")
 		fm, ok := f.(map[string]any)
-		if !ok || len(fm) != 10 {
+		if !ok || len(fm) != 11 {
 			t.Fatalf("features: %v", f)
 		}
 		if logs := get(root.must(200, "GET", "/api/logs/status", nil), "available"); fm["logs"] != logs {

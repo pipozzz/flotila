@@ -13,8 +13,9 @@ namespace "default" {
 namespace "flotila-system" {
   policy = "write"
   # aliases of service volumes for their backups, restores and volume
-  # usage (plugin flotila-alias, render/volumealias.go)
-  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read"]
+  # usage (plugin flotila-alias, render/volumealias.go); the job of shared
+  # storage's CSI plugin (render/sharedstorage.go)
+  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read", "csi-register-plugin"]
   variables {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
@@ -30,6 +31,9 @@ namespace "flotila-system" {
     # keys and the rotation's passwords for one job (server/backuprepos.go)
     path "nomad/jobs/flotila-repocheck-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-repokey-*"   { capabilities = ["read", "write", "list", "destroy"] }
+    # the copy of shared storage's files: both buckets' keys for its jobs
+    # (server/storagecopy.go)
+    path "nomad/jobs/flotila-storage-copy*" { capabilities = ["read", "write", "list", "destroy"] }
     # restore drills: a copy of the database's secrets (server/drills.go)
     path "nomad/jobs/flotila-drill-*"   { capabilities = ["read", "write", "list", "destroy"] }
     # image scans: registry credentials for one scan job (server/scans.go)
@@ -91,5 +95,13 @@ host_volume "flotila-volumes-*" {
   policy = "write"
 }
 host_volume "flotila-docker" {
+  policy = "read"
+}
+# Shared storage: the socket of the node's storage daemon for the CSI plugin
+# job, and which nodes the plugin answers on (server/sharedstorage.go).
+host_volume "flotila-storage" {
+  policy = "write"
+}
+plugin {
   policy = "read"
 }

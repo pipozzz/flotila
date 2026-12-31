@@ -131,7 +131,7 @@
           {#each top as v (v.name)}
             <li class="flex items-center gap-3 py-1.5">
               <a class="mono min-w-0 flex-1 truncate text-accent hover:underline" href={v.kind === 'app' ? href.app(v.owner) : href.db(v.owner)}>{v.owner.split('--').slice(1).join('/')}{v.volume ? ` · ${v.service}/${v.volume}` : v.member ? ` · member ${v.member}` : ''}</a>
-              <span class="text-faint">{v.node}</span>
+              <span class="text-faint">{v.shared ? "shared storage" : v.node}</span>
               {#if v.growth_per_day > 0}<span class="tabular-nums text-warn">+{bytes(v.growth_per_day)}/day</span>{/if}
               <span class="w-20 text-right font-medium tabular-nums">{bytes(v.bytes)}</span>
             </li>

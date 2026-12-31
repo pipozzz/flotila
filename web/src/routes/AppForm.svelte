@@ -332,6 +332,8 @@
     // Graceful shutdown (shutdown): empty fields keep Nomad's defaults.
     sd: { on: !!s.shutdown, timeout: s.shutdown?.timeout ?? '', signal: s.shutdown?.signal ?? '', delay: s.shutdown?.delay ?? '' },
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '', from: v.from ?? '' })), open: true,
+    // Where its own volumes are: fixed once the saved service has some.
+    vstore: { fixed: stored && (s.volumes ?? []).some((v) => !v.from), on: (s.volumes ?? []).find((v) => !v.from)?.storage || (stored && (s.volumes ?? []).some((v) => !v.from) ? 'node' : '') },
     grp: { edge: false, scaling: false, deploy: false, health: false, runtime: false, files: false, placement: false }, // folded groups open (svcGroups)
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
@@ -421,7 +423,10 @@
   }
   // Other services of the app with volumes of their own: what a volume can
   // be shared from (one volume, both services on its node).
-  const sharable = (s) => services.filter((o) => o !== s && o.name).map((o) => ({ name: o.name, vols: o.volumes.filter((v) => !v.from && v.name).map((v) => v.name) })).filter((o) => o.vols.length)
+  // On shared storage a volume is mounted by one service at a time.
+  const sharedOn = $derived(sys.info?.features?.shared_storage === true)
+  const storageOf = (s) => s.vstore.on || (sharedOn ? 'shared' : 'node')
+  const sharable = (s) => services.filter((o) => o !== s && o.name && storageOf(o) !== 'shared').map((o) => ({ name: o.name, vols: o.volumes.filter((v) => !v.from && v.name).map((v) => v.name) })).filter((o) => o.vols.length)
   const latencyBounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
   const strategies = [
     { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
@@ -804,6 +809,7 @@
       }
       if (dependsCycle(s)) e[`s${i}.deps`] = 'These services would wait for each other forever: remove one of the waits.'
       s.volumes.forEach((v, j) => {
+        if (!v.from && storageOf(s) === 'shared' && v.size_gb && !(Number.isInteger(+v.size_gb) && +v.size_gb >= 1 && +v.size_gb <= 100000)) e[`s${i}.v${j}`] = 'Size limit: 1–100000 GB, or empty for none.'
         if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
         else if (v.from) {
@@ -1056,7 +1062,7 @@
           ...(Object.keys(env).length ? { env } : {}), ...(x.inherit !== !img ? { inherit_env: x.inherit } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
           ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
-      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(v.from ? { from: v.from } : { ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}) }) }))
+      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(v.read_only ? { read_only: true } : {}), ...(v.from ? { from: v.from } : { ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}), ...(storageOf(s) === 'shared' || sharedOn ? { storage: storageOf(s) } : {}), ...(storageOf(s) === 'shared' && +v.size_gb ? { size_gb: +v.size_gb } : {}) }) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
@@ -1765,7 +1771,7 @@
                     </div>
                   {/if}
                   {#if all}
-                  <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
+                  <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : s.volumes.length ? `With volumes it runs one instance${storageOf(s) === 'shared' ? '' : ', on the node holding the data'}.` : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />{/if}
                     <label class="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-global" bind:checked={s.global} /> Run on every node</label>
                   </Field>
@@ -2653,6 +2659,20 @@
                         <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
                         <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '', from: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
                       </div>
+                      {#if s.volumes.some((v) => !v.from) && (sharedOn || storageOf(s) === 'shared')}
+                        <div class="mb-3">
+                          {#if s.vstore.fixed}
+                            <p class="text-[12.5px] text-muted">{storageOf(s) === 'shared' ? 'On shared storage: when its node is lost, the service starts on another one with its data.' : 'On a node\'s disk: the service runs only there.'} To change it, use Move volumes on the app's page.</p>
+                          {:else}
+                            <Field label="Storage" id="s{s.key}-vstore" hint={storageOf(s) === 'shared' ? 'Not tied to a node: when its node is lost, the service starts on another one with its data. Small writes are slower than on a disk.' : 'Fast, but tied to one node: when it is lost, the service waits for it.'}>
+                              <select id="s{s.key}-vstore" class="input" value={storageOf(s)} onchange={(e) => (s.vstore.on = e.currentTarget.value)}>
+                                <option value="shared">Shared storage</option>
+                                <option value="node">A node's disk</option>
+                              </select>
+                            </Field>
+                          {/if}
+                        </div>
+                      {/if}
                       {#each s.volumes as v, j}
                         <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_80px_auto] items-start gap-2">
                           <input class="input mono" bind:value={v.name} placeholder="uploads" aria-label="Volume name" aria-invalid={!!err(`s${i}.v${j}`)} />
@@ -2664,6 +2684,12 @@
                             <input type="checkbox" bind:checked={v.seed} /> Fill from the image when empty
                           </label>
                           {/if}
+                          <div class="col-span-4 -mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-muted">
+                            <label class="flex items-center gap-2" title="The service gets an error when it writes to the volume."><input type="checkbox" bind:checked={v.read_only} /> Read-only</label>
+                            {#if !v.from && storageOf(s) === 'shared'}
+                              <label class="flex items-center gap-2" title="Writes fail with “no space left on device” once the volume holds this much. Empty: no limit.">Size limit <input class="input h-7 w-24 py-0 text-[12px]" type="number" min="1" max="100000" bind:value={v.size_gb} placeholder="none" /> GB</label>
+                            {/if}
+                          </div>
                           {#if sharable(s).length || v.from}
                             <label class="col-span-4 -mt-1 flex items-center gap-2 text-[12px] text-muted">
                               <span>Shared from</span>

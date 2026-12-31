@@ -170,6 +170,11 @@ func (s *Server) driftTargets() ([]driftTarget, error) {
 		out = append(out, driftTarget{render.SystemNamespace, render.CrowdSecLAPIJob, "platform", "crowdsec"},
 			driftTarget{render.SystemNamespace, render.CrowdSecAgentJob, "platform", "crowdsec"})
 	}
+	if r, err := s.store.GetSharedStorage(store.Stale); err != nil {
+		return nil, err
+	} else if r != nil {
+		out = append(out, driftTarget{render.SystemNamespace, render.StorageCSIJob, "platform", "shared-storage"})
+	}
 	return out, nil
 }
 

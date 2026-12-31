@@ -141,6 +141,10 @@ type App struct {
 	// instance until the restore job ends (server/volumebackup.go). Set by
 	// the platform, never by a PUT.
 	Restoring *VolumeRestore `json:"restoring,omitempty"`
+	// VolumeMove is the last move of a service's volumes between a node and
+	// shared storage (volumestorage.go); its service runs no instance while
+	// it copies. Set by the platform, never by a PUT.
+	VolumeMove *VolumeMove `json:"volume_move,omitempty"`
 	// Restarted: a new value replaces every instance (a new job version,
 	// rolled out like any change; an image tagged latest is pulled again).
 	// Deploy hooks set it; a write without it keeps the stored one.
@@ -588,6 +592,14 @@ type Volume struct {
 	// service mounts (at its own Path) instead of a volume of its own
 	// (sharedvolumes.go).
 	From string `json:"from,omitempty"`
+	// Storage: where the data is: on one node ("" or "node") or on shared
+	// storage ("shared"), from where any node can mount it (volumestorage.go).
+	Storage string `json:"storage,omitempty"`
+	// ReadOnly: the service cannot write to it (one that shares it with From
+	// still may, and a seed still fills it).
+	ReadOnly bool `json:"read_only,omitempty"`
+	// SizeGB: the most it may hold, on shared storage only (0: no limit).
+	SizeGB int `json:"size_gb,omitempty"`
 }
 
 // VolumeName is the dynamic host volume behind a service volume. "." cannot
@@ -684,6 +696,7 @@ func (sv *Service) validate() []error {
 	if sv.Autoscale != nil {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
+	errs = append(errs, sv.validateStorage(pre)...)
 	errs = append(errs, sv.validateAutoSize(pre)...)
 	errs = append(errs, sv.validateGPU(pre)...)
 	errs = append(errs, sv.validateShutdown(pre)...)
@@ -710,7 +723,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateFiles(pre)...)
 	errs = append(errs, sv.validateEnv(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
-		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
+		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (one writer): set instances to 1"))
 	}
 	return errs
 }
@@ -856,6 +869,9 @@ type VolumeRestore struct {
 func (a *App) RestoringService(svc string) bool {
 	if a.Restoring != nil && (a.Restoring.Service == svc || a.borrowsFrom(svc, a.Restoring.Service)) {
 		return true // also a service sharing a volume of the one restored
+	}
+	if m := a.VolumeMove; m.Active() && (m.Service == svc || a.borrowsFrom(svc, m.Service)) {
+		return true
 	}
 	return slices.ContainsFunc(a.Filling, func(o string) bool { return o == svc || a.borrowsFrom(svc, o) })
 }

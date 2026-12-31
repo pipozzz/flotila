@@ -706,6 +706,9 @@ func (s *Server) reconcileOnce() {
 		if err == nil && a.Restoring != nil {
 			s.finishVolumeRestore(a)
 		}
+		if err == nil && a.VolumeMove != nil {
+			s.stepVolumeMove(a)
+		}
 		if err != nil || a.Source == nil {
 			continue
 		}

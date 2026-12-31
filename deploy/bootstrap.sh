@@ -592,12 +592,34 @@ AGENT_POLICY='namespace "default" {
     path "flotila/cluster/netiso/nodes/*" {
       capabilities = ["read", "write"]
     }
+    path "flotila/cluster/storage/nodes/*" {
+      capabilities = ["read"]
+    }
+    path "flotila/cluster/storage/reports/*" {
+      capabilities = ["read", "write"]
+    }
+  }
+}'
+# The database servers of shared storage (storage-server.sh) are not nodes.
+# Their bundle has no certificates of Nomad; flotila itself cannot read it.
+# STORAGE_POLICY: to join, and then the token of those servers for good.
+STORAGE_POLICY='namespace "default" {
+  variables {
+    path "bootstrap/join-storage" {
+      capabilities = ["read"]
+    }
+    path "flotila/cluster/storage/servers/*" {
+      capabilities = ["read"]
+    }
+    path "flotila/cluster/storage/reports/*" {
+      capabilities = ["read", "write"]
+    }
   }
 }'
 agent_token_ensure() { # needs NOMAD_TOKEN (management); sets AGENT_TOKEN
 	f=$(mktemp)
 	printf '%s\n' "$AGENT_POLICY" >"$f"
-	nomad acl policy apply -description "flotila node agents: upgrade operations, network isolation" flotila-agent "$f" >/dev/null
+	nomad acl policy apply -description "flotila node agents: upgrades, network isolation, shared storage" flotila-agent "$f" >/dev/null
 	rm -f "$f"
 	AGENT_TOKEN=$(cat "$ETC/nomad-agent.token" 2>/dev/null || true)
 	if [ -z "$AGENT_TOKEN" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $AGENT_TOKEN" >/dev/null; then
@@ -683,6 +705,35 @@ put_client_bundle() {
 		die "could not store the client join bundle"
 }
 
+# storage_join: what flotila needs to add a database server of shared storage:
+# the bundle, and a binding rule that lets only the join JWTs flotila signs for
+# such servers (subject shared-storage:<name>) read it.
+storage_join() {
+	f=$(mktemp)
+	printf '%s\n' "$STORAGE_POLICY" >"$f"
+	nomad acl policy apply -description "flotila shared storage: database servers" flotila-storage-server "$f" >/dev/null
+	rm -f "$f"
+	st=$(cat "$ETC/nomad-storage.token" 2>/dev/null || true)
+	if [ -z "$st" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $st" >/dev/null; then
+		st=$(nomad acl token create -name "flotila storage servers" -policy flotila-storage-server -json | jq -r .SecretID) ||
+			die "could not create the storage servers' token"
+		(umask 077; printf '%s\n' "$st" >"$ETC/nomad-storage.token")
+	fi
+	jq -n --arg consul_key "$CONSUL_KEY" --arg consul_agent_token "$CONSUL_AGENT_TOKEN" \
+		--arg consul_token "$(cat "$ETC/consul-storage.token")" --arg nomad_token "$st" \
+		--arg consul_version "$(dpkg-query -W -f '${Version}' consul | sed 's/-[0-9]*$//')" \
+		--rawfile nomad_ca "$TLSD/nomad-ca.pem" --rawfile consul_ca "$TLSD/consul-ca.pem" \
+		'{Items: $ARGS.named}' | ncurl /v1/var/bootstrap/join-storage -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+		die "could not store the storage servers' bundle"
+	if [ "$(printf '%s' "$1" | jq '[.[] | select(.AuthMethod == "flotila-join" and .BindName == "flotila-storage-server")] | length')" = 0 ]; then
+		jq -n '{AuthMethod: "flotila-join", BindType: "policy", BindName: "flotila-storage-server",
+			Selector: "value.node matches \"^shared-storage:\"",
+			Description: "flotila join JWTs of shared storage servers"}' |
+			ncurl /v1/acl/binding-rule -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+			die "could not create the storage servers' binding rule"
+	fi
+}
+
 # What flotila's cluster autoscaling and Add node need to join a client: the
 # pin, the script ref, and (#572) an ECDSA P-256 key flotila signs short-lived join
 # JWTs with. The Nomad JWT auth method flotila-join trusts its public half; its
@@ -735,13 +786,18 @@ autoscale_join() {
 		printf '%s' "$m" | ncurl /v1/acl/auth-method -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null
 	fi || die "could not set up the join auth method"
 	rules=$(ncurl /v1/acl/binding-rules -H "X-Nomad-Token: $NOMAD_TOKEN") || die "could not list the binding rules"
-	if [ "$(printf '%s' "$rules" | jq '[.[] | select(.AuthMethod == "flotila-join")] | length')" = 0 ]; then
+	if [ "$(printf '%s' "$rules" | jq '[.[] | select(.AuthMethod == "flotila-join" and .BindName == "flotila-join-client")] | length')" = 0 ]; then
 		jq -n '{AuthMethod: "flotila-join", BindType: "policy", BindName: "flotila-join-client",
 			Description: "flotila join JWTs: read the client join bundle"}' |
 			ncurl /v1/acl/binding-rule -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
 			die "could not create the join binding rule"
 	fi
-	jq -n --arg jwt_key "$key" --arg pin "$pin" --arg script "$url" \
+	storage=''
+	if [ "$CACL" = 1 ]; then
+		storage_join "$rules"
+		storage=${url%bootstrap.sh}storage-server.sh
+	fi
+	jq -n --arg jwt_key "$key" --arg pin "$pin" --arg script "$url" --arg storage_script "$storage" \
 		'{Items: $ARGS.named}' | ncurl /v1/var/flotila/cluster/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
 		die "could not store the autoscaling join settings"
 	# The long-lived token of older runs: revoked once the key is stored
@@ -1661,6 +1717,16 @@ fi
 systemctl restart flotila-docker-link.service ||
 	warn "flotila-docker-link.service failed: the log collector and CrowdSec agents cannot read Docker here (host volume flotila-docker)"
 
+# flotila-storage: the socket of shared storage's daemon (the node agent
+# installs it once shared storage is set up). Nomad starts only when the
+# directory of a host volume is there, so it is made at every boot.
+tmp=$(mktemp)
+echo '# Written by flotila bootstrap.sh
+d /run/flotila-storage 0700 root root
+d /run/flotila-storage/csi 0700 root root' >"$tmp"
+install_file "$tmp" /etc/tmpfiles.d/flotila-storage.conf 0644 && hostvol_changed=1
+systemd-tmpfiles --create /etc/tmpfiles.d/flotila-storage.conf
+
 # A connection to a machine that died without a word is given up after about
 # 13 s, not 15 minutes: Nomad and Consul then use another server. Only the
 # host's own connections, containers have their settings.
@@ -1831,6 +1897,11 @@ EOF
   host_volume "flotila-docker" {
     path      = "$DOCKER_LINK_DIR"
     read_only = true
+  }
+  # The socket of shared storage's daemon, for its CSI plugin.
+  host_volume "flotila-storage" {
+    path      = "/run/flotila-storage/csi"
+    read_only = false
   }
 }
 
@@ -2035,14 +2106,15 @@ install_agent() {
 # Carries out what flotila asks in the Nomad variable
 # flotila/cluster/ops/<node id>, once per operation, and reports in
 # flotila/cluster/agents/<node id>. It also applies the network isolation
-# rules of flotila/cluster/netiso/rules (below). Only two operations exist:
+# rules of flotila/cluster/netiso/rules and runs the daemon of shared storage
+# as flotila/cluster/storage/nodes/<node id> says (below). Two operations:
 #   hashicorp  install these Nomad/Consul package versions, restart them
 #   flotila    run bootstrap.sh of a flotila release (--version on the
 #              first node), from the release on GitHub
 # Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
 # /etc/flotila/agent.env override the script and add options (tests).
 set -u
-AGENT_VERSION=3
+AGENT_VERSION=4
 # shellcheck disable=SC1091
 . /etc/flotila/agent.env
 LIB=/var/lib/flotila-agent
@@ -2364,6 +2436,143 @@ netiso_step() {
 	fi
 }
 
+# --- shared storage (flotila/cluster/storage) ---
+# The daemon that mounts shared volumes is a systemd service outside Nomad, so
+# neither Nomad's nor its own restart touches a mount. flotila gives this node
+# its sign-in and a release's version; the programs come from the releases on
+# GitHub, checked against checksums. FLOTILA_AGENT_STORAGE_BIN in agent.env is
+# a flotila binary to use instead (tests).
+JUICEFS=1.3.4
+JUICEFS_SHA_amd64=98111cc7a67660eee9dd35915c0d33529e519282c9a5adf44c85a9e6dabfa676
+JUICEFS_SHA_arm64=4128460e837d75fb5dda1dbaeeee1546f09825f511087cb83a9d718fabe9fcb7
+SF=/etc/flotila/storage SF_BIN=/usr/local/lib/flotila SF_ERR='' SF_WAS='' SF_SENT=0 SF_RETRY=0
+sf_put() { # DST < content: 0 if it changed
+	cat >"$1.new"
+	if cmp -s "$1.new" "$1"; then
+		rm -f "${1:?}.new"
+		return 1
+	fi
+	mv "$1.new" "$1"
+}
+sf_report() { # STATE
+	now=$(date +%s)
+	[ "$1 $SF_ERR" != "$SF_WAS" ] || [ $((now - SF_SENT)) -ge 120 ] || return 0
+	SF_WAS="$1 $SF_ERR" SF_SENT=$now
+	jq -n --arg state "$1" --arg message "$SF_ERR" --arg version "$(cat $SF_BIN/flotila.version 2>/dev/null)" \
+		--arg juicefs "$(cat $SF_BIN/juicefs.version 2>/dev/null)" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' |
+		api "/v1/var/flotila/cluster/storage/reports/$ID" -X PUT --data-binary @- >/dev/null || true
+}
+# sf_unpack URL SHA256 PROGRAM VERSION: one program of a .tar.gz
+sf_unpack() {
+	d=$(mktemp -d "$SF_BIN/tmp.XXXXXX") || { SF_ERR="cannot write to $SF_BIN"; return 1; }
+	if ! curl -fsSL --max-time 300 "$1" -o "$d/a.tgz"; then
+		SF_ERR="cannot download $1"
+	elif [ "$(sha256sum "$d/a.tgz" | cut -d ' ' -f 1)" != "$2" ]; then
+		SF_ERR="wrong checksum: $1"
+	elif ! tar -xzf "$d/a.tgz" -C "$d" "$3"; then
+		SF_ERR="cannot unpack $1"
+	else
+		chown root:root "$d/$3" && chmod 0755 "$d/$3" && mv "$d/$3" "$SF_BIN/$3" && printf '%s\n' "$4" >"$SF_BIN/$3.version"
+	fi
+	rm -rf "${d:?}"
+	[ -z "$SF_ERR" ]
+}
+sf_install() { # VERSION: sets SF_NEW when the daemon's program changed
+	mkdir -p "$SF_BIN"
+	if ! command -v fusermount3 >/dev/null; then
+		apt-get update -qq >/dev/null 2>&1
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends fuse3 >/dev/null 2>&1 || { SF_ERR='cannot install the package fuse3'; return 1; }
+	fi
+	arch=$(dpkg --print-architecture)
+	if [ "$(cat "$SF_BIN/juicefs.version" 2>/dev/null)" != "$JUICEFS" ]; then
+		case $arch in amd64) sum=$JUICEFS_SHA_amd64 ;; arm64) sum=$JUICEFS_SHA_arm64 ;; *) SF_ERR="no JuiceFS for $arch"; return 1 ;; esac
+		sf_unpack "https://github.com/juicedata/juicefs/releases/download/v$JUICEFS/juicefs-$JUICEFS-linux-$arch.tar.gz" "$sum" juicefs "$JUICEFS" || return 1
+	fi
+	if [ -n "${FLOTILA_AGENT_STORAGE_BIN:-}" ]; then
+		cmp -s "$FLOTILA_AGENT_STORAGE_BIN" "$SF_BIN/flotila" && return 0
+		install -m 0755 "$FLOTILA_AGENT_STORAGE_BIN" "$SF_BIN/flotila.new" && mv "$SF_BIN/flotila.new" "$SF_BIN/flotila" && SF_NEW=1
+		return
+	fi
+	[ "$(cat "$SF_BIN/flotila.version" 2>/dev/null)" != "$1" ] || return 0
+	if ! semver "$1"; then
+		[ -x "$SF_BIN/flotila" ] && return 0 # a control plane between releases
+		SF_ERR='the control plane is not a release: no program to download'
+		return 1
+	fi
+	rel=https://github.com/$FLOTILA_REPO/releases/download/v$1 name=flotila_$1_linux_$arch.tar.gz
+	sum=$(curl -fsSL --max-time 60 "$rel/SHA256SUMS" | awk -v n="$name" '$2 == n { print $1 }')
+	[ -n "$sum" ] || { SF_ERR="no checksum of $name in $rel/SHA256SUMS"; return 1; }
+	sf_unpack "$rel/$name" "$sum" flotila "$1" && SF_NEW=1
+}
+storage_step() {
+	(umask 077; mkdir -p "$SF"; : >"$SF/signin")
+	code=$(apiraw "/v1/var/flotila/cluster/storage/nodes/$ID" -o "$SF/signin") || code=000
+	if [ "$code" = 404 ] && [ -f "$SF/node.json" ] && ! grep -q "^JuiceFS:[^ ]* $NOMAD_DATA/client/csi/node/flotila-shared/" /proc/mounts; then
+		systemctl disable -q --now flotila-storage.socket flotila-storage.service # shared storage was removed
+		rm -f "${SF:?}/node.json"
+	fi
+	if [ "$code" != 200 ] || [ "$(jq -r '.Items.ready // empty' "$SF/signin")" != true ]; then
+		rm -f "${SF:?}/signin"
+		return
+	fi
+	SF_NEW='' SF_ERR=''
+	if [ "$(date +%s)" -lt "$SF_RETRY" ]; then
+		SF_ERR=${SF_WAS#* }
+	elif ! sf_install "$(jq -r '.Items.version // empty' "$SF/signin")"; then
+		SF_RETRY=$(($(date +%s) + 300))
+	fi
+	umask 077
+	! jq -r .Items.ca "$SF/signin" | sf_put "$SF/ca.pem" || SF_NEW=1
+	! jq -S --arg h "$NOMAD_DATA/client/csi/node/flotila-shared" '.Items.config | fromjson | . + {host_dir: $h}' "$SF/signin" | sf_put "$SF/node.json" || SF_NEW=1
+	umask 022
+	rm -f "${SF:?}/signin"
+	sf_unit=''
+	sf_put /etc/systemd/system/flotila-storage.socket <<UNIT && sf_unit=1
+[Unit]
+Description=flotila shared storage: the mounts' way to the metadata database
+
+[Socket]
+# systemd keeps it while the daemon restarts: connections wait, not fail.
+ListenStream=127.0.0.1:6432
+Backlog=4096
+
+[Install]
+WantedBy=sockets.target
+UNIT
+	sf_put /etc/systemd/system/flotila-storage.service <<UNIT && sf_unit=1
+[Unit]
+Description=flotila shared storage: mounts the volumes of this node
+Requires=flotila-storage.socket
+After=network-online.target flotila-storage.socket
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=$SF_BIN/flotila storage-node $SF/node.json
+Restart=always
+RestartSec=2
+# The mounts are processes of their own: a restart leaves them alone.
+KillMode=process
+OOMPolicy=continue
+OOMScoreAdjust=-500
+LimitNOFILE=1048576
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+	if [ -n "$sf_unit" ]; then
+		systemctl daemon-reload
+		SF_NEW=1
+	fi
+	if [ -x "$SF_BIN/flotila" ] && [ -x "$SF_BIN/juicefs" ]; then
+		systemctl enable -q flotila-storage.socket flotila-storage.service
+		if [ -n "$SF_NEW" ] || ! systemctl is-active -q flotila-storage; then systemctl restart flotila-storage; fi
+	fi
+	[ -n "$SF_ERR" ] || systemctl is-active -q flotila-storage || SF_ERR='the daemon does not start: journalctl -u flotila-storage'
+	if [ -n "$SF_ERR" ]; then sf_report error; else sf_report running; fi
+}
+
 ID=''
 until ID=$(cat "$NOMAD_DATA/client/client-id" 2>/dev/null) && [ -n "$ID" ]; do sleep 5; done
 if [ -f "$LIB/state" ]; then
@@ -2392,6 +2601,7 @@ while :; do
 		fi
 	fi
 	[ -z "$REEXEC" ] || exec /usr/local/sbin/flotila-agent
+	[ "$LAST_OPS" != "$now" ] || storage_step
 	netiso_step
 	[ "$(date +%s)" -gt "$now" ] || sleep 1 # never a busy loop
 done
@@ -2413,7 +2623,7 @@ AGENT
 	tmp=$(mktemp)
 	cat >"$tmp" <<'UNIT'
 [Unit]
-Description=flotila node agent (upgrades, network isolation)
+Description=flotila node agent (upgrades, network isolation, shared storage)
 After=network-online.target nomad.service docker.service
 
 [Service]
@@ -2505,6 +2715,15 @@ session_prefix "" { policy = "write" }
 key_prefix "flotila/caddytls/" { policy = "write" }'
 	acl_token "$CONSUL_AGENT_TOKEN" "flotila agents" flotila-agents
 	acl_token "$(cat "$ETC/consul-edge.token")" "flotila edge" flotila-edge
+	# Patroni on shared storage's database servers keeps its lock there.
+	acl_policy flotila-storage "shared storage: Patroni's keys in flotila/storage/ with locks" '
+agent_prefix "" { policy = "read" }
+node_prefix "" { policy = "read" }
+service_prefix "" { policy = "read" }
+session_prefix "" { policy = "write" }
+key_prefix "flotila/storage/" { policy = "write" }'
+	[ -s "$ETC/consul-storage.token" ] || (umask 077; cat /proc/sys/kernel/random/uuid >"$ETC/consul-storage.token")
+	acl_token "$(cat "$ETC/consul-storage.token")" "flotila shared storage" flotila-storage
 	CONSUL_HTTP_TOKEN=$CMGMT consul acl token update -id 00000000-0000-0000-0000-000000000002 \
 		-description "Anonymous Token" -policy-name flotila-anonymous >/dev/null
 	# Workload identity for job services (Nomad 1.10+ has no other way).

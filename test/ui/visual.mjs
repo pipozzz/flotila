@@ -88,6 +88,7 @@ const pages = [
   { name: 'cluster', route: '#/cluster' },
   { name: 'cluster-capacity', route: '#/cluster', click: '#pool-workers summary', scroll: '#h-capacity' },
   { name: 'edge', route: '#/edge' },
+  { name: 'storage', route: '#/storage' },
   { name: 'components', route: '#/components' },
   { name: 'autoscaling', route: '#/autoscaling' },
   { name: 'autoscaling-group', route: '#/autoscaling/workers' },

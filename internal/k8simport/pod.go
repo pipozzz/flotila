@@ -38,7 +38,11 @@ func (c *conv) volumes(subj string, w *workload, ct, s, top map[string]any) {
 			if sub != "" {
 				c.warn(subj, "volume %s: subPath %s dropped, the whole volume is mounted at %s", name, sub, target)
 			}
-			vols = append(vols, map[string]any{"type": "volume", "source": src, "target": target, "volume": map[string]any{"nocopy": true}})
+			vol := map[string]any{"type": "volume", "source": src, "target": target, "volume": map[string]any{"nocopy": true}}
+			if mm["readOnly"] == true {
+				vol["read_only"] = true
+			}
+			vols = append(vols, vol)
 			tv := asMap(top["volumes"])
 			if tv == nil {
 				tv = map[string]any{}

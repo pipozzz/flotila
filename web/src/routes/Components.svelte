@@ -41,7 +41,7 @@
   const problems = $derived((list ?? []).filter((c) => c.health === 'down' || c.health === 'degraded').length)
   const docs = (p) => 'https://flotila.dev' + p
   const runCmd = (c) => `nomad job run ${c.spec}`
-  const managedLink = { edge: href.edge() }
+  const managedLink = { edge: href.edge(), storage: href.storage() }
 
   let installKey = $state(null)
   let installOpen = $state(false)

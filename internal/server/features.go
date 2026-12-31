@@ -33,6 +33,8 @@ type sysFeatures struct {
 	Access bool `json:"access"`
 	// Builds: there is a build registry to push to (git builds, uploads).
 	Builds bool `json:"builds"`
+	// SharedStorage: volumes that are not tied to a node can be made.
+	SharedStorage bool `json:"shared_storage"`
 	// Rollouts: a rollout the caller may see exists.
 	Rollouts bool `json:"rollouts"`
 	// Watches: an image watch the caller may see exists.
@@ -47,7 +49,7 @@ type sysFeatures struct {
 // featureFacts: what the features are worked out from, the same for
 // every caller (cached per replica).
 type featureFacts struct {
-	Logs, Traces, Autoscaling, Builds bool
+	Logs, Traces, Autoscaling, Builds, SharedStorage bool
 	// Protected and Access: per project; Unknown: the projects could not
 	// be read (every project fact counts as true then).
 	Protected, Access map[string]bool
@@ -63,7 +65,7 @@ type featureFacts struct {
 
 // featuresFor narrows the facts to what the caller may know.
 func featuresFor(id identity, f featureFacts) sysFeatures {
-	out := sysFeatures{Logs: f.Logs, Traces: f.Traces, Builds: f.Builds}
+	out := sysFeatures{Logs: f.Logs, Traces: f.Traces, Builds: f.Builds, SharedStorage: f.SharedStorage}
 	if id.Role.Allows(auth.Admin) {
 		out.Autoscaling = f.Autoscaling
 	}
@@ -145,9 +147,10 @@ func (s *Server) featureFacts() featureFacts {
 		return s.feats.facts
 	}
 	f := featureFacts{
-		Logs:   LogsAddr != "" || s.serviceRegistered(LogsService),
-		Traces: TracesAddr != "" || s.serviceRegistered(TracesService),
-		Builds: s.buildsOn(),
+		Logs:          LogsAddr != "" || s.serviceRegistered(LogsService),
+		Traces:        TracesAddr != "" || s.serviceRegistered(TracesService),
+		Builds:        s.buildsOn(),
+		SharedStorage: s.sharedUsable(),
 	}
 	clouds, err1 := s.store.ListClouds()
 	groups, err2 := s.store.ListGroups()

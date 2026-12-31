@@ -342,11 +342,16 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
 		tg.Volumes = map[string]*api.VolumeRequest{}
 		for _, v := range sv.Volumes {
+			if v.Shared() {
+				tg.Volumes[v.Name] = csiRequest(v.Name, a.VolumeName(sv.Name, v.Name), false)
+				task.VolumeMounts = append(task.VolumeMounts, volumeMount(v))
+				continue
+			}
 			tg.Volumes[v.Name] = &api.VolumeRequest{
 				Name: v.Name, Type: "host", Source: a.VolumeSource(sv.Name, v),
 				AccessMode: volumeAccessMode(a, sv.Name, v), AttachmentMode: "file-system",
 			}
-			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
+			task.VolumeMounts = append(task.VolumeMounts, volumeMount(v))
 		}
 	}
 	if sv.Staged() && len(sv.Volumes) == 0 {
@@ -1243,4 +1248,14 @@ func extraPortServices(a *app.App, sv *app.Service) []*api.Service {
 		out = append(out, s)
 	}
 	return out
+}
+
+// volumeMount mounts a service's volume. Read-only only in the app's task:
+// the group's claim stays a writer's, the seed task fills the volume.
+func volumeMount(v app.Volume) *api.VolumeMount {
+	m := &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)}
+	if v.ReadOnly { // left out otherwise: jobs from before stay the same
+		m.ReadOnly = ptr(true)
+	}
+	return m
 }
