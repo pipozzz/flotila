@@ -9,7 +9,7 @@
   import { api } from '../lib/api.js'
   import { ranges, fmtValue } from '../lib/metrics.js'
 
-  let { kind, id = '' } = $props() // kind: apps | addons | cluster
+  let { kind, id = '' } = $props() // kind: apps | addons | cluster | storage
   let range = $state(stored() ?? '1h')
   let h = $state(null)
   let error = $state('')
@@ -38,15 +38,16 @@
     const t = setInterval(() => !document.hidden && load(), 60000)
     return () => { alive = false; clearInterval(t) }
   })
+  const whole = $derived(kind === 'cluster' || kind === 'storage')
   const last = (s) => s.points.at(-1)?.[1]
-  // Deploy markers: apps and databases (not the cluster).
-  const marks = chartMarkers(() => (kind !== 'cluster' && h ? { kind, id, start: h.start, end: h.end } : null))
+  // Deploy markers: apps and databases (not the cluster or its storage).
+  const marks = chartMarkers(() => (!whole && h ? { kind, id, start: h.start, end: h.end } : null))
 </script>
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-  <p class="text-[12.5px] text-muted">{kind === 'cluster' ? 'Per node, and the edge in total.' : kind === 'apps' ? 'Per service; requests, errors, latency and traffic from the edge for services with domains.' : 'The database instance.'}</p>
+  <p class="text-[12.5px] text-muted">{kind === 'cluster' ? 'Per node, and the edge in total.' : kind === 'storage' ? 'The database servers, the bucket and the volumes in total.' : kind === 'apps' ? 'Per service; requests, errors, latency and traffic from the edge for services with domains.' : 'The database instance.'}</p>
   <div class="flex items-center gap-2">
-    {#if kind !== 'cluster'}<MarkersToggle error={marks.error} count={h ? marks.list.length : null} />{/if}
+    {#if !whole}<MarkersToggle error={marks.error} count={h ? marks.list.length : null} />{/if}
     <div class="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label="Time range">
       {#each ranges as r (r)}
         <button type="button" aria-pressed={range === r} onclick={() => pick(r)}

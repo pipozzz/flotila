@@ -503,9 +503,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/cluster/maintenance/{id}/end", s.need(A, s.endNodeMaint))
 	mux.HandleFunc("DELETE /api/cluster/maintenance/{id}", s.need(A, s.deleteNodeMaint))
 	mux.HandleFunc("GET /api/cluster/upgrade", s.need(A, s.getUpgrade))
-	mux.HandleFunc("GET /api/cluster/network-isolation", s.need(A, s.getNetiso)) // settings, dry run per project, nodes
-	mux.HandleFunc("PUT /api/cluster/network-isolation", s.need(A, s.putNetiso)) // mode off/audit/enforce, trusted jobs
-	mux.HandleFunc("GET /api/shared-storage", s.need(A, s.getSharedStorage))     // database servers, nodes, volumes
+	mux.HandleFunc("GET /api/cluster/network-isolation", s.need(A, s.getNetiso))   // settings, dry run per project, nodes
+	mux.HandleFunc("PUT /api/cluster/network-isolation", s.need(A, s.putNetiso))   // mode off/audit/enforce, trusted jobs
+	mux.HandleFunc("GET /api/shared-storage", s.need(A, s.getSharedStorage))       // database servers, nodes, volumes
+	mux.HandleFunc("GET /api/shared-storage/metrics", s.need(A, s.storageHistory)) // ?range=
 	mux.HandleFunc("PUT /api/shared-storage", s.need(A, s.putSharedStorage))
 	mux.HandleFunc("DELETE /api/shared-storage", s.need(A, s.deleteSharedStorage))
 	mux.HandleFunc("POST /api/shared-storage/servers", s.need(A, s.addStorageServer))                 // the command that installs a database server

@@ -125,8 +125,8 @@ func TestStorageHosts(t *testing.T) {
 	rec := managedRecord(t, now)
 	run := func(reports map[string]map[string]string) string {
 		var out []string
-		add := func(l string) func(string, ...any) {
-			return func(f string, a ...any) { out = append(out, l+fmt.Sprintf(f, a...)) }
+		add := func(l string) problemFunc {
+			return func(_, f string, a ...any) { out = append(out, l+fmt.Sprintf(f, a...)) }
 		}
 		storageHosts(rec, reports, now, add("fail "), add("warn "))
 		return strings.Join(out, "\n")
@@ -147,7 +147,7 @@ func TestStorageHosts(t *testing.T) {
 	full["disk_free"], full["backup"] = "5", fmt.Sprint(now.Add(-30*time.Hour).Unix())
 	old["backup"] = ""
 	s := run(map[string]map[string]string{"storage-1": full, "storage-2": old})
-	for _, want := range []string{"fail database server storage-1 has 5%", "storage-2 has not reported", "last backup of the metadata"} {
+	for _, want := range []string{"warn database server storage-1 has 5%", "storage-2 has not reported", "last backup of the metadata"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("no %q in\n%s", want, s)
 		}

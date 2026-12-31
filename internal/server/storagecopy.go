@@ -254,19 +254,19 @@ type storageCopyView struct {
 	KeepDays int    `json:"keep_days"`
 }
 
-func (s *Server) storageCopyView(rec *store.SharedStorage, held int64, warn func(string, ...any)) *storageCopyView {
+func (s *Server) storageCopyView(rec *store.SharedStorage, held int64, warn problemFunc) *storageCopyView {
 	if !copiesFiles(rec) {
 		return nil
 	}
 	cr, err := s.store.GetStorageCopy()
 	if err != nil {
-		warn("the copy of the files: %v", err)
+		warn("copy", "the copy of the files: %v", err)
 		return nil
 	}
 	v := &storageCopyView{StorageCopy: cr, Bucket: storageCopyPrefix(rec), KeepDays: render.StorageCopyKeepDays}
 	jobs, err := s.storageCopyRuns()
 	if err != nil {
-		warn("the copy of the files: %v", err)
+		warn("copy", "the copy of the files: %v", err)
 		return v
 	}
 	v.Running = slices.ContainsFunc(jobs, func(j *api.JobListStub) bool { return j.Status != "dead" })
@@ -276,15 +276,15 @@ func (s *Server) storageCopyView(rec *store.SharedStorage, held int64, warn func
 	}
 	switch {
 	case cr.Restoring():
-		warn("files are being restored from the copy")
+		warn("", "files are being restored from the copy")
 	case cr.Restore != nil && cr.Restore.Status == "failed":
-		warn("the restore of the files failed and copying is stopped until one succeeds: %s", cr.Restore.Error)
+		warn("copy", "the restore of the files failed and copying is stopped until one succeeds: %s", cr.Restore.Error)
 	case cr.LastRun != nil && cr.LastRun.Status == "failed":
-		warn("the last copy of the files to the second bucket failed: %s", cr.LastRun.Error)
+		warn("copy", "the last copy of the files to the second bucket failed: %s", cr.LastRun.Error)
 	case !v.Running && filesMissing(cr, held):
-		warn("files are missing in the bucket: it holds %s, the volumes %s; restore them from the copy", humanBytes(cr.LastOK.Bytes), humanBytes(held))
+		warn("copy", "files are missing in the bucket: it holds %s, the volumes %s; restore them from the copy", humanBytes(cr.LastOK.Bytes), humanBytes(held))
 	case !v.Running && !last.IsZero() && time.Since(last) > storageCopyLate, cr.LastOK != nil && time.Since(last) > storageCopySlow:
-		warn("the files have not been copied to the second bucket since %s", last.Format(time.RFC3339))
+		warn("copy", "the files have not been copied to the second bucket since %s", last.Format(time.RFC3339))
 	}
 	return v
 }

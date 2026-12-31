@@ -501,8 +501,12 @@ GET    /api/shared-storage       configured, servers, user, endpoint, region, bu
                                  bytes, unused: no app has it); with managed also hosts,
                                  backup (without keys) and installed (each server flotila
                                  installs: state, role, versions, last_backup, backup_error,
-                                 disk); copy (of the files to the second bucket: running,
+                                 disk, load); database_ms and s3_ms (how long a commit and a
+                                 request to the bucket take); copy (of the files to the second bucket: running,
                                  last_run, last_ok, restore) (admin); see [Shared storage](/guide/shared-storage)
+GET    /api/shared-storage/metrics   ?range=1h|6h|24h|7d|15d: charts of its response times, the
+                                 volumes' size, the standby's lag and the database servers' CPU,
+                                 memory and disk, in the format of the metrics history (admin)
 PUT    /api/shared-storage       {"servers":["10.0.0.31","10.0.0.32"],"user","password","ca":"<PEM>",
                                  "endpoint","region","bucket","access_key","secret_key"}: signs in
                                  and writes a test object before saving (422); omitted secrets and

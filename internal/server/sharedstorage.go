@@ -53,6 +53,10 @@ type sharedConn struct {
 
 	initMu sync.Mutex
 	ready  bool // the schema is there
+
+	probeMu sync.Mutex
+	probed  time.Time
+	last    storageProbe
 }
 
 type sharedStorageState struct {
@@ -61,6 +65,7 @@ type sharedStorageState struct {
 	sharedConn *sharedConn
 	sharedRead time.Time
 	sharedErr  string // the fence's last error, logged once
+	sharedSeen sharedSeen
 	// sharedPrimary makes the follower (tests: other ports).
 	sharedPrimary func(servers []string, ca string) *sharedfs.Primary
 }
@@ -255,6 +260,7 @@ func storageRole(node string) string { return "node_" + strings.ReplaceAll(node,
 // sharedSyncOnce keeps the plugin, the nodes' sign-ins and the servers'
 // addresses in line with the cluster.
 func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
+	pruneStorage(now)
 	if s.writable() != nil {
 		return nil
 	}
@@ -285,6 +291,7 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 			return nil // none installed yet
 		}
 	}
+	s.exportStorage(ctx)
 	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
 }
 
@@ -479,6 +486,9 @@ type sharedStorageView struct {
 	Copy      *storageCopyView   `json:"copy,omitempty"`
 	// Repository: the cluster's backup repository, for the backup.
 	Repository *storageRepoView `json:"repository,omitempty"`
+	storageProbe
+	issues []storageIssue // the problems alerts watch (storagemonitor.go)
+	unread []string       // keys of issues not looked at this time
 }
 
 func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
@@ -491,13 +501,19 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 	}
 	v := &sharedStorageView{Configured: true, SharedStorage: rec, Status: "ok", Repository: s.storageRepoView()}
 	var fails, warns []string
-	fail := func(f string, a ...any) { fails = append(fails, fmt.Sprintf(f, a...)) }
-	warn := func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) }
+	fail := func(key, f string, a ...any) {
+		fails = append(fails, fmt.Sprintf(f, a...))
+		v.issue(key, fails[len(fails)-1], true)
+	}
+	warn := func(key, f string, a ...any) {
+		warns = append(warns, fmt.Sprintf(f, a...))
+		v.issue(key, warns[len(warns)-1], false)
+	}
 	if v.CAExpires = caExpiry(rec.CA); time.Until(v.CAExpires) < sharedCertWarn {
-		warn("the database servers' CA expires on %s", v.CAExpires.Format(time.DateOnly))
+		warn("ca", "the database servers' CA expires on %s", v.CAExpires.Format(time.DateOnly))
 	}
 	if rec.Backup != nil && rec.Backup.Repository && v.Repository.Reason != "" {
-		warn("the backup still goes to %s, no longer to the cluster's backup repository: %s", rec.Backup.Bucket, v.Repository.Reason)
+		warn("", "the backup still goes to %s, no longer to the cluster's backup repository: %s", rec.Backup.Bucket, v.Repository.Reason)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -505,26 +521,27 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 	names := map[string]string{}
 	nodes, _, nerr := s.nomad.Nodes().List((&api.QueryOptions{AllowStale: true}).WithContext(ctx))
 	if nerr != nil {
-		warn("nodes: %v", nerr)
+		warn("", "nodes: %v", nerr)
 	}
 	for _, n := range nodes {
 		names[n.ID] = n.Name
 	}
 	reports, rerr := s.store.StorageReports()
 	if rerr != nil {
-		warn("reports: %v", rerr)
+		warn("", "reports: %v", rerr)
 	}
 	if rec.Managed {
 		v.Installed = storageHosts(rec, reports, time.Now(), fail, warn)
 	}
 	if c == nil {
-		fail("%v", err)
+		fail("database", "%v", err)
 	} else if rec.Managed && len(rec.Servers) == 0 {
 		// storageHosts said so
 	} else {
 		known, dbErr := s.sharedDatabase(ctx, rec, c, v, names)
 		if dbErr != nil {
-			fail("the metadata database: %v; mounted volumes cannot write until it is back", dbErr)
+			fail("database", "the metadata database: %v; mounted volumes cannot write until it is back", dbErr)
+			v.unread = append(v.unread, "standby", "volume/")
 		} else {
 			streaming := 0
 			for _, m := range v.Members {
@@ -532,18 +549,26 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 				case m.Role != "leader" && m.State == "streaming":
 					streaming++
 				case m.State != "running" && m.State != "streaming":
-					warn("database server %s (%s) is %s", m.Name, m.Host, m.State)
+					warn("server/"+m.Name, "database server %s (%s) is %s", m.Name, m.Host, m.State)
 				}
 			}
 			if streaming == 0 {
-				warn("no standby database server follows the primary: losing the primary now stops every shared volume")
+				key := "standby"
+				if len(rec.Servers) < 2 {
+					key = "" // there never was one
+				}
+				warn(key, "no standby database server follows the primary: losing the primary now stops every shared volume")
 			}
+		}
+		v.storageProbe = c.probe(ctx, rec, dbErr == nil)
+		if v.S3Error != "" {
+			fail("s3", "the bucket %s does not answer: %s; files cannot be read or saved", rec.Bucket, v.S3Error)
 		}
 		healthy, perr := s.storagePluginNodes(ctx)
 		if perr != nil {
-			warn("the CSI plugin: %v", perr)
+			warn("", "the CSI plugin: %v", perr)
+			v.unread = append(v.unread, "mount/")
 		}
-		var not []string
 		for _, n := range nodes {
 			nv := sharedNodeView{ID: n.ID, Name: n.Name, Status: n.Status, SignIn: known[n.ID] != "", Ready: healthy[n.ID],
 				Agent: reports[n.ID]["state"], Message: reports[n.ID]["message"]}
@@ -553,11 +578,8 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 				if nv.Message != "" {
 					why += " (" + nv.Message + ")"
 				}
-				not = append(not, why)
+				warn("mount/"+n.ID, "shared volumes do not mount on %s", why)
 			}
-		}
-		if len(not) > 0 {
-			warn("shared volumes do not mount on: %s", strings.Join(not, ", "))
 		}
 		for _, x := range v.Volumes {
 			var on []string
@@ -568,11 +590,11 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 			}
 			// Beside others a node gets it within a second or two.
 			if x.WaitingNode != "" && len(on) > 0 && (len(on) == 1 || time.Since(x.WaitingSince) > 15*time.Second) {
-				warn("volume %s is in use on %s; %s waits for it", x.Name, strings.Join(on, ", "), x.WaitingNodeName)
+				warn("volume/"+x.Name, "volume %s is in use on %s; %s waits for it", x.Name, strings.Join(on, ", "), x.WaitingNodeName)
 			} else if x.State == "fencing" && x.WaitingNode == "" { // detached by hand
-				warn("volume %s was taken from %s and no node asks for it: restart the app if its instance has I/O errors", x.Name, x.NodeName)
+				warn("volume/"+x.Name, "volume %s was taken from %s and no node asks for it: restart the app if its instance has I/O errors", x.Name, x.NodeName)
 			} else if x.State == "fencing" {
-				warn("volume %s is being taken from %s", x.Name, x.NodeName)
+				warn("volume/"+x.Name, "volume %s is being taken from %s", x.Name, x.NodeName)
 			}
 		}
 	}

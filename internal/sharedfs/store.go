@@ -330,6 +330,13 @@ func (s *Store) Destroy(ctx context.Context, name string) error {
 	})
 }
 
+// Ping commits a record that holds nothing: a standby has to have it too
+// before the primary answers.
+func (s *Store) Ping(ctx context.Context) error {
+	_, err := s.DB.Exec(ctx, "select pg_logical_emit_message(true, 'flotila', '')")
+	return err
+}
+
 // Used returns the size of the volumes' files by name, as JuiceFS counts
 // them; a volume that was never mounted has none.
 func (s *Store) Used(ctx context.Context) (map[string]int64, error) {

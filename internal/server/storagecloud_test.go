@@ -213,7 +213,7 @@ func TestStorageServerHetzner(t *testing.T) {
 	if s.sharedNow(&late) || !late {
 		t.Error("set up, but no node mounts: a new volume must say so")
 	}
-	none := func(string, ...any) {}
+	none := func(string, string, ...any) {}
 	if v := storageHosts(rec, nil, time.Now(), none, none); v[0].State != "installing" {
 		t.Error(v[0].State)
 	}

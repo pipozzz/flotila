@@ -75,6 +75,8 @@ var alertKinds = []alertKind{
 	{"domain_expiring", "Domain expiring", "", 0, 0, true, false, "The registration of a domain flotila serves (an app's, a status page's, the apps domain, flotila's own) runs out, looked up daily over RDAP: once at each of the cluster's warning days (30, 14, 7 and 1 by default; the Edge page's Domain registrations card) and once expired, resolved when it is renewed (scope: the projects using it, the cluster for the apps domain and flotila's own)."},
 	{"domain_status", "Domain on hold", "", 0, 0, true, false, "The registry shows a hold or redemption status (clientHold, serverHold, redemptionPeriod, pendingDelete, pendingRestore) for a domain flotila serves: its names may not resolve (resolved when the status is gone)."},
 	{"capacity_low", "Pool capacity low", "percent", 85, 900, false, false, "How much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes; new deploys stop fitting near 100%. A pool an autoscaling group can still grow is left out."},
+	{"storage_down", "Shared storage down", "", 0, 60, false, false, "Apps cannot read or save files in their shared volumes: the metadata database has no primary, the S3 bucket does not answer, or a database server's disk is full."},
+	{"storage_degraded", "Shared storage degraded", "", 0, 300, false, false, "Shared storage works with less behind it: the standby database is missing, a database server does not report or its disk fills up, a node cannot mount volumes, a volume waits for another node, or the backup or the copy of the files is late."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
 
@@ -420,6 +422,10 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	} else {
 		out = append(out, cs...)
 	}
+
+	// Shared storage (storagemonitor.go).
+	ss, keep := s.storageObservations()
+	out, unknown = append(out, ss...), append(unknown, keep...)
 
 	// Backup repositories whose newest check failed.
 	if rs, err := s.repoCheckObservations(); err != nil {
