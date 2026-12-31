@@ -2,7 +2,7 @@ name: directus
 title: Directus
 version: "1.0.0"
 description: Headless CMS and data platform (REST and GraphQL over your data) with a PostgreSQL database backed up daily and uploads on a volume.
-notes: "Open https://${domain}/admin right away to create the first admin account (the first visitor does). Mail (password resets, invites) needs EMAIL_* env vars."
+notes: "Open https://${domain}/admin right away to create the first admin account (the first visitor does). Mail (password resets, invites) needs EMAIL_* env vars. Directus 12 without a license key runs its free Core tier: no SSO, and custom permission rules are ignored. An older site upgraded to 12 may lock its API after 30 days without a license."
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. cms.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the directus/directus image", default: "12.7.0"}
