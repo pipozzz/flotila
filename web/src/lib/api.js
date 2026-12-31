@@ -702,8 +702,9 @@ export const api = {
   // state changed since) and stops at the first failing change (422, same shape).
   asCode: (body) => req('POST', '/api/as-code', body), // a form's record as flotila.yaml, CLI, curl, Terraform
   exportProject: (p, format) => req('GET', `/api/projects/${enc(p)}/export${format === 'json' ? '?format=json' : ''}`, undefined, { raw: true }).then((r) => r.text()),
-  plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
-  apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
+  // vars: the values of the file's ${NAME}; null for a file without any.
+  plan: (file, prune, vars = null) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, vars ? { file, vars } : file, { text: !vars }),
+  apply: (file, planId, prune, vars = null) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, vars ? { file, vars } : file, { text: !vars }),
   // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
   // files: {path: text} of the local files the compose file references (env_file, configs, secrets).
   // The deploy button: {repo, ref, path, github, git, project, environment} → what the repository needs (changes nothing).

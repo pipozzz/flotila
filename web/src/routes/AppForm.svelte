@@ -103,12 +103,16 @@
   let image = $state('')
   // What the image's config says (GET /api/images/inspect), offered to fill the form.
   let imgInfo = $state(null), imgErr = $state(''), imgApplied = $state(''), imgFor = ''
+  // An image that is an add-on's own: running it as an app has no password,
+  // backups or links.
+  const imgKinds = { postgres: 'postgres', postgresql: 'postgres', pgvector: 'postgres', mysql: 'mysql', mariadb: 'mariadb', mongo: 'mongodb', redis: 'redis', valkey: 'valkey', clickhouse: 'clickhouse', 'clickhouse-server': 'clickhouse', rabbitmq: 'rabbitmq', nats: 'nats', meilisearch: 'meilisearch', qdrant: 'qdrant', redpanda: 'redpanda' }
+  const addonKind = $derived(editing ? '' : imgKinds[image.trim().split('@')[0].split('/').pop().split(':')[0]] ?? '')
   async function inspectImg() {
     const ref = image.trim()
     if (mode !== 'image' || !ref || ref === imgFor || !/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(ref)) return
     imgFor = ref; imgErr = ''; imgApplied = ''
     try {
-      const r = await api.inspectImage(ref, project)
+      const r = await api.inspectImage(ref, where.project)
       if (image.trim() !== ref) return
       imgInfo = r
       if (!all) autoImg(ref)
@@ -1520,6 +1524,9 @@
               </div>
             {:else if imgErr && image.trim() === imgFor}
               <p class="mt-2 text-[12.5px] text-faint" id="f-image-facts">Could not read the image's settings: {imgErr}. You can still save; the cluster pulls it with its own credentials.</p>
+            {/if}
+            {#if addonKind}
+              <p class="mt-2 flex gap-2 rounded-lg bg-info/[.07] px-3 py-2.5 text-[13px]" data-testid="image-addon"><Icon name="db" class="mt-0.5 size-4 shrink-0 text-info" /><span>{dbKind[addonKind].label} is also an add-on: flotila makes its password{dbKind[addonKind].noBackup ? '' : ', backs it up'} and links it to your apps. <a class="text-accent hover:underline" href={href.newDB(where.project, where.environment, addonKind)}>Create it as an add-on</a></span></p>
             {/if}
           {:else if mode === 'follow'}
             <Field label="Builds of" id="f-from" error={err('fromApp')} hint="Each successful build of that app is deployed here too: one build for a worker next to its web app, or for staging and production. Freezes and approvals of this environment apply; this app has no builds of its own.">

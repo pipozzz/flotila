@@ -981,6 +981,8 @@ type svcSummary struct {
 	Moving      bool `json:"moving,omitempty"`
 	// Global: one instance per eligible node (Count: how many nodes).
 	Global bool `json:"global,omitempty"`
+	// Unhealthy: running instances whose health check has not passed (yet).
+	Unhealthy int `json:"unhealthy,omitempty"`
 }
 
 // listApps answers in one pass: the app records read a few at a time
@@ -994,7 +996,8 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := who(r)
-	jobs, updating := s.jobStubs(), s.updating()
+	jobs, deps := s.jobStubs(), s.deployments()
+	updating, unhealthy := updatingJobs(deps), s.unhealthy(deps)
 	out := []appSummary{}
 	for _, a := range s.store.GetSpecs(names) {
 		if a == nil || !id.sees(a.Project) {
@@ -1002,6 +1005,9 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		}
 		sum := s.appSummaryOf(a, jobs)
 		sum.Updating = updating[a.ID]
+		for i := range sum.Services {
+			sum.Services[i].Unhealthy = unhealthy[[2]string{a.ID, sum.Services[i].Name}]
+		}
 		out = append(out, sum)
 	}
 	writeJSON(w, out)
@@ -1025,12 +1031,50 @@ func (s *Server) jobStubs() map[string]*api.JobListStub {
 // updating names the jobs (apps and databases) whose deployment runs and has
 // no failed instance: a scale-up or a new version on its way. Nil when Nomad
 // does not answer.
-func (s *Server) updating() map[string]bool {
+func (s *Server) updating() map[string]bool { return updatingJobs(s.deployments()) }
+
+// deployments of the default namespace; nil when Nomad does not answer.
+func (s *Server) deployments() []*api.Deployment {
 	deps, _, err := s.nomad.Deployments().List(&api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return nil
 	}
-	return updatingJobs(deps)
+	return deps
+}
+
+// unhealthy counts the running instances per job and task group whose health
+// check has not passed: Nomad calls them running as soon as they start.
+func (s *Server) unhealthy(deps []*api.Deployment) map[[2]string]int {
+	allocs, _, err := s.nomad.Allocations().List(&api.QueryOptions{AllowStale: true, Params: map[string]string{"task_states": "false"}})
+	if err != nil {
+		return nil
+	}
+	return unhealthyAllocs(deps, allocs)
+}
+
+func unhealthyAllocs(deps []*api.Deployment, allocs []*api.AllocationListStub) map[[2]string]int {
+	rolling := map[string]uint64{} // job -> the version being deployed
+	for _, d := range deps {
+		if !terminalDeployment(d.Status) {
+			rolling[d.JobID] = d.JobVersion
+		}
+	}
+	out := map[[2]string]int{}
+	for _, al := range allocs {
+		if al.ClientStatus != api.AllocClientStatusRunning || al.DesiredStatus != api.AllocDesiredStatusRun {
+			continue
+		}
+		// Not judged: on its way while its version is being deployed.
+		v, deploying := rolling[al.JobID]
+		bad := deploying && v == al.JobVersion
+		if al.DeploymentStatus != nil && al.DeploymentStatus.Healthy != nil {
+			bad = !*al.DeploymentStatus.Healthy
+		}
+		if bad {
+			out[[2]string{al.JobID, al.TaskGroup}]++
+		}
+	}
+	return out
 }
 
 func updatingJobs(deps []*api.Deployment) map[string]bool {

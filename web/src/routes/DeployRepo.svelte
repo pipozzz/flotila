@@ -105,7 +105,7 @@
       if (found.path) q.path = found.path
       const d = await api.detectRepo(q)
       if (!d.config?.file) throw new Error(d.config?.error || 'The repository has no project file any more.')
-      setDraft(d.config.file)
+      setDraft(d.config.file, true)
       go(href.plan())
     } catch (err) { error = err.message } finally { busy = false }
   }
@@ -187,7 +187,7 @@
             <dt class="text-muted">Stack</dt>
             <dd><span class="chip">{stackLabel(found.stack)}</span> <span class="text-muted">port {found.stack.port}</span></dd>
             <dt class="text-muted">Database</dt>
-            <dd>{#if found.database}<span class="chip">{found.database.kind}</span> <span class="text-muted">{found.database.why}</span>{:else}<span class="text-faint">none expected</span>{/if}</dd>
+            <dd>{#if found.database}<span class="chip">{found.database.kind}</span> <span class="text-muted">{found.database.why}</span>{:else}<span class="text-faint">{found.config?.kind === 'project' ? 'see the project file' : 'none expected'}</span>{/if}</dd>
             <dt class="text-muted">Files read</dt>
             <dd class="mono text-[12.5px] text-muted">{found.files.length ? found.files.join(', ') : 'none of the known ones'}</dd>
           </dl>

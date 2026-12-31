@@ -42,7 +42,7 @@
     curl: 'No API request for this.', terraform: 'Not in the Terraform provider.',
   }
   function plan() {
-    setDraft(res.yaml)
+    setDraft(res.yaml, true)
     open = false
     go(href.plan())
   }
@@ -89,6 +89,6 @@
   {/each}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Close</button>
-    {#if res?.yaml && !res.cli_only}<button type="button" class="btn-outline" onclick={plan} disabled={loading}><Icon name="code" class="size-3.5" />Edit and plan…</button>{/if}
+    {#if res?.yaml}<button type="button" class="btn-outline" onclick={plan} disabled={loading}><Icon name="code" class="size-3.5" />Edit and plan…</button>{/if}
   {/snippet}
 </Modal>

@@ -6,6 +6,8 @@ export function health(status, running, count, updating = false) {
   if (status === 'restoring') return 'restoring' // a point-in-time restore fills the volume
   if (status === 'failed') return 'down'
   if (status === 'pending') return 'deploying'
+  // Nomad gave up on every instance (a failed deploy), nobody stopped it.
+  if (status === 'dead' && count > 0) return 'down'
   if (status === 'dead' || status === 'missing') return 'stopped'
   if (updating && running < count) return running ? 'updating' : 'deploying'
   if (count > 0 && running === 0) return 'down'
@@ -24,14 +26,18 @@ export const healthTone = {
 
 // An instance's state: one that failed says so, one replaced or scaled away
 // is stopped.
-export const instanceHealth = (a) => a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy')
+// updating: its app is being deployed, so one not judged yet is on its way.
+export const instanceHealth = (a, updating = false) => a.status === 'running' ? (a.healthy === false ? 'degraded' : updating && a.healthy == null ? 'deploying' : 'healthy')
   : a.status === 'pending' ? 'deploying' : a.status === 'failed' || a.status === 'lost' ? 'failed' : 'stopped'
 
 export function appHealth(a) {
   if (a.paused) return 'paused' // scaled to 0 on purpose until resumed
   const count = a.services.reduce((n, s) => n + s.count, 0)
   const running = a.services.reduce((n, s) => n + s.running, 0)
-  const h = health(a.status, running, count, a.updating)
+  let h = health(a.status, running, count, a.updating)
+  // Running, but the health check has not passed: nothing serves yet.
+  const ready = a.services.reduce((n, s) => n + s.running - (s.unhealthy ?? 0), 0)
+  if (h === 'healthy' && ready < count) h = !a.updating ? 'degraded' : ready > 0 ? 'updating' : 'deploying'
   // Every service with traffic asleep (sleep_after): waiting for a request.
   return h === 'healthy' && a.services.some((s) => s.sleeping) && !a.services.some((s) => s.port && !s.sleeping) ? 'asleep' : h
 }

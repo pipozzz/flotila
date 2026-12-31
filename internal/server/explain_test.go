@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
@@ -88,6 +89,26 @@ func TestExplain(t *testing.T) {
 				t.Fatalf("no instance for the logs: %+v", e)
 			}
 		})
+	}
+}
+
+// A deploy whose instances run without passing the check says so long before
+// Nomad gives up on it.
+func TestWaitingHealth(t *testing.T) {
+	now, job := time.Now(), explainJob()
+	for _, c := range []struct {
+		name, status string
+		up           time.Duration
+		kind         string
+	}{{"just started", "running", 20 * time.Second, ""}, {"a while", "running", 80 * time.Second, "health_check"}, {"finished", "successful", 80 * time.Second, ""}} {
+		al := stub(3)
+		al.ClientStatus, al.DesiredStatus = "running", "run"
+		al.TaskStates = map[string]*api.TaskState{app.MainTask: {State: "running", StartedAt: now.Add(-c.up)}}
+		e := &explanation{Version: 3}
+		waitingHealth(e, job, &api.Deployment{JobVersion: 3, Status: c.status}, []*api.AllocationListStub{al}, now)
+		if e.Kind != c.kind || c.kind != "" && (e.Service != "web" || e.alloc != "a1" || !strings.Contains(e.Reason, "running for 1m, but its health check (HTTP GET /health")) {
+			t.Errorf("%s: %+v", c.name, e)
+		}
 	}
 }
 

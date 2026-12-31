@@ -100,13 +100,29 @@ type plan struct {
 	ETag string `json:"etag"`
 }
 
-// readDoc accepts YAML or JSON.
+// readDoc accepts YAML or JSON, or {"file": the YAML, "vars": {NAME: value}}:
+// the file's ${NAME} are then filled in, as the CLI does from its
+// environment (the plan page asks for them).
 func readDoc(r *http.Request, w http.ResponseWriter) (*iacDoc, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil {
 		return nil, err
 	}
-	return parseDoc(raw)
+	var in struct {
+		File string            `json:"file"`
+		Vars map[string]string `json:"vars"`
+	}
+	if json.Unmarshal(raw, &in) != nil || in.File == "" {
+		return parseDoc(raw)
+	}
+	js, missing, err := yamlx.Fill([]byte(in.File), func(k string) (string, bool) { v, ok := in.Vars[k]; return v, ok })
+	if err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("the file asks for values: %s", strings.Join(missing, ", "))
+	}
+	return parseDoc(js)
 }
 
 // exportProject: GET /api/projects/{project}/export[?format=json]

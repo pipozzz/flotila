@@ -156,6 +156,9 @@ func replicaLags(kind string, members []dbMember) []store.ReplicaLag {
 	return out
 }
 
+// dbFirstStart: how long a new database may take to answer.
+const dbFirstStart = 3 * time.Minute
+
 // measureDBHealth measures one database (the record's values stay when it
 // cannot: Error says why).
 func (s *Server) measureDBHealth(ctx context.Context, d *app.Database, prev *store.DBHealth, now time.Time) *store.DBHealth {
@@ -164,10 +167,14 @@ func (s *Server) measureDBHealth(ctx context.Context, d *app.Database, prev *sto
 		*h = *prev
 	}
 	h.DB, h.Kind, h.Checked, h.Error = d.ID, d.Kind, now, ""
+	young := false // its first start: not answering yet is no error
 	err := func() error {
 		al, err := s.primaryAlloc(d)
 		if err != nil {
 			return err
+		}
+		if h.Measured.IsZero() && time.Since(time.Unix(0, al.CreateTime)) < dbFirstStart {
+			young = true
 		}
 		ctx, cancel := context.WithTimeout(ctx, dbHealthLimit)
 		defer cancel()
@@ -200,7 +207,7 @@ func (s *Server) measureDBHealth(ctx context.Context, d *app.Database, prev *sto
 		*h = m
 		return nil
 	}()
-	if err != nil {
+	if err != nil && !young {
 		h.Error = truncate(err.Error(), 500)
 	}
 	return h

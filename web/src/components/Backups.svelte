@@ -91,6 +91,33 @@
   })
   $effect(() => { last?.logs; if (logBox) queueMicrotask(() => (logBox.scrollTop = logBox.scrollHeight)) })
 
+  // An add-on's backup in progress: said here, and the lists follow when it
+  // ends (the history a little later: a loop records the run's size).
+  let bk = $state(null) // GET /api/addons/{id}/backups/status
+  let statsKey = $state(0)
+  $effect(() => {
+    const { id, kind } = o
+    if (kind !== 'addons' || !o.backup) return
+    let alive = true, was = false, later
+    async function look() {
+      if (document.hidden) return
+      try {
+        const r = await api.dbBackupStatus(id)
+        if (!alive) return
+        bk = r
+        if (was && !r.running) {
+          list(); statsKey++
+          later = setTimeout(() => statsKey++, 45_000)
+          if (r.last) toast(r.last.status === 'succeeded' ? `Backup of ${o.name} finished` : `Backup of ${o.name} failed`, r.last.status === 'succeeded' ? undefined : 'bad')
+        }
+        was = !!r.running
+      } catch {}
+    }
+    untrack(look)
+    const t = setInterval(look, 5000)
+    return () => { alive = false; clearInterval(t); clearTimeout(later) }
+  })
+
   let backingUp = $state(false)
   async function backupNow() {
     backingUp = true
@@ -163,6 +190,7 @@
             <span>keeps {o.backup.keep_daily ?? 14} daily{o.backup.keep_weekly ? `, ${o.backup.keep_weekly} weekly` : ''}{o.backup.keep_monthly ? `, ${o.backup.keep_monthly} monthly` : ''}</span>
             {#if o.backup.copy}<span class="text-faint">·</span><span class="inline-flex items-center gap-1"><Icon name="layers" class="size-3.5" />copied to the second repository</span>{/if}
           </p>
+          <p role="status">{#if bk?.running}<span class="mt-2 flex items-center gap-1.5 text-[13px] text-info"><Icon name="rotate" class="size-3.5 shrink-0 animate-spin" />{bk.waiting ? `A backup waits to start: ${bk.waiting}` : 'A backup is running; its snapshot shows up below when it is done.'}</span>{/if}</p>
         {:else}
           <p class="mt-1 text-[13px] text-muted">Nothing is backed up, so there is nothing to restore. A disk failure would lose the data.</p>
         {/if}
@@ -172,7 +200,7 @@
     </div>
   </section>
 
-  {#if o.backup}<BackupStats kind={o.kind} id={o.id} />{/if}
+  {#if o.backup}{#key statsKey}<BackupStats kind={o.kind} id={o.id} />{/key}{/if}
 
   {#if o.restoring}
     <p class="flex items-center gap-2 rounded-xl border border-info/40 bg-info/[.06] px-4 py-3 text-[13px] text-info"><Icon name="rotate" class="size-4 animate-spin" />Service {o.restoring.service} is stopped while its volumes are restored from snapshot {o.restoring.snapshot.slice(0, 8)}; it starts again when the restore ends.</p>

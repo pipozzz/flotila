@@ -45,7 +45,8 @@ environments:
   Secrets are the exception: export writes every env value (of apps and
   [env groups](/guide/env)) and backup source as `null`, which keeps the value on the server, so an exported file
   applies unchanged and holds no secrets. `${NAME}` takes a value from the
-  CLI's environment (CI secrets); a missing variable is an error. A
+  CLI's environment (CI secrets); a missing variable is an error. The *Plan
+  from file* page asks for each of them; GitOps does not read them. A
   [sealed value](/guide/env#sealed-values) (`flotila seal KEY=VALUE`) can be
   committed: only the server opens it.
 - A field an app, one of its services or cron entries, or an add-on does

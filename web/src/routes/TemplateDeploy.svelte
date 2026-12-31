@@ -99,7 +99,7 @@
     ...Object.keys(t.addons ?? {}).map((k) => ({ kind: 'addon', n: k.replaceAll('${name}', name || '…') })),
     ...Object.keys(t.apps ?? {}).map((k) => ({ kind: 'app', n: k.replaceAll('${name}', name || '…') })),
   ])
-  const clash = $derived(name ? creates.filter((c) => taken.has(c.n)).map((c) => c.n) : [])
+  const clash = $derived(name && busy !== 'deploy' ? creates.filter((c) => taken.has(c.n)).map((c) => c.n) : [])
   const errs = $derived(!t ? {} : {
     ...(nameError(name, 'Name') ? { name: nameError(name, 'Name') } : clash.length ? { name: `Already in ${env}: ${clash.join(', ')}.` } : nameTaken ? { name: nameTaken } : {}),
     ...Object.fromEntries((t.params ?? []).filter((p) => p.required && !p.default && !p.secret && !values[p.name]?.trim()).map((p) => [p.name, `${p.title || p.name} is required.`])),

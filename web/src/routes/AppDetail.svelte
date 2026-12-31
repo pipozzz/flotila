@@ -408,10 +408,10 @@
     </div>
   {/if}
 
-  {#if sum && ['degraded', 'down', 'stopped'].includes(appHealth(sum)) && tab !== 'diagnose'}
+  {#if sum && ['degraded', 'down', 'stopped'].includes(appHealth(sum)) && tab !== 'diagnose' && !(progressExplains && onOverview)}
     <div role="status" class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-bad/30 bg-bad/[.05] px-4 py-2.5 text-[13px]">
       <span class="text-bad"><Icon name="activity" class="size-4" /></span>
-      <span class="min-w-0 flex-1">{appHealth(sum) === 'degraded' ? 'Some instances do not run.' : 'No instance runs.'} Diagnose checks everything at once and says what to do.</span>
+      <span class="min-w-0 flex-1">{appHealth(sum) === 'degraded' ? sum.running >= sum.count ? 'Some instances do not pass their health check.' : 'Some instances do not run.' : 'No instance runs.'} Diagnose checks everything at once and says what to do.</span>
       <a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.app(id, 'diagnose')}>Diagnose</a>
     </div>
   {/if}
@@ -612,6 +612,17 @@
                 {/if}
               {/if}
             </dl>
+            <div class="mt-5 flex items-start gap-2 border-t border-line pt-4">
+              <h2 class="mr-auto text-[14px] font-semibold">Services</h2>
+              {#if can.deploy(id)}<a class="-mt-1 inline-flex h-7 items-center px-1 text-[12px] text-accent hover:underline" href={href.editApp(id, 'services')} aria-label="Edit the services">Edit</a>{/if}
+            </div>
+            <dl class="mt-3 space-y-2 text-[13px]">
+              {#each app.services as s (s.name)}
+                <div class="flex gap-3"><dt class="mono w-28 shrink-0 truncate text-muted">{s.name}</dt><dd class="min-w-0">{s.port ? `port ${s.port}` : 'no port'}{' '}· {s.cpu} MHz, {s.memory_mb} MB
+                  {#if s.domains?.length}<span class="mono block break-all text-[12.5px] text-muted">{s.domains.join(', ')}</span>{/if}</dd></div>
+              {/each}
+            </dl>
+            {#if can.deploy(id)}<p class="mt-2 text-[12px] text-faint">Ports, domains, health checks, sizes, volumes and commands.</p>{/if}
           </section>
           <section class="card p-5">
             <div class="flex items-start gap-2">
@@ -729,7 +740,7 @@
                     {#if s.domains?.length && !s.tcp_port && !s.udp_port && can.deploy(id)}
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => { if (s.maintenance?.enabled) setMaint(s, false); else { maintOf = $state.snapshot(s); maintOpen = true } }}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance…'}</button>
                     {/if}
-                    {#if live}<Pips running={live.running} count={live.count} />{/if}
+                    {#if live}<Pips running={live.running - (live.unhealthy ?? 0)} count={live.count} />{/if}
                     {#if s.autoscale}
                       <span class="chip" title="Set by the Nomad Autoscaler">
                         <Icon name="chart" class="size-3" />autoscaled {s.autoscale.min}–{s.autoscale.max}
@@ -783,7 +794,7 @@
                         <tr>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3">{a.id}</td>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">{a.node}</td>
-                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={instanceHealth(a)} />
+                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={instanceHealth(a, sum?.updating)} />
                             {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">v{a.version}</td>
                         </tr>

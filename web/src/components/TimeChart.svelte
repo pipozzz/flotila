@@ -52,6 +52,10 @@
     }
     return d
   }))
+  // A point with no neighbour draws no line: a dot shows it.
+  const lone = $derived(chart.series.flatMap((s, i) => s.points
+    .filter(([t], n) => (n === 0 || t - s.points[n - 1][0] > 2 * step) && (n === s.points.length - 1 || s.points[n + 1][0] - t > 2 * step))
+    .map(([t, v]) => ({ i, t, v }))))
   const xTicks = $derived([start, start + (end - start) / 2, end])
 
   function move(e) {
@@ -131,6 +135,9 @@
     {/each}
     {#each paths as d, i (chart.series[i].name)}
       <path {d} fill="none" stroke={color(i)} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    {/each}
+    {#each lone as p (`${p.i} ${p.t}`)}
+      <circle cx={x(p.t)} cy={y(p.v)} r="3" fill={color(p.i)} />
     {/each}
     {#if hx !== null}
       <line x1={hx} x2={hx} y1={padT} y2={padT + plotH} stroke="var(--line-strong)" stroke-width="1" />

@@ -21,7 +21,7 @@
   const domains = $derived((app?.services ?? []).flatMap((s) => (s.domains ?? []).map((d) => ({ host: d, path: s.path ?? '' }))))
   const services = $derived((app?.services ?? []).map((s) => {
     const live = sum?.services?.find((x) => x.name === s.name)
-    return { name: s.name, running: live?.running ?? 0, count: live?.count ?? (app?.paused ? 0 : s.count ?? 1), asleep: !!app?.sleeping?.[s.name] }
+    return { name: s.name, running: (live?.running ?? 0) - (live?.unhealthy ?? 0), count: live?.count ?? (app?.paused ? 0 : s.count ?? 1), asleep: !!app?.sleeping?.[s.name] }
   }))
   const keys = $derived(envKeys.length + Object.values(serviceEnvKeys ?? {}).reduce((n, ks) => n + (ks?.length ?? 0), 0))
   const shortImage = (s) => (s ?? '').split('/').pop()

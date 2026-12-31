@@ -514,7 +514,7 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 					t.Status, t.Finished = "healthy", now
 				}
 			case ours != nil && (ours.Status == "failed" || ours.Status == "cancelled"):
-				s.failTarget(r, ro, t, "deployment "+ours.Status+": "+ours.StatusDescription)
+				s.failTarget(r, ro, t, "deployment "+ours.Status+": "+deployEnd(ours.StatusDescription))
 				return
 			case ours == nil && newest != nil && newest.JobVersion > t.Version && newest.Status == "successful":
 				// Someone deployed the app again meanwhile; this change is in it.

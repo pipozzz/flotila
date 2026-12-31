@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte'
   import TimeChart from './TimeChart.svelte'
   import HelpLink from './HelpLink.svelte'
+  import { plural } from '../lib/plural.js'
   import { api } from '../lib/api.js'
   import { bytes } from '../lib/format.js'
 
@@ -77,7 +78,7 @@
   {:else}
     <div class="grid gap-4 p-5 md:grid-cols-2">
       <div>
-        <p class="mb-1 text-[12px] font-medium text-muted">Size{#if lastOk} · last {bytes(lastOk.size)}, {lastOk.files ?? 0} files, {bytes(lastOk.added ?? 0)} new{/if}</p>
+        <p class="mb-1 text-[12px] font-medium text-muted">Size{#if lastOk} · last {bytes(lastOk.size)}, {plural(lastOk.files ?? 0, 'file')}, {bytes(lastOk.added ?? 0)} new{/if}</p>
         {#if ok.length}
           <TimeChart chart={sizeChart} start={range.start} end={range.end} step={range.step} height={140} {markers} />
         {:else}
@@ -85,7 +86,7 @@
         {/if}
       </div>
       <div>
-        <p class="mb-1 text-[12px] font-medium text-muted">Duration · {v.runs.length} runs, {v.runs.filter((r) => r.status !== 'succeeded').length} failed</p>
+        <p class="mb-1 text-[12px] font-medium text-muted">Duration · {plural(v.runs.length, 'run')}, {v.runs.filter((r) => r.status !== 'succeeded').length} failed</p>
         <TimeChart chart={timeChart} start={range.start} end={range.end} step={range.step} height={140} {markers} />
       </div>
     </div>
