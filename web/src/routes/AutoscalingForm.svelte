@@ -326,7 +326,7 @@
 
       <section class="card p-5 sm:p-6" aria-labelledby="h-size">
         <h2 id="h-size" class="flex items-center gap-2.5 text-[16px] font-semibold"><span class="flex size-6 items-center justify-center rounded-full bg-accent/10 text-[12px] text-accent">3</span>How many</h2>
-        <p class="mt-1 text-[13px] text-muted">All ready nodes of the pool count, yours too. Set the minimum to at least the nodes you run yourself, or the group never sees the pool as full.</p>
+        <p class="mt-1 text-[13px] text-muted">How many servers the group may make. Nodes you added yourself are not counted; a minimum of 0 adds servers only when the pool runs out of room.</p>
         <div class="mt-5 grid gap-5 sm:grid-cols-3">
           <Field label="Minimum" id="g-min"><Stepper id="g-min" bind:value={min} min={0} max={100} /></Field>
           <Field label="Desired" id="g-desired" hint="Where it is now; load moves it."><Stepper id="g-desired" bind:value={desired} min={+min} max={+max} /></Field>
@@ -359,7 +359,7 @@
           {@const first = dopts?.sizes.find((s) => s.slug === doSizes[0])}
           <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} droplets · {doSizes[0] ?? '?'}{first?.price_monthly ? ` ($${first.price_monthly.toFixed(2)}/month each)` : ''} in {doRegion || '?'} · {enabled ? 'on' : 'off'}</p>
         {:else}
-          <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} nodes · {serverTypes[0] ?? '?'}{typeOf(serverTypes[0])?.monthly_prices?.[location] ? ` (${eur(typeOf(serverTypes[0]).monthly_prices[location])}/month each)` : ''} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
+          <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} servers · {serverTypes[0] ?? '?'}{typeOf(serverTypes[0])?.monthly_prices?.[location] ? ` (${eur(typeOf(serverTypes[0]).monthly_prices[location])}/month each)` : ''} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
         {/if}
         <a href={editing ? href.group(id) : href.groups()} class="btn-ghost ml-auto">Cancel</a>
         <button type="submit" class="btn-primary" disabled={saving}><Icon name="check" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : 'Create group'}</button>

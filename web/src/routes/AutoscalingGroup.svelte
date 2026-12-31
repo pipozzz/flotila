@@ -34,6 +34,8 @@
   const shown = $derived(dry ?? g)
   const st = $derived(shown?.status ?? {})
   const d = $derived(decision(shown))
+  const made = $derived((st.nodes ?? []).filter((n) => n.server_id))
+  const others = $derived((st.nodes ?? []).filter((n) => !n.server_id))
 
   async function check(mode) {
     busy = mode; error = ''
@@ -93,8 +95,8 @@
     </div>
 
     <dl class="mt-6 grid gap-3 sm:grid-cols-4">
-      <div class="card p-4"><dt class="label">Nodes</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{st.ready ?? 0}<span class="text-[14px] font-normal text-faint"> / {g.desired}</span></dd>
-        <dd class="mt-0.5 text-[11.5px] text-faint">ready / desired{st.joining ? ` · ${st.joining} joining` : ''}</dd></div>
+      <div class="card p-4"><dt class="label">Servers</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{st.made ?? 0}<span class="text-[14px] font-normal text-faint"> / {g.desired}</span></dd>
+        <dd class="mt-0.5 text-[11.5px] text-faint">made by this group / desired{st.joining ? ` · ${st.joining} joining` : ''}</dd></div>
       <div class="card p-4"><dt class="label">Range</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{g.min}–{g.max}</dd>
         <dd class="mt-0.5 text-[11.5px] text-faint">cooldown {g.cooldown_seconds}s · drain {g.drain_deadline_seconds}s{g.allow_volumes ? ' · databases allowed' : ''}</dd></div>
       {#each [['CPU reserved', st.cpu_percent, g.scale_up_cpu, g.scale_down_cpu], ['Memory reserved', st.memory_percent, g.scale_up_memory, g.scale_down_memory]] as [label, v, up, down] (label)}
@@ -102,7 +104,8 @@
           <dd class="relative mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
             <span class="block h-full rounded-full {loadTone(v ?? 0, up)}" style="width: {Math.min(100, v ?? 0)}%"></span>
           </dd>
-          <dd class="mt-1 text-[11.5px] text-faint">add at {up}% · remove at {down}%</dd></div>
+          <dd class="mt-1 text-[11.5px] text-faint">add at {up}% · remove at {down}%</dd>
+          <dd class="text-[11.5px] text-faint">of the pool's {plural(st.ready ?? 0, 'ready node')}</dd></div>
       {/each}
     </dl>
 
@@ -113,7 +116,7 @@
     {#if d.text}
       <p class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-line px-4 py-3 text-[13px]">
         {#if dry}<span class="rounded-full bg-warn/10 px-2 py-0.5 text-[11.5px] font-medium text-warn">dry run: nothing was changed</span>{/if}
-        <span class="font-medium">{d.action === 'up' ? 'Adding a node' : d.action === 'down' ? 'Removing a node' : 'No change'}</span>
+        <span class="font-medium">{d.action === 'up' ? 'Adding a server' : d.action === 'down' ? 'Removing a server' : 'No change'}</span>
         <span class="text-muted">{d.text}</span>
         {#if st.blocked_evals}<span class="text-warn">· {st.blocked_evals} blocked evaluation{st.blocked_evals === 1 ? '' : 's'}</span>{/if}
         {#if st.checked}<span class="ml-auto text-[12px] text-faint">checked {ago(st.checked)}</span>{/if}
@@ -121,32 +124,50 @@
       </p>
     {/if}
 
+    {#snippet status(n)}
+      {@const s = nodeStatus[n.status] ?? nodeStatus.ineligible}
+      <span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium {s.tone}"><span class="size-1.5 rounded-full {s.dot}"></span>{s.label}</span>
+    {/snippet}
+
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-nodes">
-      <div class="border-b border-line px-5 py-3"><h2 id="h-nodes" class="text-[14px] font-semibold">Nodes in pool {g.node_pool}</h2></div>
-      {#if !st.nodes?.length}
-        <p class="px-5 py-8 text-center text-[13px] text-faint">{st.checked ? 'No nodes in this pool.' : 'Not checked yet.'}</p>
+      <div class="border-b border-line px-5 py-3"><h2 id="h-nodes" class="text-[14px] font-semibold">Servers of this group</h2></div>
+      {#if !made.length}
+        <p class="px-5 py-8 text-center text-[13px] text-faint">{!st.checked ? 'Not checked yet.' : g.max === 0 ? 'None. The maximum is 0, so the group makes no servers.' : g.enabled ? 'None now. The group makes one when the pool runs out of room.' : 'None. The group is off.'}</p>
       {:else}
         <div class="overflow-x-auto">
           <table class="w-full text-[13px]">
             <thead class="border-b border-line text-left">
-              <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Node</th><th scope="col">Status</th><th scope="col" title="App instances placed on the node (Nomad allocations)">Instances</th><th scope="col">Made by</th></tr>
+              <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Server</th><th scope="col">Status</th><th scope="col" title="App instances placed on the node (Nomad allocations)">Instances</th><th scope="col">Type</th></tr>
             </thead>
             <tbody class="divide-y divide-line">
-              {#each st.nodes as n (n.name)}
-                {@const s = nodeStatus[n.status] ?? nodeStatus.ineligible}
+              {#each made as n (n.name)}
                 {@const leaving = (g.removing ?? []).some((r) => r.name === n.name)}
                 <tr>
                   <th scope="row" class="mono px-5 py-3 text-left text-[12.5px] font-medium">{n.name}</th>
-                  <td class="px-5 py-3"><span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium {s.tone}"><span class="size-1.5 rounded-full {s.dot}"></span>{s.label}</span>
+                  <td class="px-5 py-3">{@render status(n)}
                     {#if leaving}<span class="ml-1.5 text-[12px] text-warn">being removed</span>{/if}
-                    {#if n.server_id && n.volumes}<span class="ml-1.5 text-[12px] text-muted" title="{plural(n.volumes, 'volume')} on its disk: the group never removes this server. Move or delete the data first.">holds data, kept</span>{/if}</td>
+                    {#if n.volumes}<span class="ml-1.5 text-[12px] text-muted" title="{plural(n.volumes, 'volume')} on its disk: the group never removes this server. Move or delete the data first.">holds data, kept</span>{/if}</td>
                   <td class="px-5 py-3 tabular-nums text-muted">{n.node_id ? n.allocs : '—'}</td>
-                  <td class="px-5 py-3 text-[12.5px] text-muted">{n.server_id ? `this group (${n.server_type || providers[groupProvider(g)].server} #${n.server_id})` : 'you (never removed)'}</td>
+                  <td class="px-5 py-3 text-[12.5px] text-muted">{n.server_type || providers[groupProvider(g)].server} <span class="text-faint">#{n.server_id}</span></td>
                 </tr>
               {/each}
             </tbody>
           </table>
         </div>
+      {/if}
+      {#if others.length}
+        <details class="border-t border-line">
+          <summary class="cursor-pointer px-5 py-3 text-[13px] text-muted hover:text-ink">{plural(others.length, 'other node')} in pool {g.node_pool}, not made by this group</summary>
+          <p class="px-5 text-[12.5px] text-faint">Their room and load count for when to add a server. The group never removes them, and its range does not include them.</p>
+          <ul class="divide-y divide-line px-5 pb-2 pt-1">
+            {#each others as n (n.name)}
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[13px]">
+                <span class="mono min-w-0 flex-1 truncate text-[12.5px]">{n.name}</span>{@render status(n)}
+                <span class="w-24 text-right tabular-nums text-[12.5px] text-muted">{plural(n.allocs, 'instance')}</span>
+              </li>
+            {/each}
+          </ul>
+        </details>
       {/if}
     </section>
 

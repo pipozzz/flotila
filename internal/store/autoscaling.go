@@ -30,9 +30,14 @@ type ScalingGroup struct {
 	// Hetzner is empty).
 	DigitalOcean *autoscale.DOTemplate `json:"digitalocean,omitempty"`
 
+	// How many servers the group makes; nodes people added to the pool
+	// themselves are not counted.
 	Min     int `json:"min"`
 	Max     int `json:"max"`
 	Desired int `json:"desired"`
+	// CountsOwn marks a record whose numbers mean that. Before v0.90.0 they
+	// counted every node of the pool; a migration converts those once.
+	CountsOwn bool `json:"counts_own,omitempty"`
 
 	ScaleUpCPU      int `json:"scale_up_cpu"`
 	ScaleUpMemory   int `json:"scale_up_memory"`
@@ -69,7 +74,8 @@ func (g *ScalingGroup) Provider() string {
 // GroupStatus is what the last check saw.
 type GroupStatus struct {
 	Checked  time.Time   `json:"checked,omitzero"`
-	Ready    int         `json:"ready"`
+	Ready    int         `json:"ready"` // ready nodes of the pool
+	Made     int         `json:"made"`  // those of them this group made
 	Joining  int         `json:"joining"`
 	CPU      float64     `json:"cpu_percent"`
 	Memory   float64     `json:"memory_percent"`
