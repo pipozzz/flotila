@@ -493,10 +493,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cluster/capacity", s.need(A, s.getCapacity))       // per pool, trend, forecast (capacity.go)
 	mux.HandleFunc("GET /api/cluster/control-plane", s.need(A, s.controlPlane)) // this replica's metrics
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))
+	mux.HandleFunc("GET /api/cluster/clouds/{name}", s.need(A, s.nodeCloudOffer))     // what a cloud account has for a new node
+	mux.HandleFunc("POST /api/cluster/nodes", s.need(A, s.idempotent(s.createNode)))  // a client node in a cloud account
+	mux.HandleFunc("DELETE /api/cluster/machines/{name}", s.need(A, s.removeMachine)) // one that never joined
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/drain", s.need(A, s.drainNode))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}/drain", s.need(A, s.undrainNode))
 	mux.HandleFunc("PUT /api/cluster/nodes/{id}/eligibility", s.need(A, s.nodeEligibility))
-	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", s.need(A, s.removeNode))
+	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", s.need(A, s.removeNode))        // ?force=true: its machine with volumes
 	mux.HandleFunc("GET /api/cluster/nodes/{id}/meta", s.need(A, s.getNodeMeta))     // static + dynamic meta
 	mux.HandleFunc("PATCH /api/cluster/nodes/{id}/meta", s.need(A, s.patchNodeMeta)) // set / unset dynamic meta
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/maintenance", s.need(A, s.addNodeMaint))

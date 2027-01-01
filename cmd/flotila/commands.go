@@ -758,7 +758,7 @@ flotila storage add 10.0.0.32`,
 		flags: "force yes json", args: []string{"status|primary|add|remove|backup|copy"},
 	},
 	"nodes": {
-		line:  "the cluster's nodes, maintenance windows, node meta (admin)",
+		line:  "the cluster's nodes: add, remove, maintenance, meta (admin)",
 		usage: "[list] [-json]",
 		about: `Without a subcommand: the nodes with their state, roles and the share of CPU
 and memory that is reserved.`,
@@ -766,6 +766,25 @@ and memory that is reserved.`,
 flotila nodes maintenance
 flotila nodes meta node-1 disk=ssd`,
 		flags: "json", args: []string{"list"}, subs: map[string]*compSpec{
+			"add": {
+				line:  "make a node in a cloud account, or print the join command",
+				usage: "[-pool P] [-edge]\n-cloud ACCOUNT [-type T] [-location L] [-pool P] [-edge]",
+				about: `Without -cloud it prints the command that joins a machine of your own. With it
+flotila makes the server, which joins by itself; without -type the sizes and
+prices are listed. The node runs apps, it is not a Nomad server.`,
+				examples: `flotila nodes add
+flotila nodes add -cloud hetzner
+flotila nodes add -cloud hetzner -type cpx22`,
+				flags: "cloud= type= location= pool= edge json",
+			},
+			"remove": {
+				line:  "remove a node, with the server flotila made for it",
+				usage: "NODE [-force] [-yes]",
+				about: `A node that is down is forgotten. One whose server flotila made is removed once
+it is drained, and the server is deleted (-force: although volumes are on it).`,
+				examples: "flotila nodes remove flotila-node-3fa91c",
+				flags:    "force yes json", args: []string{""},
+			},
 			"maintenance": {
 				line:  "drain a node for a window",
 				usage: "[list] [-node NODE]\nadd NODE -duration 2h [-start TIME|+30m] [-reason R] [-deadline 10m] [-force]\nend ID\ncancel ID",

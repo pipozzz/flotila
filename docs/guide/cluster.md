@@ -348,18 +348,18 @@ From the CLI: `flotila nodes meta NODE key=value key-`
 
 ## Add a node
 
-**Add node** asks what the new machine is for. Both kinds run apps, and
-both are a fresh Debian or Ubuntu machine on the cluster's private network.
+**Add node** asks what the new machine is for. Both kinds run apps.
 
 | | Survive a failure | More capacity |
 |---|---|---|
 | Joins as | a server | a client |
 | Keeps a copy of the cluster's state | yes | no |
 | How many | 3 in total (5 survive two failures) | any number |
-| Command | from the first machine | from the dialog |
+| The machine | your own | flotila makes it, or your own |
 
 Until the cluster has three servers, the Cluster page says what losing one
-would stop, and the dialog starts with **Survive a failure**. Run the
+would stop, and the dialog starts with **Survive a failure**. Get a fresh
+Debian or Ubuntu machine on the cluster's private network. Run the
 command it shows on the first machine
 (`curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --join-command`);
 it prints the command for the new machine, which joins as a server while
@@ -372,9 +372,38 @@ minutes after another machine joins, flotila moves one of them there, so
 the UI and deploys keep working when either machine fails.
 
 For **More capacity**, choose the node pool and whether the machine runs
-the edge (public ports 80 and 443, [edge DNS](/guide/edge#edge-dns)). The
-dialog prints a command; run it as root on the new machine: bootstrap.sh
-installs Docker, Nomad and Consul and joins it over verified TLS.
+the edge (public ports 80 and 443, [edge DNS](/guide/edge#edge-dns)). Then
+either let flotila make the machine or bring your own.
+
+### In a cloud account
+
+**Create it for me** makes a server at Hetzner or DigitalOcean. Choose the
+location and the size; the button shows the price. flotila needs a
+[cloud account](/guide/autoscaling#cloud-accounts) (an API token) of the
+project or team the cluster runs in, because the server goes into the same
+private network. The image and the SSH keys come from the account.
+
+The server installs itself and joins within a few minutes; until then the
+list shows it as *joining*. When it has not joined after 20 minutes, the list
+says so: the reason is in `/var/log/flotila-join.log` on the server. Remove it
+there and add another.
+
+flotila remembers which server it made: [removing the node](#remove-a-node)
+deletes the server too, so you stop paying for it.
+
+From the CLI:
+
+```sh
+flotila nodes add -cloud hetzner                # sizes and prices
+flotila nodes add -cloud hetzner -type cpx22    # make one
+```
+
+### Your own machine
+
+**My own machine** prints a command. Run it as root on a fresh Debian or
+Ubuntu machine on the cluster's private network: bootstrap.sh installs Docker,
+Nomad and Consul and joins it over verified TLS. `flotila nodes add` prints the
+same command.
 
 This command is valid for 24 hours (the dialog shows until when) and can
 join several machines. It carries secrets that let a machine join the
@@ -464,3 +493,10 @@ Drain the node, shut the machine down, and once it shows as down,
 **Remove** it. A node that is still running would register again. Nomad
 servers leave Raft through their own agent (`nomad server force-leave`),
 not here.
+
+A node whose server [flotila made](#in-a-cloud-account) need not be shut down:
+once it is drained, **Remove and delete its server…** in its menu deletes the
+server in the cloud account and forgets the node. When volumes of add-ons or
+apps are on it, flotila refuses until you move them or confirm that the data
+may go. The CLI does the same: `flotila nodes remove NODE` (`-force` with the
+data).

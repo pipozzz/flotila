@@ -1107,7 +1107,7 @@ func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string
 		if a.ClientStatus != "running" && a.ClientStatus != "pending" || a.DesiredStatus != "run" || a.AllocatedResources == nil {
 			continue
 		}
-		for _, t := range a.AllocatedResources.Tasks {
+		for _, t := range heldTasks(a) {
 			usedCPU[a.NodeID] += t.Cpu.CpuShares
 			usedMem[a.NodeID] += t.Memory.MemoryMB
 		}

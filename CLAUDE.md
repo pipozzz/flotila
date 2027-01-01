@@ -600,7 +600,10 @@ dialog, checklist `image_provenance`; `internal/provenance`,
 certificates, backups, drills, components, registry, token, admins' 2FA,
 schema; `GET /api/health/checks`, `flotila doctor`, hourly run with
 `health_check_failed`, `server/health.go`, Health card on the Cluster
-page); cluster page (nodes, Raft servers, drain,
+page); cluster page (client nodes made in a cloud account: `POST
+/api/cluster/nodes`, records `flotila/cluster/machines/<node>`, the node's
+removal deletes the server, `server/cloudnodes.go`, `store/machines.go`,
+`CloudMachine.svelte`, `flotila nodes add|remove`; nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer
@@ -2786,7 +2789,7 @@ account (`POST .../servers {cloud, location, type}`, `GET
 sizes >= 2 CPU/4 GB, label `flotila-storage`, join command as user data,
 `StorageHost.Machine`, deleted only while its database never reported;
 `server/storagecloud.go`, `autoscale/private.go`,
-`StorageServerCloud.svelte`, the UI creates the pair with two calls, Hetzner
+`CloudMachine.svelte`, the UI creates the pair with two calls, Hetzner
 placement group `flotila-storage` (spread)); `backup.repository`: the bucket
 and keys of the cluster's backup repository, copied into the record and
 followed by the sync (`server/storagerepo.go`); the app list's services have

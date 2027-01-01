@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,6 +56,9 @@ type clusterNode struct {
 	// Meta: the node's merged meta (configuration + node meta API; Nomad
 	// batches API changes, so a change shows here within about 10 s).
 	Meta map[string]string `json:"meta,omitempty"`
+	// Machine: the cloud server flotila made for it (cloudnodes.go); removing
+	// the node deletes it.
+	Machine *store.NodeMachine `json:"machine,omitempty"`
 }
 
 type drainView struct {
@@ -83,6 +88,8 @@ type clusterView struct {
 	ServersError     string   `json:"servers_error,omitempty"`
 	JoinAvailable    bool     `json:"join_available"` // flotila can print a client join command
 	Pools            []string `json:"pools"`
+	// Machines: cloud servers flotila made that have not joined (yet).
+	Machines []machineView `json:"machines,omitempty"`
 	// Scheduler: Nomad's scheduler settings (memory oversubscription for
 	// memory_max_mb; memorymax.go).
 	Scheduler      *schedulerView `json:"scheduler,omitempty"`
@@ -119,7 +126,7 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		if a.AllocatedResources == nil {
 			continue
 		}
-		for _, t := range a.AllocatedResources.Tasks {
+		for _, t := range heldTasks(a) {
 			usedCPU[a.NodeID] += t.Cpu.CpuShares
 			usedMem[a.NodeID] += t.Memory.MemoryMB
 		}
@@ -167,6 +174,18 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 	if agents, err := s.store.ListAgents(); err == nil {
 		for i := range v.Nodes {
 			v.Nodes[i].Agent = agents[v.Nodes[i].ID]
+		}
+	}
+
+	if ms, err := s.store.ListMachines(); err != nil {
+		slog.Warn("cluster: machines", "err", err)
+	} else {
+		for _, m := range ms {
+			if i := slices.IndexFunc(v.Nodes, func(n clusterNode) bool { return n.Name == m.Name }); i >= 0 {
+				v.Nodes[i].Machine = &m
+			} else {
+				v.Machines = append(v.Machines, machineView{m, time.Since(m.At) > joinTimeout})
+			}
 		}
 	}
 
@@ -295,13 +314,25 @@ func nodeDown(status string) bool {
 
 // removeNode forgets a node that is down (its machine was shut down or
 // lost). A running node would register again: drain it and shut it down
-// first. Servers leave Raft with their own agent, not here.
+// first. Servers leave Raft with their own agent, not here. A node whose
+// machine flotila made may also be up and drained: the machine is deleted
+// (?force=true: although volumes are on it).
 func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 	n := s.nodeByID(w, r)
 	if n == nil {
 		return
 	}
-	if !nodeDown(n.Status) {
+	m, err := s.nodeMachine(n)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if m != nil {
+		if code, err := s.machineInUse(r.Context(), n, r.URL.Query().Get("force") == "true"); err != nil {
+			httpErr(w, code, err)
+			return
+		}
+	} else if !nodeDown(n.Status) {
 		httpErr(w, 409, fmt.Errorf("node %s is %s: drain it, shut the machine down, then remove it once it is down", n.Name, n.Status))
 		return
 	}
@@ -313,14 +344,29 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if m != nil {
+		if err := s.deleteMachine(r.Context(), m); err != nil {
+			httpErr(w, 502, err)
+			return
+		}
+		slog.Info("cluster: node's machine deleted", "node", n.Name, "cloud", m.Cloud, "by", who(r).Name)
+	}
 	if _, _, err := s.nomad.Nodes().Purge(n.ID, nil); err != nil {
 		httpErr(w, 502, err)
 		return
+	}
+	if m != nil {
+		if err := s.store.DeleteMachine(m.Name); err != nil {
+			httpErr(w, 502, err)
+			return
+		}
 	}
 	s.store.ForgetNode(n.ID)
 	s.store.ForgetNetisoNode(n.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+var errNoJoin = errors.New("no join settings (flotila/cluster/join): clusters made with bootstrap.sh v0.3.0 or newer (with TLS) have them; run bootstrap.sh again on the first node")
 
 // joinCommand prints a command that joins a new machine as a client node:
 // a 24 h join JWT (logs in as a token that reads only the client bundle),
@@ -341,7 +387,7 @@ func (s *Server) joinCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	js, err := s.store.ClusterJoin()
 	if errors.Is(err, store.ErrNotFound) {
-		httpErr(w, 409, errors.New("no join settings (flotila/cluster/join): clusters made with bootstrap.sh v0.3.0 or newer (with TLS) have them; run bootstrap.sh again on the first node"))
+		httpErr(w, 409, errNoJoin)
 		return
 	} else if err != nil {
 		httpErr(w, 500, err)

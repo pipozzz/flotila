@@ -27,6 +27,10 @@
   import { ago } from '../lib/format.js'
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import Choice from '../components/form/Choice.svelte'
+  import CloudMachine from '../components/CloudMachine.svelte'
+  import CloudAccountModal from '../components/CloudAccountModal.svelte'
+  import { providers } from '../lib/autoscaling.js'
 
   let c = $state(null)
   let error = $state(null)
@@ -79,16 +83,29 @@
     !(n.drain || !n.eligible) && { label: 'Take no new instances', icon: 'pause', disabled: !!busy, title: 'Running ones stay', onclick: () => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new instances`) },
     !(n.drain || !n.eligible) && { label: 'Schedule maintenance…', icon: 'clock', dialog: true, disabled: !!busy, title: 'Drain it for a window, now or later; eligible again after', onclick: () => maint?.schedule(n) },
     { label: 'Labels (node meta)…', icon: 'settings', dialog: true, title: 'Labels such as zone=a for placement', onclick: () => metaDlg?.edit(n) },
+    n.machine && { label: 'Remove and delete its server…', icon: 'trash', dialog: true, danger: true, disabled: !!busy || n.eligible, title: n.eligible ? 'Drain the node first' : `Deletes the server at ${cloudOf(n.machine)}`, onclick: () => askRemove(n) },
   ]
   const labelsOf = (n) => Object.entries(n.meta ?? {}).filter(([k]) => !k.startsWith('flotila_') && !k.startsWith('connect.')).sort(([a], [b]) => a.localeCompare(b))
   let windows = $state([])
   const windowOf = (n) => windows.find((w) => w.node_id === n.id && w.status === 'active') ?? windows.find((w) => w.node_id === n.id && w.status === 'scheduled')
   let removeOf = $state(null)
   let removeOpen = $state(false)
-  function remove() {
+  let removeError = $state('')
+  let hasVolumes = $state(false) // the server refused: data would be lost
+  let loseData = $state(false)
+  const cloudOf = (m) => providers[m.provider]?.name ?? m.provider
+  function askRemove(n) { removeOf = n; removeError = ''; hasVolumes = loseData = false; removeOpen = true }
+  // n: a node, or a machine that never joined (no id).
+  async function remove() {
     const n = removeOf
-    removeOpen = false
-    act(n, 'remove', () => api.removeNode(n.id), `Removed ${n.name}`)
+    busy = (n.id ?? n.name) + 'remove'; removeError = ''
+    try {
+      await (n.id ? api.removeNode(n.id, loseData) : api.removeMachine(n.name))
+      removeOpen = false; toast(`Removed ${n.name}`); await load()
+    } catch (e) {
+      hasVolumes = / volumes, /.test(e.message)
+      if (!hasVolumes) removeError = e.message
+    } finally { busy = '' }
   }
 
   let addOpen = $state(false)
@@ -110,7 +127,35 @@
     joining = true
     try { join = await api.joinCommand({ pool: add.pool.trim() || 'default', edge: add.edge }) } catch (e) { toast(e.message, 'bad') } finally { joining = false }
   }
-  function openAdd() { add = { purpose: missing ? 'survive' : 'capacity', pool: 'default', edge: false }; join = null; addOpen = true }
+  async function openAdd() {
+    add = { purpose: missing ? 'survive' : 'capacity', pool: 'default', edge: false }
+    join = null; made = ''; addError = ''
+    await loadAccounts()
+    how = accounts.length ? 'cloud' : 'own'
+    addOpen = true
+  }
+  // A client can be made in a cloud account, or be a machine of one's own.
+  let how = $state('cloud')
+  let accounts = $state(null)
+  let accountOpen = $state(false)
+  let pick = $state(null)
+  let price = $state('')
+  let made = $state('') // the name of the machine just made
+  let addError = $state('')
+  async function loadAccounts() { try { accounts = await api.clouds() } catch { accounts = [] } }
+  const joined = $derived(nodes.find((n) => n.name === made && n.status === 'ready'))
+  const lateOne = $derived(c?.machines?.find((m) => m.name === made)?.late)
+  function connect() { addOpen = false; accountOpen = true }
+  async function connected() { addOpen = true; add.purpose = 'capacity'; how = 'cloud'; await loadAccounts() }
+  async function create(e) {
+    e.preventDefault()
+    if (how === 'own') return makeJoin()
+    joining = true; addError = ''
+    try {
+      made = (await api.createNode({ ...pick, pool: add.pool.trim() || 'default', edge: add.edge })).name
+      load()
+    } catch (e) { addError = e.message } finally { joining = false }
+  }
 </script>
 
 <div class="mx-auto max-w-6xl">
@@ -190,19 +235,35 @@
       </div>
       <table class="w-full text-left text-[13px]">
         <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
-          <tr><th class="px-5 py-2.5 font-medium">Node</th><th class="px-5 py-2.5 font-medium">Status</th><th class="px-5 py-2.5 font-medium">CPU</th><th class="px-5 py-2.5 font-medium">Memory</th><th class="px-5 py-2.5 font-medium">Versions</th><th class="px-5 py-2.5"><span class="sr-only">Actions</span></th></tr>
+          <tr><th class="px-3.5 first:pl-5 last:pr-5 py-2.5 font-medium">Node</th><th class="px-3.5 first:pl-5 last:pr-5 py-2.5 font-medium">Status</th><th class="px-3.5 first:pl-5 last:pr-5 py-2.5 font-medium">CPU</th><th class="px-3.5 first:pl-5 last:pr-5 py-2.5 font-medium">Memory</th><th class="px-3.5 first:pl-5 last:pr-5 py-2.5 font-medium">Versions</th><th class="px-3.5 first:pl-5 last:pr-5 py-2.5"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody class="divide-y divide-line">
+          {#each c.machines ?? [] as m (m.name)}
+            <tr class="align-top">
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3">
+                <p class="mono whitespace-nowrap font-medium">{m.name}</p>
+                <p class="mt-0.5 whitespace-nowrap text-[11.5px] text-faint">{cloudOf(m)} {m.type} · {m.location}</p>
+              </td>
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3" colspan="4">
+                {#if m.late}<span class="font-medium text-bad">has not joined</span>
+                  <p class="mt-0.5 text-[11.5px] text-faint">Made {ago(m.at)}. Why is in <span class="mono">/var/log/flotila-join.log</span> on it. Remove it and add another.</p>
+                {:else}<span class="inline-flex items-center gap-1.5 font-medium text-info"><Icon name="rotate" class="size-3.5 animate-spin" />joining</span>
+                  <p class="mt-0.5 text-[11.5px] text-faint">Made {ago(m.at)}; installing takes a few minutes.</p>{/if}
+              </td>
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3 text-right"><button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => askRemove(m)} disabled={!!busy}>Remove<span class="sr-only"> {m.name}</span></button></td>
+            </tr>
+          {/each}
           {#each nodes as n (n.id)}
             {@const st = nodeState(n)}
             <tr class="align-top">
-              <td class="px-5 py-3">
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3">
                 <p class="mono whitespace-nowrap font-medium">{n.name}</p>
                 <p class="mono mt-0.5 whitespace-nowrap text-[11.5px] text-faint">{n.address}{n.public_ip ? ` · ${n.public_ip}` : ''}</p>
                 <p class="mt-1 flex flex-wrap gap-1">
                   {#if n.server}<span class="rounded bg-accent/10 px-1.5 py-px text-[11px] font-medium text-accent">server</span>{/if}
                   {#if n.edge}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">edge</span>{/if}
                   {#if n.pool !== 'default'}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">pool {n.pool}</span>{/if}
+                  {#if n.machine}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="flotila made this server in the cloud account {n.machine.cloud}: removing the node deletes it">{cloudOf(n.machine)} {n.machine.type}</span>{/if}
                   {#if n.arch}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="CPU architecture: apps built with source.platforms run on nodes of their architectures">{n.arch}</span>{/if}
                   {#each n.devices ?? [] as d (`${d.vendor}/${d.type}/${d.model}`)}
                     <span class="rounded bg-info/10 px-1.5 py-px text-[11px] font-medium text-info" title="{d.vendor}/{d.type}: {d.healthy} of {d.count} healthy, {d.used ?? 0} in use">{d.count}× {d.model || `${d.vendor} ${d.type}`}{d.used ? ` · ${d.used} used` : ''}{d.healthy < d.count ? ` · ${d.count - d.healthy} unhealthy` : ''}</span>
@@ -218,7 +279,7 @@
                   </p>
                 {/if}
               </td>
-              <td class="whitespace-nowrap px-5 py-3">
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3">
                 <span class="font-medium {st.tone}">{st.label}</span>
                 <p class="mt-0.5 text-[11.5px] text-faint"><span title="Nomad allocations, the platform's own included">{plural(n.allocs, 'instance')}</span>{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
                 {#if windowOf(n)}
@@ -229,22 +290,22 @@
               </td>
               {#each [[n.cpu_used, n.cpu, ghz], [n.memory_used_mb, n.memory_mb, gb]] as [u, t, f], i (i)}
                 {@const p = share(u, t)}
-                <td class="min-w-36 px-5 py-3" title="{f(u)} reserved of {f(t)}">
+                <td class="min-w-28 px-3.5 first:pl-5 last:pr-5 py-3" title="{f(u)} reserved of {f(t)}">
                   <div class="flex items-center gap-2"><span class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2"><span class="block h-full rounded-full {p >= 85 ? 'bg-warn' : 'bg-accent'}" style="width: {p}%"></span></span><span class="mono w-9 text-right text-[12px] text-muted">{p}%</span></div>
                   <p class="mt-0.5 text-[11.5px] text-faint">{f(t)}</p>
                 </td>
               {/each}
-              <td class="mono whitespace-nowrap px-5 py-3 text-[11.5px] text-muted">
+              <td class="mono whitespace-nowrap px-3.5 first:pl-5 last:pr-5 py-3 text-[11.5px] text-muted">
                 <p>Nomad {n.nomad_version}</p>
                 {#if n.consul_version}<p>Consul {n.consul_version}</p>{/if}
                 {#if n.docker_version}<p>Docker {n.docker_version}</p>{/if}
                 {#if n.agent?.state === 'running'}<p class="text-accent" title={n.agent.message}>upgrading…</p>
                 {:else if !n.agent && n.status === 'ready'}<p class="text-faint" title="No node agent: upgrades from flotila skip this node">no agent</p>{/if}
               </td>
-              <td class="px-5 py-3">
+              <td class="px-3.5 first:pl-5 last:pr-5 py-3">
                 <div class="flex justify-end gap-1 whitespace-nowrap">
                   {#if n.status === 'down' || n.status === 'disconnected'}
-                    <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
+                    <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => askRemove(n)} disabled={!!busy}>Remove</button>
                   {:else if n.drain || !n.eligible}
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}
                       onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} takes new instances again`)}>{n.drain ? 'Cancel drain' : 'Resume'}</button>
@@ -328,10 +389,23 @@
 </Modal>
 
 <Modal bind:open={removeOpen} title="Remove {removeOf?.name}?">
-  <p>flotila forgets the node: it is down and its app instances have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
+  {#if !removeOf?.id}
+    <p>It has not joined the cluster. Its server at {removeOf && cloudOf(removeOf)} is deleted.</p>
+  {:else if removeOf.machine}
+    <p>The node leaves the cluster and its server at {cloudOf(removeOf.machine)} ({removeOf.machine.type}, {removeOf.machine.location}) is deleted with everything on its disk.</p>
+  {:else}
+    <p>flotila forgets the node: it is down and its app instances have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
+  {/if}
+  {#if hasVolumes}
+    <div class="mt-4 rounded-lg border border-bad/40 bg-bad/10 px-3 py-2.5 text-[13px]" role="alert">
+      <p>Volumes of add-ons or apps are on this node. Move them to another node first, or their data is lost.</p>
+      <label class="mt-2 flex items-start gap-2 font-medium"><input type="checkbox" class="mt-0.5" bind:checked={loseData} />Delete the data, too</label>
+    </div>
+  {/if}
+  {#if removeError}<p role="alert" class="mt-3 text-[13px] text-bad">{removeError}</p>{/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (removeOpen = false)}>Cancel</button>
-    <button type="button" class="btn-danger" onclick={remove}>Remove</button>
+    <button type="button" class="btn-danger" onclick={remove} disabled={!!busy || (hasVolumes && !loseData)}>{removeOf?.machine || !removeOf?.id ? 'Remove and delete the server' : 'Remove'}</button>
   {/snippet}
 </Modal>
 
@@ -341,15 +415,22 @@
       <p>Other machines cannot join this cluster yet. They reach the first machine over a private network (the provider's, WireGuard or Tailscale), so it needs an address there. Run this on it with that address:</p>
       <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 p-3 text-[12px]">curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --private-ip &lt;its private address&gt;</pre>
       <p class="mt-3 text-[12px] text-faint">Then open this dialog again. <a class="text-accent hover:underline" href="https://flotila.dev/guide/install#growing-past-one-server" target="_blank" rel="noreferrer">Growing past one server</a></p>
+    {:else if made}
+      <p class="text-[13px]">flotila made the server <span class="mono">{made}</span>. It installs Docker, Nomad and Consul and joins by itself, which takes a few minutes. You can close this.</p>
+      <p class="mt-3 text-[13px]" role="status">
+        {#if joined}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />{made} has joined</span>
+        {:else if lateOne}<span class="inline-flex items-center gap-1.5 text-bad"><Icon name="alert" class="size-3.5" />{made} has not joined; why is in /var/log/flotila-join.log on it</span>
+        {:else}<span class="inline-flex items-center gap-1.5 text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Waiting for {made}…</span>{/if}
+      </p>
     {:else if !join}
-      <form id="join-form" class="grid grid-cols-[minmax(0,1fr)] gap-4 text-ink" onsubmit={makeJoin}>
+      <form id="join-form" class="grid grid-cols-[minmax(0,1fr)] gap-4 text-ink" onsubmit={create}>
         <fieldset class="grid gap-2">
           <legend class="mb-1.5 text-[13px] font-medium">What is it for?</legend>
           <label class="flex items-start gap-2 text-[13px]"><input type="radio" class="mt-0.5" name="j-purpose" value="survive" bind:group={add.purpose} /><span><span class="font-medium">Survive a failure</span><span class="block text-[12px] text-faint">Runs apps and keeps a copy of the cluster's state (a server). {missing ? `${missing} more to survive losing a machine.` : 'Three survive losing one, five survive two.'}</span></span></label>
           <label class="flex items-start gap-2 text-[13px]"><input type="radio" class="mt-0.5" name="j-purpose" value="capacity" bind:group={add.purpose} /><span><span class="font-medium">More capacity</span><span class="block text-[12px] text-faint">Only runs apps (a client). Any number of them.</span></span></label>
         </fieldset>
-        <p class="text-[13px] text-muted">Use a fresh Debian or Ubuntu machine on the cluster's private network.</p>
         {#if add.purpose === 'survive'}
+          <p class="text-[13px] text-muted">Use a fresh Debian or Ubuntu machine on the cluster's private network.</p>
           <div>
             <p class="text-[13px]">1. Run this on the first machine, the one flotila was installed on:</p>
             <div class="relative mt-2">
@@ -360,6 +441,22 @@
             <p class="mt-3 text-[12px] text-faint">flotila cannot print the second command here: it gives access to the cluster's keys, which stay on the servers.</p>
           </div>
         {:else}
+        <Choice bind:value={how} label="Where the machine comes from" disabled={joining} options={[
+          { value: 'cloud', title: 'Create it for me', sub: 'At Hetzner or DigitalOcean, joins by itself', icon: 'cloud' },
+          { value: 'own', title: 'My own machine', sub: 'One command to run on it', icon: 'server' }]} />
+        {#if how === 'own'}
+          <p class="text-[13px] text-muted">Use a fresh Debian or Ubuntu machine on the cluster's private network.</p>
+        {:else if !accounts}
+          <p role="status" class="text-[13px] text-muted">Loading…</p>
+        {:else if !accounts.length}
+          <div class="rounded-lg border border-line bg-surface-2 p-4 text-[13px]">
+            <p class="text-muted">flotila needs an API token of the cloud your cluster runs in.</p>
+            <button type="button" class="btn-outline mt-3" onclick={connect}><Icon name="plus" class="size-3.5" />Add a cloud account</button>
+          </div>
+        {:else}
+          <CloudMachine {accounts} load={api.nodeCloud} near="Near the other nodes: apps and their add-ons talk a lot." disabled={joining} bind:pick bind:price />
+        {/if}
+        {#if how === 'own' || accounts?.length}
         <Field label="Node pool" id="j-pool" hint="Apps and autoscaling groups can target a pool; most clusters use default.">
           <input id="j-pool" class="input mono" bind:value={add.pool} list="j-pools" autocomplete="off" spellcheck="false" />
           <datalist id="j-pools">{#each c.pools as p (p)}<option value={p}></option>{/each}</datalist>
@@ -368,6 +465,8 @@
           <Toggle id="j-edge" label="Run the edge on it" bind:checked={add.edge} />
           <label for="j-edge" class="text-[13px]">Run the edge on it <span class="text-faint">(public ports 80 and 443; it joins edge DNS)</span></label>
         </span>
+        {/if}
+        {#if addError && how === 'cloud'}<p role="alert" class="text-[12.5px] text-bad">{addError}</p>{/if}
         {/if}
       </form>
     {:else}
@@ -383,11 +482,13 @@
     {/if}
   {/snippet}
   {#snippet footer()}
-    {#if c?.join_available && !join && add.purpose === 'capacity'}
+    {#if c?.join_available && !join && !made && add.purpose === 'capacity'}
       <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
-      <button type="submit" form="join-form" class="btn-primary" disabled={joining}>{joining ? 'Making…' : 'Make join command'}</button>
+      <button type="submit" form="join-form" class="btn-primary" disabled={joining || (how === 'cloud' && !pick)}>{how === 'own' ? (joining ? 'Making…' : 'Make join command') : joining ? 'Creating the server…' : `Create node${price ? ` · ${price}/month` : ''}`}</button>
     {:else}
       <button type="button" class="btn-primary" onclick={() => (addOpen = false)}>Done</button>
     {/if}
   {/snippet}
 </Modal>
+
+<CloudAccountModal bind:open={accountOpen} onsaved={connected} />

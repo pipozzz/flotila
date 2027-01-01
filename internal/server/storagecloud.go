@@ -51,6 +51,7 @@ type storageCloudOffer struct {
 	network string
 	keys    []string
 	images  map[string]string // architecture -> image
+	use     cloudUse
 }
 
 type storageCloudPlace struct {
@@ -79,11 +80,30 @@ type storageCloud interface {
 	remove(ctx context.Context, id string) error
 }
 
-func storageCloudOf(a *store.CloudAccount) storageCloud {
+// cloudUse is what a machine is for: the group its label and name carry and
+// the smallest size that makes sense.
+type cloudUse struct {
+	group    string
+	cores    int
+	memoryGB float64
+}
+
+// forStorage: enough for Postgres under Patroni.
+var forStorage = cloudUse{storageCloudGroup, 2, 4}
+
+func (u cloudUse) fits(cores int, memoryGB float64, diskGB int) bool {
+	return cores >= u.cores && memoryGB >= u.memoryGB && diskGB >= 20
+}
+
+func (u cloudUse) String() string {
+	return fmt.Sprintf("%d CPUs and %g GB of memory", u.cores, u.memoryGB)
+}
+
+func storageCloudOf(a *store.CloudAccount, use cloudUse) storageCloud {
 	if a.Provider == "digitalocean" {
-		return doStorage{&autoscale.DigitalOcean{Token: a.Token}}
+		return doStorage{&autoscale.DigitalOcean{Token: a.Token}, use}
 	}
-	return hetznerStorage{&autoscale.Hetzner{Token: a.Token}}
+	return hetznerStorage{&autoscale.Hetzner{Token: a.Token}, use}
 }
 
 // errNotClusterCloud: the account has no network the cluster is in.
@@ -99,11 +119,6 @@ func holdsCluster(ipRange string, cluster []string) bool {
 		ip, err := netip.ParseAddr(a)
 		return err != nil || !p.Contains(ip)
 	})
-}
-
-// storageSize: enough for Postgres under Patroni.
-func storageSize(cores int, memoryGB float64, diskGB int) bool {
-	return cores >= 2 && memoryGB >= 4 && diskGB >= 20
 }
 
 // finish drops types no location sells, sorts them by price and suggests the
@@ -132,7 +147,7 @@ func (o *storageCloudOffer) finish() (*storageCloudOffer, error) {
 	})
 	o.Types = types
 	if len(o.Locations) == 0 || len(types) == 0 {
-		return nil, errors.New("the account offers no server with 2 CPUs and 4 GB of memory in the cluster's network")
+		return nil, fmt.Errorf("the account offers no server with %s in the cluster's network", o.use)
 	}
 	slices.SortStableFunc(o.Locations, func(a, b storageCloudPlace) int { return b.Nodes - a.Nodes })
 	o.Location = o.Locations[0].Name
@@ -146,7 +161,7 @@ func (o *storageCloudOffer) check(c storageCloudChoice) error {
 	}
 	t := o.typeOf(c.Type)
 	if t == nil {
-		return fmt.Errorf("type: %q is not offered, or has less than 2 CPUs and 4 GB of memory", c.Type)
+		return fmt.Errorf("type: %q is not offered, or has less than %s", c.Type, o.use)
 	}
 	if _, ok := t.Prices[c.Location]; !ok {
 		return fmt.Errorf("type: %s is not sold in %s", c.Type, c.Location)
@@ -163,7 +178,10 @@ func (o *storageCloudOffer) typeOf(name string) *storageCloudType {
 
 // ---------- Hetzner ----------
 
-type hetznerStorage struct{ c *autoscale.Hetzner }
+type hetznerStorage struct {
+	c   *autoscale.Hetzner
+	use cloudUse
+}
 
 func (h hetznerStorage) offer(ctx context.Context, cluster []string) (*storageCloudOffer, error) {
 	a, err := h.c.Options(ctx)
@@ -179,7 +197,7 @@ func (h hetznerStorage) offer(ctx context.Context, cluster []string) (*storageCl
 		return nil, err
 	}
 	net := a.Networks[i]
-	o := &storageCloudOffer{Provider: "hetzner", Network: net.Name, network: net.ID, images: map[string]string{}, SSHKeys: []string{}}
+	o := &storageCloudOffer{use: h.use, Provider: "hetzner", Network: net.Name, network: net.ID, images: map[string]string{}, SSHKeys: []string{}}
 	for _, l := range a.Locations {
 		if slices.Contains(net.Zones, l.NetworkZone) {
 			o.Locations = append(o.Locations, storageCloudPlace{Name: l.Name, Title: l.City, Nodes: places[l.Name]})
@@ -195,7 +213,7 @@ func (h hetznerStorage) offer(ctx context.Context, cluster []string) (*storageCl
 		}
 	}
 	for _, t := range a.ServerTypes {
-		if !t.Deprecated && storageSize(t.Cores, t.Memory, t.Disk) {
+		if !t.Deprecated && h.use.fits(t.Cores, t.Memory, t.Disk) {
 			o.Types = append(o.Types, storageCloudType{Name: t.Name, Cores: t.Cores, MemoryGB: t.Memory, DiskGB: t.Disk, Prices: maps.Clone(t.Prices), Currency: "EUR", arch: t.Architecture})
 		}
 	}
@@ -206,12 +224,14 @@ func (h hetznerStorage) offer(ctx context.Context, cluster []string) (*storageCl
 }
 
 func (h hetznerStorage) create(ctx context.Context, name, userData string, o *storageCloudOffer, c storageCloudChoice) (*autoscale.Server, error) {
-	// One broken machine must not take both database servers.
-	pg, err := h.c.SpreadGroup(ctx, storageCloudGroup)
-	if err != nil {
-		return nil, fmt.Errorf("placement group: %w", err)
+	var pg int64
+	if h.use == forStorage { // one broken machine must not take both database servers
+		var err error
+		if pg, err = h.c.SpreadGroup(ctx, h.use.group); err != nil {
+			return nil, fmt.Errorf("placement group: %w", err)
+		}
 	}
-	return h.c.Create(ctx, storageCloudGroup, name, userData, autoscale.Template{PlacementGroup: pg,
+	return h.c.Create(ctx, h.use.group, name, userData, autoscale.Template{PlacementGroup: pg,
 		ServerTypes: []string{c.Type}, Location: c.Location,
 		Image: o.images[o.typeOf(c.Type).arch], Network: o.network, SSHKeys: o.keys})
 }
@@ -223,7 +243,10 @@ func (h hetznerStorage) remove(ctx context.Context, id string) error { return h.
 
 // ---------- DigitalOcean ----------
 
-type doStorage struct{ c *autoscale.DigitalOcean }
+type doStorage struct {
+	c   *autoscale.DigitalOcean
+	use cloudUse
+}
 
 func (d doStorage) offer(ctx context.Context, cluster []string) (*storageCloudOffer, error) {
 	a, err := d.c.Options(ctx)
@@ -235,7 +258,7 @@ func (d doStorage) offer(ctx context.Context, cluster []string) (*storageCloudOf
 		return nil, errNotClusterCloud
 	}
 	vpc := a.VPCs[i] // of one region
-	o := &storageCloudOffer{Provider: "digitalocean", Network: vpc.Name, network: vpc.ID, images: map[string]string{}, SSHKeys: []string{}}
+	o := &storageCloudOffer{use: d.use, Provider: "digitalocean", Network: vpc.Name, network: vpc.ID, images: map[string]string{}, SSHKeys: []string{}}
 	for _, r := range a.Regions {
 		if r.Slug == vpc.Region && r.Available {
 			o.Locations = append(o.Locations, storageCloudPlace{Name: r.Slug, Title: r.Name, Nodes: len(cluster)})
@@ -249,7 +272,7 @@ func (d doStorage) offer(ctx context.Context, cluster []string) (*storageCloudOf
 		}
 	}
 	for _, t := range a.Sizes {
-		if t.Available && storageSize(t.VCPUs, t.Memory, t.Disk) {
+		if t.Available && d.use.fits(t.VCPUs, t.Memory, t.Disk) {
 			p := map[string]float64{}
 			for _, r := range t.Regions {
 				p[r] = t.PriceMonthly
@@ -264,14 +287,14 @@ func (d doStorage) offer(ctx context.Context, cluster []string) (*storageCloudOf
 }
 
 func (d doStorage) create(ctx context.Context, name, userData string, o *storageCloudOffer, c storageCloudChoice) (*autoscale.Server, error) {
-	return d.c.Create(ctx, storageCloudGroup, name, userData, autoscale.DOTemplate{Sizes: []string{c.Type}, Region: c.Location, Image: o.images[""], VPC: o.network, SSHKeys: o.keys})
+	return d.c.Create(ctx, d.use.group, name, userData, autoscale.DOTemplate{Sizes: []string{c.Type}, Region: c.Location, Image: o.images[""], VPC: o.network, SSHKeys: o.keys})
 }
 
 func (d doStorage) address(ctx context.Context, id string, _ *storageCloudOffer) (string, error) {
 	return d.c.PrivateIP(ctx, id)
 }
 func (d doStorage) remove(ctx context.Context, id string) error {
-	return d.c.Delete(ctx, storageCloudGroup, id)
+	return d.c.Delete(ctx, d.use.group, id)
 }
 
 // ---------- API ----------
@@ -279,6 +302,10 @@ func (d doStorage) remove(ctx context.Context, id string) error {
 // GET /api/shared-storage/clouds/{name} (admin): where and of what size the
 // cloud account can make a database server for this cluster.
 func (s *Server) storageCloudOffer(w http.ResponseWriter, r *http.Request) {
+	s.cloudOffer(w, r, forStorage)
+}
+
+func (s *Server) cloudOffer(w http.ResponseWriter, r *http.Request, use cloudUse) {
 	a := s.loadCloud(w, r)
 	if a == nil {
 		return
@@ -290,7 +317,7 @@ func (s *Server) storageCloudOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	o, err := storageCloudOf(a).offer(ctx, cluster)
+	o, err := storageCloudOf(a, use).offer(ctx, cluster)
 	if err != nil {
 		storageCloudErr(w, a, err)
 		return
@@ -336,7 +363,7 @@ func (s *Server) createStorageServer(w http.ResponseWriter, r *http.Request, rec
 	// Not cut off by a closed browser: a machine must not be left behind.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), storageAddressFor+time.Minute)
 	defer cancel()
-	cl := storageCloudOf(a)
+	cl := storageCloudOf(a, forStorage)
 	o, err := cl.offer(ctx, cluster)
 	if err == nil {
 		err = o.check(c)
@@ -434,5 +461,5 @@ func (s *Server) removeStorageMachine(ctx context.Context, m *store.StorageMachi
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	return storageCloudOf(a).remove(ctx, m.ID)
+	return storageCloudOf(a, forStorage).remove(ctx, m.ID)
 }

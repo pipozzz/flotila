@@ -109,8 +109,8 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if name == storageCloudGroup {
-		httpErr(w, 422, fmt.Errorf("autoscaling group: %s is the label of shared storage's database servers", name))
+	if name == storageCloudGroup || name == nodeCloudGroup {
+		httpErr(w, 422, fmt.Errorf("autoscaling group: %s is the label of servers flotila makes outside of groups", name))
 		return
 	}
 	g.Name, g.CountsOwn = name, true
@@ -709,7 +709,7 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 			continue
 		}
 		u := used[a.NodeID]
-		for _, t := range a.AllocatedResources.Tasks {
+		for _, t := range heldTasks(a) {
 			u[0] += t.Cpu.CpuShares
 			u[1] += t.Memory.MemoryMB
 		}
