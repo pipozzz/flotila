@@ -198,7 +198,7 @@ as one removed from a service, and only there it can be deleted.
 
 ## Change the primary
 
-Before you restart or update the primary's machine, hand its work over: **Make
+Before you restart the primary's machine yourself, hand its work over: **Make
 primary** at the other server, or
 
 ```sh
@@ -211,6 +211,25 @@ seconds. As when a server is lost, only a write that is being committed at that 
 moment can end in an I/O error.
 It follows the new one afterwards. The button is there while the other server has
 every change.
+
+## Update the servers {#update-the-servers}
+
+The page shows how many updates wait on each database server and whether its
+machine needs a restart. **Update servers**, or `flotila storage update`, installs
+them, those of Postgres, Patroni and pgBackRest included:
+
+1. A standby updates and restarts its database, or its machine when that is needed.
+2. When it has every change again, the next server is due. The primary is the
+   last one: the updated server takes over from it first, and volumes wait for a
+   few seconds.
+
+Postgres stays at its major version. Whatever goes wrong stops the update and is
+named on the page, so at most one server is affected and the other one keeps
+working. While a server restarts there is no second copy; `storage_degraded` may
+tell you so. Updating needs two servers.
+
+flotila starts no update by itself. Security updates that the machine's own
+`unattended-upgrades` installs stay as they are.
 
 ## When a database server is lost
 

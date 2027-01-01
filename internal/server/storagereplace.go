@@ -29,7 +29,7 @@ const (
 
 // lostStorageServer is the server to replace, nil: none.
 func lostStorageServer(rec *store.SharedStorage, reports map[string]map[string]string, members []sharedfs.Member, now time.Time) *store.StorageHost {
-	if !rec.Managed || !rec.Replace || rec.Restoring() || len(rec.Hosts) != 2 ||
+	if !rec.Managed || !rec.Replace || rec.Restoring() || rec.Updating() || len(rec.Hosts) != 2 ||
 		rec.Replaced != nil && now.Sub(rec.Replaced.At) < storageReplaceEvery {
 		return nil
 	}

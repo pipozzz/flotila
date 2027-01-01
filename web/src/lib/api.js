@@ -1117,6 +1117,7 @@ export const api = {
   storageCloud: (name) => req('GET', `/api/shared-storage/clouds/${enc(name)}`),
   removeStorageServer: (name, force) => req('DELETE', `/api/shared-storage/servers/${enc(name)}${force ? '?force=true' : ''}`),
   makeStoragePrimary: (name) => req('POST', `/api/shared-storage/servers/${enc(name)}/primary`),
+  updateStorageServers: () => req('POST', '/api/shared-storage/update'), // their packages, one server at a time
   backupSharedStorage: () => req('POST', '/api/shared-storage/backup'),
   // The metadata from its backup: time (ISO) or '' for the latest state.
   restoreStorageMetadata: (time) => req('POST', '/api/shared-storage/restore', { time }),

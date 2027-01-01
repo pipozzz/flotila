@@ -184,6 +184,20 @@ A=$(switchover --cert /c/server1.pem --key /c/server1.key)
 [[ "$A" = *" 200" ]] || { echo "FAILED: $A"; exit 1; }
 [ "$(primary)" = "bss$TO" ] && [ "$(q "bss$TO" 'select v from t')" = good ]
 until_ok 120 "the old primary does not follow" streams
+echo "==> the standby updates its packages, the primary does not"
+V=$(docker exec "bss$OLD" dpkg-query -W -f '${Version}' pgbackrest)
+OLDER=$(docker exec "bss$OLD" apt-cache madison pgbackrest | awk '{ print $3 }' | grep -v -x -F "$V" | tail -1)
+[ -z "$OLDER" ] || docker exec "bss$OLD" apt-get install -y -qq --allow-downgrades --allow-change-held-packages "pgbackrest=$OLDER" >/dev/null 2>&1
+S=$(docker exec "bss$OLD" systemctl show -p ActiveEnterTimestampMonotonic flotila-patroni)
+for n in 1 2; do doc $n $NEXT ",\"restore_from\":\"$SETUP\",\"restore_time\":\"$AT\",\"update_id\":\"20270101T000000Z\""; done
+updated() { docker exec "bss$1" jq -e '.Items.updated == "20270101T000000Z" and .Items.update_error == "" and .Items.updates == "0"' /root/report >/dev/null; }
+until_ok 600 "the standby is not updated" updated "$OLD"
+until_ok 120 "the updated standby does not follow" streams
+[ "$(docker exec "bss$OLD" dpkg-query -W -f '${Version}' pgbackrest)" = "$V" ]
+[ "$S" != "$(docker exec "bss$OLD" systemctl show -p ActiveEnterTimestampMonotonic flotila-patroni)" ]
+docker exec "bss$OLD" apt-mark showhold | tr '\n' ' ' | grep -qx 'consul patroni pgbackrest postgresql-17 '
+if updated "$TO"; then echo "FAILED: the primary was updated"; exit 1; fi
+[ "$(primary)" = "bss$TO" ] && [ "$(q "bss$OLD" 'select v from t')" = good ]
 for n in 1 2; do
   docker exec bss$n sh -c 'ls -d /var/lib/flotila-storage/pg*-0123abcd-*' >/dev/null # the old data is there
   ! as_pg bss$n grep -q restore_command /var/lib/flotila-storage/pg17/postgresql.auto.conf || echo "note: bss$n has its restore_command in postgresql.auto.conf"

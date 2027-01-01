@@ -2694,6 +2694,15 @@ function sharedStorageMock(method, p, body, query) {
     if (!force && up.length < 2 && up.some((h) => h.name === part[1])) fail(409, `no other database server is known to have all the data: removing ${part[1]} would stop shared storage (?force=true removes it anyway)`)
     shared.hosts = shared.hosts.filter((h) => h.name !== part[1]); return null
   }
+  if (part[0] === 'update') {
+    if (shared.update?.status === 'running') fail(409, 'the database servers are being updated already')
+    const order = [...shared.hosts].reverse(), u = (shared.update = { id: 'u1', by: me.name, at: new Date().toISOString(), status: 'running', now: order[0].name, done: [] })
+    const step = () => {
+      const h = order.shift(); h.updated = true; u.done.push(h.name); u.now = order[0]?.name
+      if (order.length) { shared.hosts = [h, ...shared.hosts.filter((x) => x !== h)]; setTimeout(step, 6000) } else Object.assign(u, { status: 'succeeded', finished: new Date().toISOString() })
+    }
+    setTimeout(step, 6000); return null
+  }
   if (part[0] === 'backup') { setTimeout(() => shared && (shared.backed = Date.now()), 3000); return null }
   if (part[0] === 'restore') {
     if (body.time && new Date(body.time) > new Date()) fail(422, 'time: a moment in the past, like 2026-01-02T15:04:05Z')
@@ -2717,7 +2726,7 @@ function sharedStorageMock(method, p, body, query) {
   if (!shared.backed && up.length && shared.backup) shared.backed = Date.now()
   const last = shared.backed && shared.backup ? new Date(shared.backed).toISOString() : undefined
   const installed = shared.hosts.map((h) => ({ name: h.name, address: h.address, machine: h.machine, ...(age(h) < 6000 ? { state: h.machine ? 'installing' : 'waiting' }
-    : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9, load: { cpu_percent: h === up[0] ? 9 : 5, memory_free: 2.9e9, memory_size: 4.1e9 } }) }))
+    : { state: age(h) < 12000 ? 'starting' : 'running', role: h === up[0] ? 'primary' : 'replica', postgres: '17.12', patroni: '5.0.0', updates: h.updated ? 0 : 14, updates_security: h.updated ? 0 : 3, reboot: !h.updated && h.name === 'storage-1', seen: new Date().toISOString(), last_backup: last, disk_free: 61e9, disk_size: 80e9, load: { cpu_percent: h === up[0] ? 9 : 5, memory_free: 2.9e9, memory_size: 4.1e9 } }) }))
   const problems = []
   if (!up.length) problems.push(shared.hosts.length ? 'the metadata database: no primary database server; mounted volumes cannot write until it is back' : 'no database server yet: add two')
   for (const h of installed) if (h.state === 'waiting') problems.push(`database server ${h.name} (${h.address}) is not installed yet: run its command there`)
@@ -2728,7 +2737,7 @@ function sharedStorageMock(method, p, body, query) {
   if (up.length && shared.backup?.files) shared.copied ??= Date.now()
   const done = shared.copied && { id: 'c1', status: 'succeeded', started: new Date(shared.copied - 4e4).toISOString(), finished: new Date(shared.copied).toISOString(), files: shared.volumes.length ? 418 : 0, bytes: shared.volumes.length ? 1.71e9 : 0 }
   const copy = shared.backup?.files ? { bucket: `${shared.backup.bucket}/${shared.backup.path}-files/1f62a07c`, keep_days: 35, running: !!shared.copying, last_run: done, last_ok: done, restore: shared.restore } : undefined
-  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, restore: shared.meta, replace: shared.replace, volumes: shared.volumes, installed, problems,
+  return structuredClone({ configured: true, managed: true, copy, repository: sharedRepo(), endpoint: shared.endpoint, region: shared.region, bucket: shared.bucket, backup: shared.backup, restore: shared.meta, update: shared.update, replace: shared.replace, volumes: shared.volumes, installed, problems,
     status: !up.length ? 'fail' : problems.length ? 'warn' : 'ok', primary: up[0]?.address,
     members: up.map((h, i) => ({ name: h.name, host: h.address, role: i ? 'sync_standby' : 'leader', state: i ? 'streaming' : 'running', lag: 0 })),
     database_ms: up.length ? 2.4 : undefined, s3_ms: 21,

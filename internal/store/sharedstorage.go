@@ -53,7 +53,9 @@ type SharedStorage struct {
 	// a new one there; Replaced is the last time.
 	Replace  bool             `json:"replace,omitempty"`
 	Replaced *StorageReplaced `json:"replaced,omitempty"`
-	Backup   *StorageBackup   `json:"backup,omitempty"`
+	// Update: the last update of the servers' packages.
+	Update *StorageUpdate `json:"update,omitempty"`
+	Backup *StorageBackup `json:"backup,omitempty"`
 
 	ChangedBy string    `json:"changed_by,omitempty"`
 	ChangedAt time.Time `json:"changed_at,omitzero"`
@@ -70,7 +72,26 @@ type StorageHost struct {
 	AddedAt time.Time `json:"added_at,omitzero"`
 	// Machine: flotila made the machine in a cloud account.
 	Machine *StorageMachine `json:"machine,omitempty"`
+	// UpdateID is the last update the server was asked for.
+	UpdateID string `json:"update_id,omitempty"`
 }
+
+// StorageUpdate updates the packages of the database servers, one at a time
+// (server/storageupdate.go).
+type StorageUpdate struct {
+	ID       string    `json:"id"`
+	By       string    `json:"by,omitempty"`
+	At       time.Time `json:"at"`
+	Status   string    `json:"status"`        // running, succeeded, failed
+	Now      string    `json:"now,omitempty"` // the server at it
+	Since    time.Time `json:"since,omitzero"`
+	Done     []string  `json:"done,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Finished time.Time `json:"finished,omitzero"`
+}
+
+// Updating: an update of the servers is running.
+func (r *SharedStorage) Updating() bool { return r.Update != nil && r.Update.Status == "running" }
 
 type StorageMachine struct {
 	Cloud    string `json:"cloud"` // the account's name

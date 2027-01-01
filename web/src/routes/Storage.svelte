@@ -27,7 +27,7 @@
   let s = $state(null)
   let error = $state(null)
   const load = () => api.sharedStorage().then((v) => { s = v; error = null }).catch((e) => (error = e))
-  const starting = $derived(!!s?.configured && (s.restore?.status === 'running' || (s.installed ?? []).some((h) => !['running', 'streaming'].includes(h.state))))
+  const starting = $derived(!!s?.configured && (s.restore?.status === 'running' || s.update?.status === 'running' || (s.installed ?? []).some((h) => !['running', 'streaming'].includes(h.state))))
   $effect(() => {
     load()
     let n = 0
@@ -178,6 +178,10 @@
   const machineAt = (h) => `${h.machine.name} in ${providers[h.machine.provider]?.name ?? h.machine.provider} (${h.machine.cloud})`
   const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: h.machine && ['waiting', 'installing'].includes(h.state) ? `It has not started yet, so its machine ${machineAt(h)} is deleted, too.` : `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}${h.machine ? ` The machine ${machineAt(h)} keeps costing money until you delete it there.` : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
   const makePrimary = (h) => confirm({ title: `Make ${h.name} the primary?`, text: 'The other server hands over to it and follows it afterwards. Volumes wait for a few seconds.', button: 'Make primary', plain: true, done: `${h.name} is the primary`, run: () => api.makeStoragePrimary(h.name) })
+  // Updates of the servers' packages.
+  const updating = $derived(s?.update?.status === 'running')
+  const due = (h) => [h.updates ? plural(h.updates, 'update') + (h.updates_security ? `, ${h.updates_security} for security` : '') : '', h.reboot ? 'restart needed' : ''].filter(Boolean).join(' · ')
+  const updateServers = () => confirm({ title: 'Update the database servers?', text: 'One server after the other installs its updates and restarts when it has to. The primary comes last, after the other server took over from it: volumes wait for a few seconds then. Meanwhile there is no second copy for some minutes. Whatever goes wrong stops the update.', button: 'Update', plain: true, done: 'Update started: it shows here how far it is', run: () => api.updateStorageServers() })
   const on = (v) => (v.holders ?? []).filter((h) => h.state !== 'idle')
   const detach = (v, h) => confirm({ title: `Take ${v.name} from ${h.node_name}?`, text: `Only when ${h.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${h.node_name}`, run: () => api.detachSharedVolume(v.name, h.node) })
   const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
@@ -268,7 +272,12 @@
         <div class="mr-auto min-w-0 flex-1 basis-72">
           <h2 id="h-ss" class="text-[15px] font-semibold">Database servers</h2>
           <p class="text-[12.5px] text-muted">{s.managed ? 'Postgres under Patroni on machines outside the cluster. The second one has every change before it counts and takes over by itself.' : 'Your own Postgres servers under Patroni.'}</p>
+          {#if s.update && s.update.status !== 'failed'}<p class="mt-1 text-[12.5px]" role="status">
+            {#if updating}<span class="inline-flex items-center gap-1.5 text-info"><Icon name="rotate" class="size-3.5 animate-spin" />{s.update.now ? `Updating ${s.update.now}` : 'Updating: waiting for the next server'}, {s.update.done?.length ?? 0} of {servers.length} done</span>
+            {:else}<span class="text-muted" title={exact(s.update.finished)}>Updated {ago(s.update.finished)}.</span>{/if}
+          </p>{/if}
         </div>
+        {#if s.managed && servers.length > 1 && !updating && servers.some(due)}<button type="button" class="btn-outline" onclick={updateServers} disabled={!servers.every(good)} title={servers.every(good) ? '' : 'Every server has to run first'}><Icon name="rotate" class="size-3.5" />Update servers</button>{/if}
         {#if s.managed && servers.length < 3}<button type="button" id="add-server" class={servers.length < 2 ? 'btn-primary' : 'btn-outline'} onclick={openAdd}><Icon name="plus" class="size-3.5" />Add server</button>{/if}
       </div>
       <div class="overflow-x-auto">
@@ -288,12 +297,12 @@
                   {#if h.message}<span class="mt-1 block max-w-sm break-words text-[12px] text-bad">{h.message}</span>{/if}
                 </td>
                 <td class="px-3 py-2.5 text-muted">{role(h)}</td>
-                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}{#if due(h)}<span class="block min-w-36 text-[12px] {h.updates_security || h.reboot ? 'text-warn' : 'text-faint'}">{due(h)}</span>{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if h.load}{h.load.cpu_percent}% CPU<span class="block">{Math.round(100 - (100 * h.load.memory_free) / h.load.memory_size)}% memory</span>{:else}—{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
                   {#if s.managed}<div class="flex justify-end gap-1">
-                    {#if h.sync?.role === 'sync_standby' && h.sync.state === 'streaming'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => makePrimary(h)} aria-label="Make {h.name} the primary">Make primary</button>{/if}
+                    {#if !updating && h.sync?.role === 'sync_standby' && h.sync.state === 'streaming'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => makePrimary(h)} aria-label="Make {h.name} the primary">Make primary</button>{/if}
                     {#if h.state !== 'installing'}<button type="button" class="{h.state === 'waiting' ? 'btn-outline' : 'btn-ghost'} h-8 px-2.5 text-[12.5px]" onclick={() => command(h)} aria-label="Install command of {h.name}">Command</button>{/if}
                     <button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] text-bad" onclick={() => removeServer(h)} aria-label="Remove {h.name}">Remove</button>
                   </div>{/if}

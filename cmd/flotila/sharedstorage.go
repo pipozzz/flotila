@@ -23,6 +23,11 @@ type cliStorage struct {
 		Host string `json:"host"`
 		Role string `json:"role"`
 	} `json:"members"`
+	Update *struct {
+		Status string   `json:"status"`
+		Now    string   `json:"now"`
+		Done   []string `json:"done"`
+	} `json:"update"`
 	Nodes []struct {
 		Name  string `json:"name"`
 		Ready bool   `json:"ready"`
@@ -52,20 +57,23 @@ type cliStorage struct {
 }
 
 type cliStorageHost struct {
-	Name       string    `json:"name"`
-	Address    string    `json:"address"`
-	State      string    `json:"state"`
-	Role       string    `json:"role"`
-	DiskFree   int64     `json:"disk_free"`
-	DiskSize   int64     `json:"disk_size"`
-	LastBackup time.Time `json:"last_backup"`
+	Updates         *int64    `json:"updates"` // nil: not known
+	UpdatesSecurity int64     `json:"updates_security"`
+	Reboot          bool      `json:"reboot"`
+	Name            string    `json:"name"`
+	Address         string    `json:"address"`
+	State           string    `json:"state"`
+	Role            string    `json:"role"`
+	DiskFree        int64     `json:"disk_free"`
+	DiskSize        int64     `json:"disk_size"`
+	LastBackup      time.Time `json:"last_backup"`
 }
 
 // cmdStorage: flotila storage [status], primary SERVER, add ADDRESS, remove
 // SERVER, backup, copy (admin): the cluster's shared storage.
 func cmdStorage(args []string) error {
 	fs := flag.NewFlagSet("storage", flag.ContinueOnError)
-	yes := fs.Bool("yes", false, "remove: do not ask")
+	yes := fs.Bool("yes", false, "remove, update: do not ask")
 	force := fs.Bool("force", false, "remove: even the only server that has all the data")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
@@ -79,12 +87,12 @@ func cmdStorage(args []string) error {
 	if len(pos) > 1 {
 		arg = pos[1]
 	}
-	want := map[string]int{"status": 1, "primary": 2, "add": 2, "remove": 2, "backup": 1, "copy": 1}[sub]
+	want := map[string]int{"status": 1, "primary": 2, "add": 2, "remove": 2, "update": 1, "backup": 1, "copy": 1}[sub]
 	if want == 0 || max(len(pos), 1) != want {
 		return errArgs
 	}
-	if sub != "remove" && (*yes || *force) {
-		return usagef("storage %s: -yes and -force are for storage remove", sub)
+	if *force && sub != "remove" || *yes && sub != "remove" && sub != "update" {
+		return usagef("storage %s: -force is for storage remove, -yes for remove and update", sub)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -130,6 +138,14 @@ func cmdStorage(args []string) error {
 			return err
 		}
 		done = arg + " removed"
+	case "update":
+		if !*yes && !confirmPrompt("Update the database servers' packages? One after the other, each restarts when it has to; the primary changes, and volumes wait for a few seconds.") {
+			return fmt.Errorf("not updated")
+		}
+		if _, _, err := c.do("POST", path+"/update", nil); err != nil {
+			return err
+		}
+		done = "the database servers are being updated, one at a time; flotila storage shows how far it is"
 	case "backup":
 		if _, _, err := c.do("POST", path+"/backup", nil); err != nil {
 			return err
@@ -197,12 +213,19 @@ func printStorage(s *cliStorage, now time.Time) error {
 		}
 		fmt.Printf(", in %s\n", s.Backup.Bucket)
 	}
+	if u := s.Update; u != nil && u.Status == "running" {
+		at := "waiting for the next server"
+		if u.Now != "" {
+			at = u.Now
+		}
+		fmt.Printf("update   %s, %d of %d done\n", at, len(u.Done), len(hosts))
+	}
 	for _, p := range s.Problems {
 		fmt.Printf("problem  %s\n", p)
 	}
 	fmt.Println()
 	tw := newTable(os.Stdout)
-	fmt.Fprintln(tw, "SERVER\tADDRESS\tSTATE\tROLE\tDISK FREE")
+	fmt.Fprintln(tw, "SERVER\tADDRESS\tSTATE\tROLE\tDISK FREE\tUPDATES")
 	for _, h := range hosts {
 		role, disk := h.Role, "-"
 		if h.Address == s.Primary {
@@ -213,7 +236,17 @@ func printStorage(s *cliStorage, now time.Time) error {
 		if h.DiskSize > 0 {
 			disk = schemaSize(h.DiskFree) + " of " + schemaSize(h.DiskSize)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", h.Name, h.Address, h.State, orDash(role), disk)
+		updates := "-"
+		if h.Updates != nil {
+			updates = fmt.Sprint(*h.Updates)
+			if h.UpdatesSecurity > 0 {
+				updates += fmt.Sprintf(" (%d security)", h.UpdatesSecurity)
+			}
+		}
+		if h.Reboot {
+			updates += ", restart needed"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.Name, h.Address, h.State, orDash(role), disk, updates)
 	}
 	if err := tw.Flush(); err != nil || len(s.Volumes) == 0 {
 		return err

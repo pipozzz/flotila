@@ -28403,7 +28403,12 @@ func groupExecErr(nc *api.Client, job, group, task string, cmd ...string) (strin
 		var out, errb bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		code, err := nc.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
+		// Nomad's exec now and then answers 0 for a command it never ran
+		// (execfull.go).
+		run := func(ctx context.Context, cmd []string, in io.Reader, out, errOut io.Writer) (int, error) {
+			return nc.Allocations().Exec(ctx, al, task, false, cmd, in, out, errOut, make(chan api.TerminalSize), nil)
+		}
+		code, err := execWhole(ctx, run, cmd, nil, &out, &errb)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("exit %d: %s", code, errb.String())
 		}

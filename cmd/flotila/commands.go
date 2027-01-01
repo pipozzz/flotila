@@ -744,18 +744,20 @@ flotila backups test`,
 primary SERVER
 add ADDRESS
 remove SERVER [-force] [-yes]
+update [-yes]
 backup
 copy`,
 		about: `Without a subcommand: its state, problems, database servers and volumes.
   primary  the standby takes over, e.g. before the primary's machine restarts
   add      prints the command that makes a machine a database server
   remove   its database stops, its data stays on the machine
+  update   install the servers' updates, one server at a time
   backup   back the metadata up now
   copy     copy the files to the backup bucket now`,
 		examples: `flotila storage
 flotila storage primary storage-2
 flotila storage add 10.0.0.32`,
-		flags: "force yes json", args: []string{"status|primary|add|remove|backup|copy"},
+		flags: "force yes json", args: []string{"status|primary|add|remove|update|backup|copy"},
 	},
 	"nodes": {
 		line:  "the cluster's nodes: add, drain, remove, maintenance (admin)",

@@ -94,7 +94,7 @@ func manageStorage(next, old *store.SharedStorage, b *sharedStorageBody, now tim
 	if old != nil {
 		next.CA, next.CAKey, next.ReplPassword, next.Setup = old.CA, old.CAKey, old.ReplPassword, old.Setup
 		next.Hosts, next.Servers, next.FilesSetup, next.Restore, next.Used = old.Hosts, old.Servers, old.FilesSetup, old.Restore, old.Used
-		next.Replace, next.Replaced = old.Replace, old.Replaced
+		next.Replace, next.Replaced, next.Update = old.Replace, old.Replaced, old.Update
 	} else {
 		next.Password, next.ReplPassword, next.Setup = store.NewPassword(), store.NewPassword(), store.NewPassword()[:8]
 		var err error
@@ -243,6 +243,9 @@ func storageCertGood(ca, cert, address string, now time.Time) bool {
 func storageServerDoc(rec *store.SharedStorage, h store.StorageHost, cluster []string, old map[string]string, now time.Time) (map[string]string, error) {
 	d := map[string]string{"name": h.Name, "address": h.Address, "cluster_servers": strings.Join(cluster, " "), "setup": rec.Setup,
 		"password": rec.Password, "repl_password": rec.ReplPassword, "ca": rec.CA, "cert": old["cert"], "key": old["key"], "version": releaseVersion()}
+	if h.UpdateID != "" {
+		d["update_id"] = h.UpdateID
+	}
 	if !storageCertGood(rec.CA, d["cert"], h.Address, now) {
 		var err error
 		if d["cert"], d["key"], err = newStorageCert(rec.CA, rec.CAKey, h.Name, h.Address, now); err != nil {
@@ -341,6 +344,11 @@ type storageHostView struct {
 	DiskSize    int64     `json:"disk_size,omitempty"`
 	// Load is missing from an older release's script.
 	Load *storageLoad `json:"load,omitempty"`
+	// Updates of packages there are (nil: not known), and whether the machine
+	// waits for a restart.
+	Updates         *int64 `json:"updates,omitempty"`
+	UpdatesSecurity int64  `json:"updates_security,omitempty"`
+	Reboot          bool   `json:"reboot,omitempty"`
 }
 
 func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string, now time.Time, fail, warn problemFunc) []storageHostView {
@@ -392,6 +400,11 @@ func storageHosts(rec *store.SharedStorage, reports map[string]map[string]string
 		if r["memory_size"] != "" {
 			v.Load = &storageLoad{CPUPercent: num("cpu"), MemoryFree: num("memory_free"), MemorySize: num("memory_size")}
 		}
+		if r["updates"] != "" {
+			n := num("updates")
+			v.Updates, v.UpdatesSecurity = &n, num("updates_security")
+		}
+		v.Reboot = r["reboot"] == "true"
 		if v.BackupError != "" && rec.Backup != nil {
 			warn("backup", "backup of the metadata on %s: %s", h.Name, v.BackupError)
 		}
@@ -640,21 +653,15 @@ func (s *Server) makeStoragePrimary(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, errors.New("no primary database server"))
 		return
 	}
-	// A certificate for this one request.
-	now := time.Now()
-	crt, key, err := newStorageCert(rec.CA, rec.CAKey, "flotila", "127.0.0.1", now)
-	var pair tls.Certificate
-	if err == nil {
-		pair, err = tls.X509KeyPair([]byte(crt), []byte(key))
-	}
-	if err != nil {
-		httpErr(w, 500, err)
+	if rec.Updating() {
+		httpErr(w, 409, errors.New("the database servers are being updated, which changes the primary itself"))
 		return
 	}
+	now := time.Now()
 	// It goes on when the browser does not wait for it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer cancel()
-	if err := c.primary.SwitchTo(ctx, name, pair); errors.Is(err, sharedfs.ErrNotStandby) {
+	if err := switchStorage(ctx, rec, c, name); errors.Is(err, sharedfs.ErrNotStandby) {
 		httpErr(w, 409, err)
 		return
 	} else if err != nil {
@@ -663,6 +670,19 @@ func (s *Server) makeStoragePrimary(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("shared storage: primary changed", "to", name, "by", who(r).Name, "took", time.Since(now).Round(time.Millisecond))
 	w.WriteHeader(204)
+}
+
+func switchStorage(ctx context.Context, rec *store.SharedStorage, c *sharedConn, name string) error {
+	// A certificate for this one request.
+	crt, key, err := newStorageCert(rec.CA, rec.CAKey, "flotila", "127.0.0.1", time.Now())
+	if err != nil {
+		return err
+	}
+	pair, err := tls.X509KeyPair([]byte(crt), []byte(key))
+	if err != nil {
+		return err
+	}
+	return c.primary.SwitchTo(ctx, name, pair)
 }
 
 // POST /api/shared-storage/backup (admin): the primary backs the metadata up

@@ -516,6 +516,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shared-storage/servers", s.need(A, s.addStorageServer))                  // the command that installs a database server
 	mux.HandleFunc("GET /api/shared-storage/clouds/{name}", s.need(A, s.storageCloudOffer))            // what a cloud account has for a new one
 	mux.HandleFunc("DELETE /api/shared-storage/servers/{name}", s.need(A, s.removeStorageServer))      // ?force=true
+	mux.HandleFunc("POST /api/shared-storage/update", s.need(A, s.startStorageUpdate))                 // the servers' packages, one server at a time
 	mux.HandleFunc("POST /api/shared-storage/servers/{name}/primary", s.need(A, s.makeStoragePrimary)) // the standby takes over
 	mux.HandleFunc("POST /api/shared-storage/backup", s.need(A, s.backupSharedStorage))                // of the metadata, now
 	mux.HandleFunc("POST /api/shared-storage/restore", s.need(A, s.restoreStorageMetadata))            // the metadata from its backup

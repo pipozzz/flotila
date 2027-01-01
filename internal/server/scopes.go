@@ -595,6 +595,7 @@ var routeScopes = map[string]string{
 	"PUT /api/shared-storage":                                    scopeAdmin,
 	"DELETE /api/shared-storage":                                 scopeAdmin,
 	"POST /api/shared-storage/servers":                           scopeAdmin,
+	"POST /api/shared-storage/update":                            scopeAdmin,
 	"DELETE /api/shared-storage/servers/{name}":                  scopeAdmin,
 	"POST /api/shared-storage/servers/{name}/primary":            scopeAdmin,
 	"POST /api/shared-storage/backup":                            scopeAdmin,

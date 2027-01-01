@@ -507,7 +507,7 @@ GET    /api/shared-storage       configured, servers, user, endpoint, region, bu
                                  bytes, unused: no app has it); with managed also hosts,
                                  backup (without keys) and installed (each server flotila
                                  installs: state, role, versions, last_backup, backup_error,
-                                 disk, load); database_ms and s3_ms (how long a commit and a
+                                 disk, load, updates, updates_security, reboot); database_ms and s3_ms (how long a commit and a
                                  request to the bucket take); copy (of the files to the second bucket: running,
                                  last_run, last_ok, restore) (admin); see [Shared storage](/guide/shared-storage)
 GET    /api/shared-storage/metrics   ?range=1h|6h|24h|7d|15d: charts of its response times, the
@@ -543,6 +543,10 @@ DELETE /api/shared-storage/servers/{name}   its database stops, its data stays (
                                  (?force=true) (admin)
 POST   /api/shared-storage/servers/{name}/primary   the standby becomes the primary → 204 once it
                                  is; 409 while it does not have every change (admin)
+POST   /api/shared-storage/update   installs the updates of the database servers' packages, one
+                                 server at a time, the primary last → 202; `update` of GET
+                                 (status, now, done, error) says how far it is; 409 with one
+                                 server or one that does not follow the primary (admin)
 POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
 POST   /api/shared-storage/restore  {"time":""}: the metadata from its backup, "" the latest state
                                  or a moment (RFC 3339) → 202; apps with shared volumes
