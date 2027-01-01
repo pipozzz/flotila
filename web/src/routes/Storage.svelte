@@ -297,7 +297,7 @@
                   {#if h.message}<span class="mt-1 block max-w-sm break-words text-[12px] text-bad">{h.message}</span>{/if}
                 </td>
                 <td class="px-3 py-2.5 text-muted">{role(h)}</td>
-                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}{#if due(h)}<span class="block text-[12px] {h.updates_security || h.reboot ? 'text-warn' : 'text-faint'}">{due(h)}</span>{/if}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}{#if due(h)}<span class="block min-w-36 text-[12px] {h.updates_security || h.reboot ? 'text-warn' : 'text-faint'}">{due(h)}</span>{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if h.load}{h.load.cpu_percent}% CPU<span class="block">{Math.round(100 - (100 * h.load.memory_free) / h.load.memory_size)}% memory</span>{:else}—{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
