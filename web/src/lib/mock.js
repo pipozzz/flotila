@@ -8097,7 +8097,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined,
       rotate: _def ? _def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined,
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },
-      summary: structuredClone(plain), linked_apps: linked, ...(['redis', 'valkey'].includes(d.kind) ? { redis_limit: d.redis?.maxmemory ?? `${Math.floor((d.memory_mb || 256) * 0.6)}mb` } : {}), peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
+      summary: structuredClone(plain), linked_apps: linked, ...(['redis', 'valkey'].includes(d.kind) ? { redis_limit: d.redis?.maxmemory ?? `${Math.floor((d.memory_mb || 1024) * 0.6)}mb` } : {}), peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/backups$/))) {
     const id = decodeURIComponent(m[2]), job = `flotila-backup-${id}/periodic-${Math.floor(Date.now() / 1000)}`
