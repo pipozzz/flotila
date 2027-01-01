@@ -18,6 +18,8 @@ the full text with links to the docs.
 - **Status pages, webhooks and environment schedules in `flotila.yaml`**:
   `status_pages`, `webhooks` and an environment's `schedule`, exported,
   planned, applied and pruned like uptime checks.
+- **`flotila rollouts` and `flotila watches`**: how far a rollout is, pause,
+  resume or abort it; look for new image tags now.
 
 ## [0.105.0] - 2027-01-01
 

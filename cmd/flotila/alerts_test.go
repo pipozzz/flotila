@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestSpanDuration(t *testing.T) {
@@ -32,4 +34,14 @@ func TestCheckID(t *testing.T) {
 			t.Errorf("%q: %q %v", s, id, err)
 		}
 	}
+}
+
+func TestPrintRolloutsAndWatches(t *testing.T) {
+	now := time.Now()
+	var b strings.Builder
+	printRollouts(&b, []store.Rollout{{ID: "r1", Status: "running", Created: now, CreatedBy: "ann",
+		Selector: store.Selector{Labels: map[string]string{"tier": "web", "a": "b"}, Project: "shop"},
+		Targets:  []store.Target{{Status: "healthy"}, {Status: "failed"}, {Status: "pending"}}}}, now)
+	printWatches(&b, []store.Watch{{Name: "w1", Policy: "minor", Action: "notify", Apps: []store.WatchApp{{Status: "update"}, {Status: "current"}}}}, now)
+	wants(t, b.String(), "1/3", "a=b,tier=web in shop", "ann", "w1", "minor")
 }

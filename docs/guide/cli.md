@@ -401,6 +401,9 @@ flotila deploys -a shop/prod/web           # the last 30 deploys: when, who, ima
 flotila domains -p shop                    # domains, their app and certificate
 flotila checks -p shop                     # uptime checks, their state and uptime
 flotila checks pause shop/homepage         # or: resume, run (checks now), delete
+flotila rollouts                           # rollouts and how far they are; ID for the apps
+flotila rollouts pause 20270101-081921     # or: resume, abort
+flotila watches check nightly -dry-run     # image watches: new tags now
 flotila alerts                             # firing alerts and silences (cluster admins)
 flotila alerts rules                       # the rules in force
 flotila alerts silence memory_high -for 2h -reason "load test"

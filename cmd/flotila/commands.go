@@ -36,7 +36,7 @@ var helpGroups = []struct {
 }{
 	{"Start", []string{"login", "init", "link", "unlink", "whoami", "logout", "ui", "open"}},
 	{"Apps", []string{"apps", "deploy", "status", "logs", "env", "exec", "run", "rollback", "undo", "builds", "deploys",
-		"release", "cron", "promote", "canary", "maintenance", "dev", "proxy", "cp", "domains", "hooks", "image"}},
+		"release", "cron", "promote", "canary", "rollouts", "watches", "maintenance", "dev", "proxy", "cp", "domains", "hooks", "image"}},
 	{"Add-ons", []string{"addon"}},
 	{"Observe", []string{"top", "metrics", "checks", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
 	{"Projects as code", []string{"projects", "export", "plan", "apply", "import", "gitops", "pipeline", "seal", "templates"}},
@@ -934,6 +934,22 @@ flotila share deploy -a shop/production/web -expires 3h -title "slow checkout"`,
 		about:    "The state of the certificate the edge serves is for admins.",
 		examples: "flotila domains -p shop",
 		flags:    "p=project json",
+	},
+	"rollouts": {
+		line:  "changes over many apps in batches: state, pause, abort",
+		usage: "[list]\nID\npause|resume|abort ID",
+		about: "Started on the Rollouts page or by an image watch.",
+		examples: `flotila rollouts
+flotila rollouts pause 20270101-081921`,
+		flags: "json", args: []string{"list|pause|resume|abort", ""},
+	},
+	"watches": {
+		line:  "image watches: new tags of apps' images",
+		usage: "[list]\ncheck NAME [-dry-run]\ndelete NAME [-yes]",
+		about: "check looks for new tags now and does what the watch says: notify or roll out.",
+		examples: `flotila watches
+flotila watches check nightly -dry-run`,
+		flags: "dry-run yes json", args: []string{"list|check|delete", ""},
 	},
 	"checks": {
 		line:  "uptime checks and their state",
