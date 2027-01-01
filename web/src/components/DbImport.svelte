@@ -5,6 +5,7 @@
   // counts per table, and the dialog that starts one (the project's
   // admins). The URL's password never comes back: runs show it as ***.
   import ErrorState from './ErrorState.svelte'
+  import DatabasePicker from './DatabasePicker.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -39,6 +40,7 @@
   // The dialog.
   let open = $state(false)
   let url = $state('')
+  let database = $state(null) // the one inside the add-on to fill; '': its main one
   let show = $state(false)
   let backupFirst = $state(true)
   let confirm = $state('')
@@ -83,7 +85,7 @@
     if (urlErr || !confirmed) return
     busy = true; formErr = ''
     try {
-      await api.startDbImport(id, url.trim(), v?.backups && !backupFirst)
+      await api.startDbImport(id, url.trim(), v?.backups && !backupFirst, database)
       url = ''
       open = false
       toast('Import started')
@@ -133,7 +135,7 @@
               {/if}
             {/if}
           </div>
-          <p class="mt-1 min-w-0 text-muted">From <span class="mono break-all">{r.source}</span>, started <span title={when(r.started)}>{since(r.started)}</span> by {r.by}.</p>
+          <p class="mt-1 min-w-0 text-muted">From <span class="mono break-all">{r.source}</span>{#if r.database}{' '}into <span class="mono">{r.database}</span>{/if}, started <span title={when(r.started)}>{since(r.started)}</span> by {r.by}.</p>
           {#if r.reason}<p class="mt-1 text-[12.5px] text-muted">{r.reason}</p>{/if}
           {#if r.log}<pre class="mono mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2.5 text-[11.5px] text-ink">{r.log}</pre>{/if}
         </div>
@@ -158,7 +160,7 @@
                 {#if r.backup}<span class="text-faint">backed up first</span>{/if}
                 {#if r.tables?.length}<span class="text-faint">{plural(r.tables.length, 'table')}</span>{/if}
               </div>
-              <p class="mono mt-1 truncate text-[12px] text-muted" title={r.source}>{r.source}</p>
+              <p class="mono mt-1 truncate text-[12px] text-muted" title={r.source}>{r.source}{#if r.database}{' → '}{r.database}{/if}</p>
               {#if r.reason}<p class="mt-1.5 text-[12.5px] {r.status === 'failed' ? 'text-bad' : r.status === 'succeeded' ? 'text-warn' : 'text-muted'}">{r.reason}</p>{/if}
               {#if r.tables?.length}
                 <details class="mt-2">
@@ -208,6 +210,8 @@
     {#if tried && urlErr}<p class="mt-1 text-[12px] text-bad">{urlErr}</p>{/if}
     <p id="imp-url-help" class="mt-1 text-[12px] text-faint">{#if redis}Database 0 unless the URL names another; rediss:// for TLS (?skip_verify=true for a self-signed certificate).{:else}A user and the database are required{#if kind === 'postgres'}; ?sslmode=require for TLS{:else if sql}; ?ssl-mode=REQUIRED for TLS{:else}; several hosts for a replica set, or mongodb+srv://{/if}.{/if} The password stays in the import job's own variable until it ends.</p>
 
+    {#if sql}<div class="mt-4 empty:hidden"><DatabasePicker {id} {kind} bind:value={database} field="imp-db" label /></div>{/if}
+
     <p class="mt-4 text-[12.5px] text-ink">{how[redis ? 'redis' : kind]}</p>
     {#if sql}<p class="mt-1 text-[12.5px]">Rows are counted per table in the source and here afterwards.</p>{/if}
 
@@ -217,7 +221,7 @@
     <p class="ml-6 mt-0.5 text-[12px] text-faint">{v?.backups ? 'So the import can be undone with a restore.' : 'This database has no backup schedule, so there is nothing to back up first.'}</p>
 
     <div class="mt-4 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-[12.5px] text-warn">
-      <p class="flex items-start gap-1.5"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />{redis ? `The keys in the import replace ${name}'s keys.` : kind === 'mongodb' ? `Collections in the dump replace those of ${name}.` : `Tables in the dump are dropped and re-created in ${name}; others stay.`} Linked apps keep running: pause them for a cut-over.</p>
+      <p class="flex items-start gap-1.5"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />{redis ? `The keys in the import replace ${name}'s keys.` : kind === 'mongodb' ? `Collections in the dump replace those of ${name}.` : `Tables in the dump are dropped and re-created in ${database || name}; others stay.`} Linked apps keep running: pause them for a cut-over.</p>
     </div>
     <label for="imp-confirm" class="mb-1.5 mt-4 block text-[13px] font-medium text-ink">Type <span class="mono">{name}</span> to confirm</label>
     <input id="imp-confirm" class="input mono" bind:value={confirm} autocomplete="off" spellcheck="false" aria-invalid={tried && !confirmed} />

@@ -13,7 +13,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { ago, bytes } from '../lib/format.js'
 
-  let { id } = $props()
+  let { id, database = '' } = $props()
   let v = $state(null)
   let error = $state(null)
   let view = $state('slowest')
@@ -21,7 +21,7 @@
   let open = $state(false)
   let busy = $state(false)
 
-  const load = () => api.dbInsights(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
+  const load = () => api.dbInsights(id, database).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 10000)

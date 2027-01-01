@@ -111,7 +111,7 @@
             {:else if s.state}
               <span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold {s.state.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-ok/10 text-ok'}">{verb(s.state.action)}{#if s.state.override}{' '}(by {s.state.by || 'hand'}){/if}</span>
             {/if}
-            <span class="min-w-0 flex-1 text-[12.5px] text-muted">
+            <span class="row-text text-[12.5px] text-muted">
               {#if s.next}Next: <span class="font-medium text-ink">{s.next.action === 'pause' ? 'pauses' : 'resumes'}</span> {untilText(s.next.since)}{/if}
               · {s.paused?.length ?? 0} of {s.apps} apps paused{#if s.paused_by_hand?.length}{' '}({s.paused_by_hand.length} by hand){/if}
             </span>

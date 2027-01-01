@@ -16,6 +16,7 @@ import (
 type cliImportRun struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
+	Into   string `json:"database"`
 	By     string `json:"by"`
 	Status string `json:"status"`
 	Reason string `json:"reason"`
@@ -42,6 +43,7 @@ func cmdDBImport(args []string) error {
 	status := fs.Bool("status", false, "print the import in progress and the last ones")
 	cancel := fs.Bool("cancel", false, "stop the running import")
 	skipBackup := fs.Bool("skip-backup", false, "no backup of the database before the import")
+	database := fs.String("database", "", "fill this database inside the add-on (default: the main one)")
 	nowait := fs.Bool("nowait", false, "start it and return")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
@@ -111,7 +113,11 @@ func cmdDBImport(args []string) error {
 	var started struct {
 		Running cliImportRun `json:"running"`
 	}
-	if err := c.doJSON("POST", base, map[string]any{"url": src, "skip_backup": *skipBackup}, &started); err != nil {
+	body := map[string]any{"url": src, "skip_backup": *skipBackup}
+	if *database != "" {
+		body["database"] = *database
+	}
+	if err := c.doJSON("POST", base, body, &started); err != nil {
 		return err
 	}
 	id := started.Running.ID
@@ -172,6 +178,9 @@ func countStr(n int64) string {
 // importLine is one import in a line.
 func importLine(r cliImportRun) string {
 	s := fmt.Sprintf("%s  %-10s from %s by %s", r.Started.Local().Format(time.DateTime), r.Status, r.Source, r.By)
+	if r.Into != "" {
+		s += " into " + r.Into
+	}
 	if len(r.Tables) > 0 {
 		s += fmt.Sprintf(", %d tables", len(r.Tables))
 	}

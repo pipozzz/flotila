@@ -1212,6 +1212,7 @@ flotila addon restore shop/production/main latest -list           # the tables i
 flotila addon restore shop/production/main 4f2a91c0 -table orders,order_items
 flotila addon restore shop/production/main 4f2a91c0 -table users -original -replace
 flotila addon restore shop/staging/scratch latest -from shop/production/main -table users -original
+flotila addon restore shop/production/main latest -database blog -table posts   # in an app's own database inside the add-on
 ```
 
 Restores chosen tables of a postgres, MySQL or MariaDB backup (the
@@ -1255,6 +1256,7 @@ database](/guide/placement#move-a-database).
 flotila addon import shop/staging/main postgres://u:pw@old.example.com/shop   # dump, load, follow it
 echo "$OLD_DB_URL" | flotila addon import shop/staging/main -                 # the URL from stdin
 FLOTILA_IMPORT_URL=… flotila addon import shop/staging/main -nowait           # or from the environment
+flotila addon import shop/staging/main - -database blog < url.txt            # into an app's own database inside the add-on
 flotila addon import shop/staging/main -status                                # the import in progress and the last ones
 flotila addon import shop/staging/main -cancel                                # stop it
 ```

@@ -34,7 +34,9 @@ type ImportRun struct {
 	ID string `json:"id"`
 	// Source is the external URL without its password.
 	Source string `json:"source"`
-	By     string `json:"by"`
+	// Database: the one inside the add-on it fills; "": its main one.
+	Database string `json:"database,omitempty"`
+	By       string `json:"by"`
 	// Status: backing_up (the pre-import backup), waiting (for the
 	// database), importing; finished: succeeded, failed or cancelled.
 	Status string `json:"status"`

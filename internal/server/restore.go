@@ -170,6 +170,8 @@ type restoreReq struct {
 	Tables  []string `json:"tables"`
 	Target  string   `json:"target"`
 	Replace bool     `json:"replace"`
+	// Database (with Tables): one inside the add-on; "": its main one.
+	Database string `json:"database"`
 }
 
 // restoreBody parses the request and refuses a second restore in flight.

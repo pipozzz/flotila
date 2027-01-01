@@ -383,6 +383,17 @@ func (s *Server) inDatabase(ctx context.Context, d *app.Database, al *api.Alloca
 	return &in, 0, nil
 }
 
+// askedDatabase is inDatabase for a request that may name one: it answers
+// the error itself and returns nil.
+func (s *Server) askedDatabase(w http.ResponseWriter, r *http.Request, d *app.Database, al *api.Allocation, name string) *app.Database {
+	in, code, err := s.inDatabase(r.Context(), d, al, name)
+	if err != nil {
+		httpErr(w, code, err)
+		return nil
+	}
+	return in
+}
+
 // getInnerDBs: GET /api/addons/{name}/databases.
 func (s *Server) getInnerDBs(w http.ResponseWriter, r *http.Request) {
 	d, al := s.innerAddon(w, r)

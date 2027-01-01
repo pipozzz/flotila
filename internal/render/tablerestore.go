@@ -30,22 +30,36 @@ type TableRestore struct {
 	Tables  []app.TableTarget // postgres: schema.table
 	Target  string            // app.TablesRename or app.TablesOriginal
 	Replace bool              // original names, rows replaced
+	// Database: the one inside the add-on they belong to; "": its main one.
+	Database string
+}
+
+// inDatabase is the add-on as the scripts of a job see it from one of the
+// databases inside it ("": the main one), and that database's dump file.
+func inDatabase(d *app.Database, name string) (*app.Database, string) {
+	if name == "" || name == d.Name {
+		return d, DumpFile[d.Kind]
+	}
+	in := *d
+	in.Name = name
+	return &in, InnerDumpFile(d.Kind, name)
 }
 
 // TablesJob fetches a snapshot's dump and prints its tables, one per line
 // (postgres schema.table). Its own variable may switch the fetch to the
 // second repository (FLOTILA_REPO_COPY). req makes every request a new
-// job version.
-func TablesJob(d *app.Database, req, snapshot string) *api.Job {
+// job version. database names one inside the add-on.
+func TablesJob(d *app.Database, req, snapshot, database string) *api.Job {
+	_, file := inDatabase(d, database)
 	id := TablesJobID(d.ID)
 	job, tg := oneShot(id, map[string]string{"flotila": "tables", "flotila.app": d.ID, "flotila.req": req, "flotila.snapshot": snapshot})
-	fetch := resticTask("fetch", `if [ -n "$FLOTILA_REPO_COPY" ]; then `+CopyRepoEnv+`fi; `+fetchDump(snapshot, DumpFile[d.Kind]), repoCreds+optVar(id))
+	fetch := resticTask("fetch", `if [ -n "$FLOTILA_REPO_COPY" ]; then `+CopyRepoEnv+`fi; `+fetchDump(snapshot, file), repoCreds+optVar(id))
 	fetch.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	var script string
 	if d.Kind == "postgres" {
-		script = `pg_restore -l /alloc/data/dump.pgc | awk '$4 == "TABLE" && $5 != "DATA" { print $5 "." $6 }'`
+		script = `pg_restore -l /alloc/data/` + file + ` | awk '$4 == "TABLE" && $5 != "DATA" { print $5 "." $6 }'`
 	} else {
-		script = "sed -n 's/^-- Table structure for table `\\(.*\\)`$/\\1/p' /alloc/data/dump.sql"
+		script = "sed -n 's/^-- Table structure for table `\\(.*\\)`$/\\1/p' /alloc/data/" + file
 	}
 	list := api.NewTask("list", "docker").
 		SetConfig("image", d.Image()).
@@ -63,7 +77,7 @@ func TablesJob(d *app.Database, req, snapshot string) *api.Job {
 // a restic task ("presave") backs up before the restore task loads
 // anything.
 func TableRestoreJob(d *app.Database, restoreID, snapshot string, tr TableRestore) *api.Job {
-	file := DumpFile[d.Kind]
+	d, file := inDatabase(d, tr.Database)
 	ext := file[strings.LastIndex(file, "."):]
 	fetch := fmt.Sprintf(`restic dump %s /alloc/data/%s > /alloc/data/backup.tmp && mv /alloc/data/backup.tmp /alloc/data/backup%s && ls -l /alloc/data/backup%[3]s`, snapshot, file, ext)
 	var names []string
@@ -77,7 +91,11 @@ DBPORT={{ .Port }}
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
-	what := fmt.Sprintf("tables %s of %s into %s", strings.Join(names, ", "), snapshot, d.ID)
+	into := d.ID
+	if tr.Database != "" {
+		into += " (database " + d.Name + ")"
+	}
+	what := fmt.Sprintf("tables %s of %s into %s", strings.Join(names, ", "), snapshot, into)
 	restore := shTask(d.Image(), what, tableRestoreScript(d, tr))
 	restore.Templates = dbEnv
 	consulReader(restore)
@@ -88,7 +106,7 @@ DBPORT={{ .Port }}
 		pre := api.NewTask("predump", "docker").
 			SetConfig("image", d.Image()).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", batchScript("set -e; "+preDumpScript(d, names)))
+			SetConfig("args", batchScript("set -e; "+preDumpScript(d, names, file)))
 		pre.Resources = &api.Resources{CPU: ptr(300), MemoryMB: ptr(256)}
 		pre.Templates = []*api.Template{{EmbeddedTmpl: dbEnv[0].EmbeddedTmpl, DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 		pre.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
@@ -100,22 +118,22 @@ DBPORT={{ .Port }}
 	return job
 }
 
-// preDumpScript dumps the live tables to /alloc/data/<DumpFile>: a backup
+// preDumpScript dumps the live tables to /alloc/data/<file>: a backup
 // of only them, restorable like any other.
-func preDumpScript(d *app.Database, tables []string) string {
+func preDumpScript(d *app.Database, tables []string, file string) string {
 	if d.Kind == "postgres" {
 		var ts []string
 		for _, t := range tables {
 			s, n, _ := strings.Cut(t, ".")
 			ts = append(ts, `-t '"`+s+`"."`+n+`"'`)
 		}
-		return fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc %s && echo "flotila: the live tables are dumped"`, app.DBUser, strings.Join(ts, " "), d.Name)
+		return fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/%s %s && echo "flotila: the live tables are dumped"`, app.DBUser, strings.Join(ts, " "), file, d.Name)
 	}
 	bin := "mysqldump " + noGTID
 	if d.Kind == "mariadb" {
 		bin = "mariadb-dump"
 	}
-	return fmt.Sprintf(`MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s %s > /alloc/data/dump.sql && echo "flotila: the live tables are dumped"`, bin, app.DBUser, d.Name, strings.Join(tables, " "))
+	return fmt.Sprintf(`MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s %s > /alloc/data/%s && echo "flotila: the live tables are dumped"`, bin, app.DBUser, d.Name, strings.Join(tables, " "), file)
 }
 
 // waitPresave holds the load until the pre-restore backup is stored.

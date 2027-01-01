@@ -30,6 +30,7 @@
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
   import PgMaintenance from '../components/PgMaintenance.svelte'
+  import DatabasePicker from '../components/DatabasePicker.svelte'
   import IndexAdvice from '../components/IndexAdvice.svelte'
   import PgExtensions from '../components/PgExtensions.svelte'
   import DbParams from '../components/DbParams.svelte'
@@ -64,6 +65,9 @@
   import { connectKinds } from '../lib/connstrings.js'
 
   let { id, tab, note = '', move = '', member = 0 } = $props()
+  // The database the insights are of: one inside the add-on; '': its main one.
+  let insDb = $state(null)
+  $effect(() => { id; insDb = null })
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
@@ -343,7 +347,8 @@
     {:else if tab === 'insights' && redisLike(sum?.kind ?? detail?.addon?.kind)}
       <RedisInsights {id} />
     {:else if tab === 'insights' && ['mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}
-      <MySQLInsights {id} />
+      <div class="mb-3 empty:hidden"><DatabasePicker {id} kind={sum?.kind ?? detail?.addon?.kind} field="ins-db" bind:value={insDb} label /></div>
+      {#if insDb !== null}{#key insDb}<MySQLInsights {id} database={insDb} />{/key}{/if}
     {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'mongodb'}
       <MongoInsights {id} />
     {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'rabbitmq'}
@@ -354,8 +359,13 @@
       <RedpandaInsights {id} />
     {:else if tab === 'insights'}
       <div class="grid gap-4">
-        <Insights {id} enabled={!!detail?.addon?.insights} />
-        {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres'}<IndexAdvice {id} />{/if}
+        <div class="empty:hidden"><DatabasePicker {id} kind={sum?.kind ?? detail?.addon?.kind} field="ins-db" bind:value={insDb} label /></div>
+        {#if insDb !== null}
+          {#key insDb}
+            <Insights {id} database={insDb} enabled={!!detail?.addon?.insights} />
+            {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres'}<IndexAdvice {id} database={insDb} />{/if}
+          {/key}
+        {/if}
         <PgMaintenance {id} />
       </div>
     {:else if tab === 'backups' && !k.noBackup}

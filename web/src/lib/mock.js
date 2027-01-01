@@ -1261,7 +1261,7 @@ function mockCreateIndex(id, body) {
   return { statement: s.statement, index, status: 'created', ms: 4210 }
 }
 function mockIndexAdvice(id, all = false) {
-  const d = dbs.find((x) => x.id === id)
+  const d = dbs.find((x) => x.id === id.replace(/\/$/, '')) // a trailing /: one inside the add-on
   if (d?.status === 'stopped') fail(409, 'the database is not running')
   const big = id === 'shop--production--main'
   const q = (id, query, calls, total_ms) => ({ id, query, calls, total_ms })
@@ -1405,7 +1405,13 @@ function mockRedpandaInsights(id) {
   } }
 }
 
-function mockInsights(id) {
+function mockInsights(id, database) {
+  if (database) { // one inside the add-on: a small one
+    const d = dbs.find((x) => x.id === id), main = mockInsights(id)
+    const t = innerMockTables(d, database).map((x) => ({ schema: x.schema, name: x.name, rows: x.rows, total_bytes: x.bytes, table_bytes: x.bytes, index_bytes: 32768, seq_scans: 4, index_scans: 900 }))
+    const few = (l) => (l ?? []).slice(1, 2)
+    return { ...main, data: { ...main.data, slowest: few(main.data.slowest), frequent: few(main.data.frequent), heaviest: few(main.data.heaviest), tables: t, indexes: [], unused: [], redundant: [] } }
+  }
   const kind = dbs.find((x) => x.id === id)?.kind
   if (kind === 'redis' || kind === 'valkey') return mockRedisInsights(id, kind)
   if (kind === 'mysql' || kind === 'mariadb') return mockMyInsights(id, kind)
@@ -1884,7 +1890,7 @@ function dbImport(id, method, body) {
     if (importRunning[id]) fail(409, 'an import into this database is running')
     const source = `${m[1].toLowerCase()}://${m[2] ? m[2] + (m[3] ? ':***' : '') + '@' : m[3] ? ':***@' : ''}${m[4]}${m[5] ? '/' + m[5] : ['redis', 'valkey'].includes(d.kind) ? '/0' : ''}${m[6] ? '?' + m[6] : ''}`
     const backup = d.backup && !body?.skip_backup
-    const r = { id: now.toString(16).slice(-6), source, by: me.name, status: backup ? 'backing_up' : 'waiting', backup: backup ? 'flotila-backup-' + id : undefined,
+    const r = { id: now.toString(16).slice(-6), source, database: body?.database || undefined, by: me.name, status: backup ? 'backing_up' : 'waiting', backup: backup ? 'flotila-backup-' + id : undefined,
       reason: backup ? 'waiting for the pre-import backup' : 'waiting for the database to be healthy', started: new Date(now).toISOString() }
     importRunning[id] = r
     const sql = ['postgres', 'mysql', 'mariadb'].includes(d.kind)
@@ -8196,8 +8202,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]), url.searchParams.get('database'))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]) + (url.searchParams.get('database') ? '/' : ''))
   if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/indexes\/advice\/create$/))) return mockCreateIndex(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
@@ -8273,7 +8279,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (me.role !== 'admin') fail(403, 'forbidden: needs the admin role')
     if (!['postgres', 'mysql', 'mariadb'].includes(d?.kind)) fail(422, `${d?.kind} backups do not restore table by table (postgres, mysql and mariadb do)`)
     await wait(1200) // a short job fetches the dump and lists it
-    return { snapshot: decodeURIComponent(m[2]), kind: d.kind, tables: mockBackupTables(d.kind) }
+    return { snapshot: decodeURIComponent(m[2]), kind: d.kind, tables: mockBackupTables(d.kind, url.searchParams.get('database')) }
   }
   if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/restore$/))) {
     const id = decodeURIComponent(m[2])
@@ -8281,7 +8287,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (method === 'GET') return cur ? restoreView(cur) : {}
     if (cur && restoreView(cur).status !== 'succeeded') fail(409, `restore ${cur.id} is still running`)
     if (body?.tables?.length) {
-      const d = dbs.find((x) => x.id === id), avail = mockBackupTables(d?.kind)
+      const d = dbs.find((x) => x.id === id), avail = mockBackupTables(d?.kind, body.database)
       const target = body.target || 'rename'
       if (body.replace && target !== 'original') fail(422, 'replace: only with target "original"')
       const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
@@ -8789,9 +8795,9 @@ function snapshotsOf(id, isApp) {
     return { id: sid, short_id: sid.slice(0, 8), time: t.toISOString(), tags: [id], node: isApp ? 'node-2' : undefined }
   })
 }
-function mockBackupTables(kind) {
-  const names = ['customers', 'order_items', 'orders', 'products', 'schema_migrations', 'sessions', 'users']
-  return kind === 'postgres' ? [...names.map((n) => 'public.' + n), 'billing.invoices', 'billing.payments'].sort() : names
+function mockBackupTables(kind, database) {
+  const names = database ? ['authors', 'comments', 'posts'] : ['customers', 'order_items', 'orders', 'products', 'schema_migrations', 'sessions', 'users']
+  return kind === 'postgres' ? [...names.map((n) => 'public.' + n), ...(database ? [] : ['billing.invoices', 'billing.payments'])].sort() : names
 }
 function restoreView(r) {
   const s = (Date.now() - r.started) / 1000

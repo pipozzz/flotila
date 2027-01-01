@@ -13,6 +13,26 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.119.0] - 2027-01-01
+
+An app's own database inside a shared add-on gets the same tools as the main
+one.
+
+### Breaking / action needed
+
+Nothing.
+
+### Added
+
+- Query insights and index advice, restoring single tables and imports of an
+  external database work with any database inside a Postgres, MySQL or MariaDB
+  add-on: choose it in the **Database** list, or `-database NAME` with
+  `flotila addon restore -table` and `flotila addon import`.
+
+### Fixed
+
+- The environment schedules card was squeezed on a phone.
+
 ## [0.118.0] - 2027-01-01
 
 A Redis or Valkey that fills up no longer crashes.

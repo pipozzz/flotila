@@ -34,6 +34,7 @@ func cmdDBRestore(args []string) error {
 	replace := fs.Bool("replace", false, "with -original: replace the rows of the existing tables (backed up first)")
 	from := fs.String("from", "", "the database whose backup it is (default DB; same kind)")
 	cp := fs.Bool("copy", false, "the snapshot in the second repository")
+	database := fs.String("database", "", "with -table or -list: the database inside the add-on that holds them (default: the main one)")
 	nowait := fs.Bool("nowait", false, "start it and return")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
@@ -48,6 +49,9 @@ func cmdDBRestore(args []string) error {
 	}
 	if *skipBackup && !*all {
 		return usagef("addon restore: -skip-backup goes with -all")
+	}
+	if *all && *database != "" {
+		return usagef("addon restore: -all restores every database of the add-on: no -database with it")
 	}
 	if *replace && !*original {
 		return usagef("addon restore: -replace needs -original")
@@ -98,6 +102,9 @@ func cmdDBRestore(args []string) error {
 		if src != id {
 			q.Set("from", src)
 		}
+		if *database != "" {
+			q.Set("database", *database)
+		}
 		var out struct {
 			Tables []string `json:"tables"`
 		}
@@ -134,6 +141,9 @@ func cmdDBRestore(args []string) error {
 		body["skip_backup"] = *skipBackup
 	} else {
 		body["tables"] = tables
+		if *database != "" {
+			body["database"] = *database
+		}
 	}
 	if src != id {
 		body["from"] = src
