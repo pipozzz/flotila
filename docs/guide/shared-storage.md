@@ -206,7 +206,9 @@ flotila storage                     # which one is the primary, and what is wron
 flotila storage primary storage-2
 ```
 
-The old primary stops cleanly and nothing is lost; writes wait for a few seconds.
+The old primary stops cleanly and nothing committed is lost; writes wait for a few
+seconds. As when a server is lost, only a write that is being committed at that very
+moment can end in an I/O error.
 It follows the new one afterwards. The button is there while the other server has
 every change.
 

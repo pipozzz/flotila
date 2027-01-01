@@ -13,6 +13,29 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.112.1] - 2027-01-01
+
+Changing the primary of shared storage no longer fails a write, and deleted
+projects, apps and add-ons leave less behind.
+
+### Breaking / action needed
+
+- None. Upgrade the cluster as usual before you use **Make primary**: the fix
+  is in the part that runs on the nodes.
+
+### Fixed
+
+- **Make primary** on shared storage could end a write in an I/O error: for a
+  moment a node still talked to the old primary, already read-only. It now waits
+  for the new one.
+- Changes waiting for approval, and access asked for or granted, go away with
+  their project or environment. They stayed, and a later project of the same
+  name found them.
+- Deleting an add-on removes the job and the copy of its password that a
+  restore left behind, and deleting an app that was never built removes the
+  environment of its cron entries.
+- A status page's long address no longer widens the page on a phone.
+
 ## [0.112.0] - 2027-01-01
 
 Shared storage can hand over its primary database server on request and has

@@ -916,7 +916,11 @@ func (s *Server) stopDB(name string) (int, error) {
 	s.dropImport(name)   // an import's job, credentials and record (dbimport.go)
 	s.dropDBUpdate(name) // its minor update record (dbupdates.go)
 	s.removeTableRestore(name)
-	// A listing of the second repository leaves its job and keys behind.
+	// A restore leaves its job and the password behind, a listing of the
+	// second repository its job and keys.
+	s.purgeJob(render.RestoreJobID(name), sysW)
+	s.purgeJob(render.SnapshotsJobID(name), sysW)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), nil)
 	if err := s.removePITRJob(name); err != nil {

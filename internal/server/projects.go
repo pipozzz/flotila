@@ -729,6 +729,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.dropRequests(name, "")
 	s.store.DeleteDigestState(name)
 	s.store.DeleteIdleState(name)
 	s.store.DeleteAccessReviews(name)
@@ -1279,7 +1280,37 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	p.DropPipelineEnv(env)
 	p.Logs = keepLogs(nil, p.Logs, p.Environments) // without the environment's exclusion filters
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
-	return out, s.store.PutProject(p)
+	if err := s.store.PutProject(p); err != nil {
+		return out, err
+	}
+	s.dropRequests(p.Name, env)
+	return out, nil
+}
+
+// dropRequests removes the changes that wait for approval in a deleted
+// project (env "") or environment, and the access asked for or granted there:
+// a later one of the same name must not find them.
+func (s *Server) dropRequests(project, env string) {
+	l, err := s.store.ListApprovals()
+	for _, a := range l {
+		// A decided one is history, or the very request that deletes this.
+		if a.Project == project && (env == "" || a.Environment == env) && a.Status == store.ApprovalPending {
+			err = errors.Join(err, s.store.DeleteApproval(a.ID))
+		}
+	}
+	gone := func(r *store.AccessRequest) bool {
+		return r.Project == project && (env == "" || r.Environment == env)
+	}
+	all, err2 := s.store.ListAccess()
+	if slices.ContainsFunc(all, gone) {
+		err2 = s.store.UpdateAccess(func(all map[string]*store.AccessRequest) error {
+			maps.DeleteFunc(all, func(_ string, r *store.AccessRequest) bool { return gone(r) })
+			return nil
+		})
+	}
+	if err = errors.Join(err, err2); err != nil {
+		slog.Warn("waiting approvals and access of a deleted project not removed", "project", project, "env", env, "err", err)
+	}
 }
 
 // internal runs a handler for a body as the calling user, returning its
