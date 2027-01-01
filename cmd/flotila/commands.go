@@ -40,7 +40,7 @@ var helpGroups = []struct {
 	{"Add-ons", []string{"addon"}},
 	{"Observe", []string{"top", "metrics", "checks", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
 	{"Projects as code", []string{"projects", "export", "plan", "apply", "import", "gitops", "pipeline", "seal", "templates"}},
-	{"Cluster and access", []string{"cluster", "doctor", "nodes", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
+	{"Cluster and access", []string{"cluster", "doctor", "nodes", "backups", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
 	{"Scripts and this CLI", []string{"api", "ci-token", "completion", "version", "upgrade", "help"}},
 }
 
@@ -718,6 +718,24 @@ email channel exists.`,
 		examples: `flotila invites create deployer -email ann@example.com -projects shop
 flotila invites revoke 5f0e2a91`,
 		flags: "email= expires= projects= bind= teams= 2fa json", args: []string{"list|create|revoke"},
+	},
+	"backups": {
+		line: "the cluster's backup repository: show, set, test (admin)",
+		usage: `[list]
+set [REPOSITORY] [-access-key ID] [-secret-key-file FILE] [-region R] [-password-file FILE | -generate-password] [-init]
+set -copy [REPOSITORY] ...
+test [-init]`,
+		about: `Where every backup goes (an add-on's own: flotila addon backups).
+  set    only what is given changes; the repository is tested after it
+         -copy is the second repository, at another provider
+  test   open the repository with the stored settings
+
+The password and the secret key are read from a file or from
+FLOTILA_BACKUP_PASSWORD and FLOTILA_BACKUP_SECRET_KEY.`,
+		examples: `flotila backups
+flotila backups set s3:https://s3.example.com/acme-backups -access-key AKIA1 -secret-key-file key.txt -generate-password -init
+flotila backups test`,
+		flags: "copy generate-password password-file=file access-key= secret-key-file=file region= init json", args: []string{"list|set|test"},
 	},
 	"nodes": {
 		line:  "the cluster's nodes, maintenance windows, node meta (admin)",

@@ -28,6 +28,9 @@ Environment variables
   FLOTILA_URL, FLOTILA_TOKEN  the server (https://admin.example.com) and an API
                               token, instead of what flotila login stored
   FLOTILA_APP                 the app of commands without -a
+  FLOTILA_BACKUP_PASSWORD, FLOTILA_BACKUP_SECRET_KEY
+                              the repository's password and S3 secret key for
+                              backups set
   FLOTILA_REASON              why, for exec, cp, proxy, dev and SQL (-reason)
   FLOTILA_OVERRIDE_FREEZE     true: change things during a deploy freeze (the
                               project's admins)

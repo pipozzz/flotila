@@ -417,7 +417,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"previews": schema.SingleNestedAttribute{Optional: true, Description: "PR previews: copy an environment per pull request.",
 				Attributes: map[string]schema.Attribute{
 					"from":         schema.StringAttribute{Required: true, Description: "Environment to copy, e.g. staging."},
-					"domain":       schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
+					"domain":       schema.StringAttribute{Optional: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>. Without it, automatic names under the cluster's apps domain."},
 					"max":          schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
 					"sleep_after":  schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
 					"branches":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Branch previews: glob patterns of branches (e.g. feature/*; ** spans segments, ! excludes) whose pushes get a preview environment br-<slug>; deleting the branch removes it."},
@@ -604,7 +604,10 @@ func (r *projectResource) Configure(_ context.Context, req resource.ConfigureReq
 func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]any {
 	b := map[string]any{"description": m.Description.ValueString(), "environments": strList(ctx, m.Environments)}
 	if m.Previews != nil {
-		p := map[string]any{"from": m.Previews.From.ValueString(), "domain": m.Previews.Domain.ValueString()}
+		p := map[string]any{"from": m.Previews.From.ValueString()}
+		if v := strPtr(m.Previews.Domain); v != nil && *v != "" {
+			p["domain"] = *v
+		}
 		if v := intPtr(m.Previews.Max); v != nil {
 			p["max"] = *v
 		}
@@ -841,10 +844,10 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if p.Previews == nil {
 		m.Previews = nil
 	} else {
-		sleep, branches := types.StringNull(), types.ListNull(types.StringType)
+		sleep, domain, branches := types.StringNull(), types.StringNull(), types.ListNull(types.StringType)
 		var priorData []previewDataModel
 		if m.Previews != nil {
-			sleep, priorData, branches = m.Previews.SleepAfter, m.Previews.Data, m.Previews.Branches
+			sleep, domain, priorData, branches = m.Previews.SleepAfter, m.Previews.Domain, m.Previews.Data, m.Previews.Branches
 		}
 		var data []previewDataModel
 		if priorData != nil || len(p.Previews.Data) > 0 {
@@ -866,7 +869,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 					App: optString(d.App, prior.App), Command: cmd, Skip: skip})
 			}
 		}
-		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max),
+		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: optString(p.Previews.Domain, domain), Max: types.Int64Value(p.Previews.Max),
 			SleepAfter: optString(p.Previews.SleepAfter, sleep), Data: data,
 			Branches: listOf(p.Previews.Branches, branches), MaxBranches: types.Int64Value(p.Previews.MaxBranches)}
 	}

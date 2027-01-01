@@ -185,6 +185,9 @@ func fakeRegistry(tags ...string) *httptest.Server {
 	}))
 }
 
+// The steps check a preview event's whole answer, however slow CI is.
+func init() { hookAnswerWithin = 5 * time.Minute }
+
 func TestIntegration(t *testing.T) {
 	addr := os.Getenv("FLOTILA_IT_NOMAD")
 	if addr == "" {

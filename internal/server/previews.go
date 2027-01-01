@@ -230,11 +230,13 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 func (s *Server) openPreview(r *http.Request, p *app.Project, env, repo, branch string) (map[string]any, int, error) {
 	pv := p.Previews
 	vdata := s.queueVolumeData(p, pv.Data, pv.From, env) // before the copy: its apps start held
-	out, status, err := s.copyEnvironment(r, p, pv.From, env, copyOpts{
-		Refs:       map[string]string{repo: branch},
-		Domains:    func(an, svc string) []string { return []string{pv.EnvDomain(env, an, svc)} },
-		SleepAfter: pv.SleepAfter,
-	})
+	opts := copyOpts{Refs: map[string]string{repo: branch}, SleepAfter: pv.SleepAfter}
+	if pv.Domain != "" {
+		opts.Domains = func(an, svc string) []string { return []string{pv.EnvDomain(env, an, svc)} }
+	} else {
+		opts.AutoDomains = s.appsDomain() != ""
+	}
+	out, status, err := s.copyEnvironment(r, p, pv.From, env, opts)
 	if err != nil {
 		return nil, status, err
 	}

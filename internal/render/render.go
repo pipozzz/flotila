@@ -709,6 +709,9 @@ type BuildOpts struct {
 	// NoCache: this build imports no cache (a rebuild from scratch); it
 	// still exports a fresh one unless the app turned the cache off.
 	NoCache bool
+	// CacheFrom: an app whose cache the build imports besides its own (a
+	// preview's first build starts from its source app's layers).
+	CacheFrom string
 	// By: the user who started the build (job meta flotila.by; "" for
 	// pushes and loops). The build's events (and the deploy that follows)
 	// name them, for their desktop notifications (#800).
@@ -757,7 +760,8 @@ func cacheMode(g *app.GitSource, o BuildOpts) string {
 // cacheFlags are buildctl's flags for the cache mode: a registry cache
 // with every intermediate layer (mode=max) as an OCI image manifest, which
 // any OCI registry (zot included) stores.
-func cacheFlags(mode, ref string, insecure bool) string {
+// The caches of from are imported too.
+func cacheFlags(mode, ref string, insecure bool, from ...string) string {
 	if mode == "off" {
 		return ""
 	}
@@ -767,7 +771,9 @@ func cacheFlags(mode, ref string, insecure bool) string {
 	}
 	f := "--export-cache type=registry,ref=" + ref + ",mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" + sec
 	if mode == "registry" {
-		f += " --import-cache type=registry,ref=" + ref + sec
+		for _, r := range append([]string{ref}, from...) {
+			f += " --import-cache type=registry,ref=" + r + sec
+		}
 	}
 	return f
 }
@@ -832,7 +838,11 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	if o.Insecure {
 		output += ",registry.insecure=true"
 	}
-	script := buildScript(a.Source, ref, upload, image, output, cacheFlags(job.Meta["flotila.cache"], o.CacheRef(a.ID), o.Insecure),
+	var cacheFrom []string
+	if o.CacheFrom != "" {
+		cacheFrom = append(cacheFrom, o.CacheRef(o.CacheFrom))
+	}
+	script := buildScript(a.Source, ref, upload, image, output, cacheFlags(job.Meta["flotila.cache"], o.CacheRef(a.ID), o.Insecure, cacheFrom...),
 		secretScanStep(a.Source, o.ScanBase, upload != ""))
 	if m := a.Source.SecretScanMode(); m != app.SecretScanOff {
 		job.Meta["flotila.secret_scan"] = m

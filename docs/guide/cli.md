@@ -1127,6 +1127,24 @@ answer, `-csv` the rows as CSV. See [Explain](/guide/database-insights#explain).
 by name or ID with `-p name=value` for its parameters, with the query's
 own write flag.
 
+## The backup repository
+
+```sh
+flotila backups                 # both repositories, what uses them, the last test (admin)
+flotila backups set s3:https://s3.example.com/acme-backups -access-key AKIA1 \
+  -secret-key-file key.txt -generate-password -init
+flotila backups set -region eu-central-1        # the rest stays as it is
+flotila backups set -copy s3:https://s3.other.example/acme-copy -access-key K2 \
+  -secret-key-file key2.txt -password-file password2.txt
+flotila backups test
+```
+
+`set` changes only what is given, then tests the repository and ends with
+status 1 when the test fails. The password and the secret key are read from
+a file or from `FLOTILA_BACKUP_PASSWORD` and `FLOTILA_BACKUP_SECRET_KEY`. A
+generated password is printed once: keep it outside the cluster. More in
+[The backup repository](/guide/database-backups#the-backup-repository).
+
 ## Backups and pins
 
 ```sh

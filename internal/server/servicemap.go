@@ -45,7 +45,7 @@ type mapNode struct {
 	Environment string       `json:"environment,omitempty"`
 	Detail      string       `json:"detail,omitempty"` // a database's kind and version, an app's image
 	Services    []mapService `json:"services,omitempty"`
-	Status      string       `json:"status,omitempty"` // running, partial, stopped, sleeping
+	Status      string       `json:"status,omitempty"` // running, partial, stopped, sleeping, paused, awaiting build
 }
 
 type mapEdge struct {
@@ -161,7 +161,9 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 			ms := mapService{Name: sv.Name, Domains: sv.Domains, TCPPort: sv.TCPPort.Int(), UDPPort: sv.UDPPort.Int(), Count: sv.Count, Running: running[sv.Name],
 				Internal: len(sv.Domains) == 0 && !sv.Layer4()}
 			n.Services = append(n.Services, ms)
-			want += sv.Count
+			if a.Sleeping[sv.Name].IsZero() {
+				want += sv.Count
+			}
 			have += ms.Running
 			for _, d := range sv.Domains {
 				hostOf[strings.ToLower(d)] = a.ID
@@ -174,6 +176,14 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 			}
 		}
 		n.Status = mapStatus(want, have)
+		if have == 0 { // at rest, not broken
+			switch {
+			case a.IsPaused():
+				n.Status = "paused"
+			case a.Image == "":
+				n.Status = "awaiting build"
+			}
+		}
 		b.node(n)
 	}
 	for _, d := range dbs {

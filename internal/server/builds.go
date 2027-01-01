@@ -113,7 +113,7 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 		}
 	}
 	o := s.buildOpts()
-	o.NoCache, o.By = noCache, by
+	o.NoCache, o.By, o.CacheFrom = noCache, by, s.previewCacheFrom(a)
 	if err := s.placeBuild(a, &o); err != nil {
 		return "", err
 	}
@@ -126,6 +126,24 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	}
 	slog.Info("build started", "app", a.ID, "build", id, "ref", ref)
 	return id, nil
+}
+
+// previewCacheFrom is the app a preview's app was copied from, when it
+// builds the same repository: its cache saves the preview's first build
+// from starting from nothing. "" for other apps.
+func (s *Server) previewCacheFrom(a *app.App) string {
+	if !app.IsPreviewEnv(a.Environment) {
+		return ""
+	}
+	p, err := s.store.GetProject(a.Project)
+	if err != nil || p.Previews == nil {
+		return ""
+	}
+	from, err := s.store.GetSpec(app.MakeID(a.Project, p.Previews.From, a.Name))
+	if err != nil || from.Source == nil || !from.Source.CacheOn() || from.Source.Repo != a.Source.Repo {
+		return ""
+	}
+	return from.ID
 }
 
 func (s *Server) removeBuilds(name string) error {

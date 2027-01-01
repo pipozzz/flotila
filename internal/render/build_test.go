@@ -151,6 +151,23 @@ func TestBuildScriptRepoConfig(t *testing.T) {
 	}
 }
 
+// TestBuildCacheFrom: a preview's build imports its source app's cache
+// too, and exports only its own.
+func TestBuildCacheFrom(t *testing.T) {
+	script := func(o BuildOpts) string {
+		o.Registry, o.CacheFrom = "reg:5000", "shop--staging--web"
+		return BuildJob(buildApp(app.BuilderDockerfile), "b1", "main", o).TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+	}
+	from := "type=registry,ref=reg:5000/shop--staging--web:buildcache"
+	if s := script(BuildOpts{}); !strings.Contains(s, "--import-cache "+from) || strings.Contains(s, "--export-cache "+from) ||
+		!strings.Contains(s, "--import-cache type=registry,ref=reg:5000/shop--prod--web:buildcache") {
+		t.Errorf("caches: %s", s)
+	}
+	if strings.Contains(script(BuildOpts{NoCache: true}), "--import-cache "+from) {
+		t.Error("imported although without the cache")
+	}
+}
+
 func TestBuildCache(t *testing.T) {
 	off := false
 	for _, c := range []struct {

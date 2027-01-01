@@ -123,8 +123,19 @@ func TestAppsDomainRoutes(t *testing.T) {
 	if err := s.resolveAutoDomains(a, nil); err != nil || a.Services[0].Domains[0] != "web-production-shop.apps.example.com" || len(a.Services[0].Domains) != 2 {
 		t.Fatalf("auto: %v %v", a.Services[0].Domains, err)
 	}
+	// Previews without a domain need the apps domain, when turned on.
+	pv := `{"environments":["production"],"previews":{"from":"production"}}`
+	if w := withPath(s.putProject, "PUT", "/api/projects/shop", pv, "project", "shop"); w.Code != 200 {
+		t.Fatalf("previews under the apps domain: %d %s", w.Code, w.Body)
+	}
 	if w := callAs(s.putAppsDomain, rootID, "PUT", "/api/cluster/apps-domain", `{"domain":""}`); w.Code != 200 {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+	if w := withPath(s.putProject, "PUT", "/api/projects/shop", pv, "project", "shop"); w.Code != 200 {
+		t.Fatalf("previews kept: %d %s", w.Code, w.Body)
+	}
+	if w := withPath(s.putProject, "PUT", "/api/projects/other", pv, "project", "other"); w.Code != 422 || !strings.Contains(w.Body.String(), "previews.domain") {
+		t.Fatalf("previews without any domain: %d %s", w.Code, w.Body)
 	}
 	a.Services[0].Domains = []string{"auto"}
 	if err := s.resolveAutoDomains(a, nil); !errors.Is(err, app.ErrNoAppsDomain) {

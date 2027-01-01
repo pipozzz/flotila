@@ -328,8 +328,9 @@
   const branchList = () => pvBranches.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
   const pvBranchErr = $derived(branchList().length && branchList().every((x) => x.startsWith('!')) ? 'At least one pattern that is not an exclude (!).' : branchList().length > 20 ? 'At most 20 patterns.' : '')
   const sameBranches = () => JSON.stringify(branchList()) === JSON.stringify(p.previews?.branches ?? []) && (!branchList().length || pvMaxBranches === (p.previews?.max_branches || 5))
-  const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
-  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data) || !sameBranches()))))
+  // Without a domain previews get names under the apps domain.
+  const pvErr = $derived(pvOn && !(pvDomain.trim() ? domainRe.test(pvDomain.trim()) : sys.info?.apps_domain) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
+  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== (p.previews?.domain ?? '') || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data) || !sameBranches()))))
   const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
   async function savePreviews(e) {
     e.preventDefault()
@@ -337,7 +338,7 @@
     if (pvErr || pvDataErr || pvBranchErr) return
     pvBusy = true
     try {
-      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}), ...(branchList().length ? { branches: branchList(), max_branches: pvMaxBranches } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
+      await put({ previews: pvOn ? { from: pvFrom, ...(pvDomain.trim() ? { domain: pvDomain.trim() } : {}), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}), ...(branchList().length ? { branches: branchList(), max_branches: pvMaxBranches } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
       pvTried = false
       pvDraft.clear()
     } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
@@ -589,14 +590,14 @@
               <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
             </div>
             {#if pvOn}
-              <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
+              <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2">
                 <Field label="Copy of" id="pv-from" hint="Databases start as set below; no backups.">
                   <select id="pv-from" class="input" bind:value={pvFrom}>
                     {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
                   </select>
                 </Field>
-                <Field label="Domain" id="pv-domain" error={pvTried ? pvErr : ''} hint="Apps get pr-<n>-<app>.{pvDomain || 'preview.example.com'}">
-                  <input id="pv-domain" class="input mono" bind:value={pvDomain} placeholder="preview.example.com" aria-invalid={pvTried && !!pvErr} />
+                <Field label="Domain" id="pv-domain" optional={!!sys.info?.apps_domain} error={pvTried ? pvErr : ''} hint={!pvDomain.trim() && sys.info?.apps_domain ? `Empty: apps get <app>-pr-<n>-${project}.${sys.info.apps_domain}, no DNS to set up.` : `Apps get pr-<n>-<app>.${pvDomain || 'preview.example.com'}`}>
+                  <input id="pv-domain" class="input mono" bind:value={pvDomain} placeholder={sys.info?.apps_domain ? 'automatic' : 'preview.example.com'} aria-invalid={pvTried && !!pvErr} />
                 </Field>
                 <Field label="At most" id="pv-max" hint="Running at once.">
                   <Stepper id="pv-max" bind:value={pvMax} min={1} max={50} />
