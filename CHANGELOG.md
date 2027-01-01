@@ -13,6 +13,38 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.108.0] - 2027-01-01
+
+Restoring from the trash works on clusters of several servers, and a
+restore from a backup keeps the data it replaces.
+
+### Breaking / action needed
+
+- Restoring a whole backup into an add-on now backs up its current data
+  first, so it takes longer. `"skip_backup": true` (`-skip-backup`) leaves
+  it out.
+
+### Added
+
+- **A backup before a restore**: what the add-on held is listed as a
+  *pre-restore* snapshot; restoring that undoes the restore.
+- *Undo* in the message after an app or add-on moved to the trash.
+- `flotila plan` says when a new add-on has no backups.
+
+### Changed
+
+- *Turn on backups* opens the form with backups turned on, and the restore
+  dialog offers masking only when there are masking rules.
+- Asking for a backup while backups are off says how to turn them on.
+
+### Fixed
+
+- **Restoring an app or add-on from the trash** failed with "is in the
+  trash" on clusters with more than one server.
+- An add-on link without `addon` in `flotila.yaml` says which field is
+  missing.
+- The address `#/apps/<id>/settings` opens the Settings tab.
+
 ## [0.107.0] - 2027-01-01
 
 One command on your computer turns bare servers into a cluster.

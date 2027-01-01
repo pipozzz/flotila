@@ -97,6 +97,25 @@ func (s *Server) checkPurge(r *http.Request, id string, purge bool) (int, error)
 	return 0, nil
 }
 
+// savedApp and savedDB are the record a save changes. A server that has not
+// caught up does not know one written a moment ago (the trash puts a record
+// back right before it saves it), so "no such record" is the leader's word.
+func (s *Server) savedApp(id string) (*app.App, error) {
+	a, err := s.store.Get(id)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.store.GetFresh(id)
+	}
+	return a, err
+}
+
+func (s *Server) savedDB(id string) (*app.Database, error) {
+	d, err := s.store.GetDB(id)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.store.GetDBFresh(id)
+	}
+	return d, err
+}
+
 // trashConflict refuses a new app or database whose ID is in the trash:
 // its env, files and password still live under that ID.
 func (s *Server) trashConflict(id string) error {

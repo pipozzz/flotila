@@ -22,3 +22,14 @@ export async function undoApp(id, etag, after) {
     toast(e.status === 412 ? 'Not undone: the app changed since. Its Deploys tab shows what changed and rolls back from there.' : `Not undone: ${e.message}`, 'bad', 8000)
   } finally { after?.() }
 }
+
+// trashed says that an app or add-on went to its project's trash, with Undo
+// (restoring needs the project's admin) for 15 s.
+export function trashed(project, id, message, canRestore, after) {
+  if (!canRestore) { toast(message); return }
+  toast(message, 'ok', 15000, { label: 'Undo', run: async () => {
+    try { await api.restoreTrash(project, id); toast('Restored from the trash: starting again'); after?.() } catch (e) {
+      if (!e.held) toast(`Not restored: ${e.message}`, 'bad', 8000)
+    }
+  } })
+}

@@ -46,7 +46,7 @@ func (s *Server) loadPinTarget(w http.ResponseWriter, r *http.Request) (pinTarge
 			return pinTarget{}, false
 		}
 		if a.Backup == nil {
-			httpErr(w, 422, errors.New("the app has no backup schedule"))
+			httpErr(w, 422, errors.New("the app has no backups yet: turn them on in its settings (backup.schedule)"))
 			return pinTarget{}, false
 		}
 		return pinTarget{name: a.ID, project: a.Project}, true
@@ -56,7 +56,7 @@ func (s *Server) loadPinTarget(w http.ResponseWriter, r *http.Request) (pinTarge
 		return pinTarget{}, false
 	}
 	if d.Backup == nil || app.Kinds[d.Kind].NoBackup {
-		httpErr(w, 422, errors.New("the database has no backup schedule"))
+		httpErr(w, 422, errors.New(`backups of this add-on are off: turn them on on its Backups tab, or with backup: {schedule: "0 3 * * *"} in flotila.yaml`))
 		return pinTarget{}, false
 	}
 	return pinTarget{name: d.ID, project: d.Project, copy: d.Backup.Copy}, true

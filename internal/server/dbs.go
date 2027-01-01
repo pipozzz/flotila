@@ -326,7 +326,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	d.Updating = nil                            // set by a minor update only
 	d.MemberPort = 0                            // assigned below
 	d.Move, d.Moves, d.JobPools = nil, nil, nil // set by a move only (dbmove.go)
-	old, err := s.store.GetDB(d.ID)
+	old, err := s.savedDB(d.ID)
 	switch {
 	case err == nil:
 		if old.Origin != nil && old.Origin.Status != "ready" {

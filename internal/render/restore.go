@@ -164,8 +164,9 @@ echo "database now holds $($T dbsize) keys"`
 // it into the running database over the network. The snapshot may come from
 // another database of the same kind (clone production into staging).
 // mainOnly leaves out the databases inside the add-on: masking rules cover
-// the main one, so a masked copy must not bring the others.
-func RestoreJob(d *app.Database, restoreID, snapshot string, mainOnly bool) *api.Job {
+// the main one, so a masked copy must not bring the others. preBackup
+// stores what the database holds now before anything of it is replaced.
+func RestoreJob(d *app.Database, restoreID, snapshot string, mainOnly, preBackup bool) *api.Job {
 	script := restoreScript(d)
 	restore := shTask(toolImage(d), snapshot+" into "+d.ID, script)
 	restore.Templates = []*api.Template{{
@@ -180,13 +181,53 @@ DBPORT={{ .Port }}
 	if mainOnly && hasInner(d.Kind) {
 		fetch = fetchDump(snapshot, DumpFile[d.Kind])
 	}
+	if preBackup {
+		fetch = preRestoreBackup(d.ID) + fetch
+	}
 	job, tg := restoreJob(d.ID, restoreID, snapshot, fetch, restore)
+	if preBackup {
+		tg.Tasks = append(tg.Tasks, preDumpTask(d))
+		burst(tg.Tasks[0], 200, 512) // it also backs up, like a backup job's restic
+		tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(4096)}
+	}
 	if app.RedisLike(d.Kind) {
 		// The database connects back to the throwaway redis on this port.
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
 		restore.SetConfig("ports", []string{"src"})
 	}
 	return job
+}
+
+// preDumpTask dumps the live database like its scheduled backup does, next
+// to the fetch task, which waits for it (preRestoreBackup).
+func preDumpTask(d *app.Database) *api.Task {
+	c := *d
+	c.Backup = &app.DBBackup{} // no point-in-time base backup, no copy
+	c.Replicas = 0             // what is about to be replaced: the primary's data
+	t := dbBackupJob(&c, true).TaskGroups[0].Tasks[0]
+	t.Name = "predump"
+	script := t.Config["args"].([]string)[0]
+	t.SetConfig("args", []string{strings.Replace(script, "\nc=$?;", "\n"+`c=$?; if [ $c = 0 ]; then : > /alloc/data/predumped; else echo "flotila: the backup before the restore failed; nothing was changed" >&2; fi;`, 1)})
+	// The password is in the restore's variable, whatever the database's
+	// backup job has.
+	for _, tpl := range t.Templates {
+		tpl.EmbeddedTmpl = ptr(strings.ReplaceAll(*tpl.EmbeddedTmpl, "nomad/jobs/"+BackupJobID(d.ID)+`"`, "nomad/jobs/"+RestoreJobID(d.ID)+`"`))
+	}
+	return t
+}
+
+// preRestoreBackup runs at the start of the fetch task: the live dump goes
+// into the repository, then makes room for the fetched one.
+func preRestoreBackup(id string) string {
+	return fmt.Sprintf(`set -e
+echo "flotila: backing up the current data first"
+until [ -e /alloc/data/predumped ]; do sleep 1; done
+rm /alloc/data/predumped
+restic backup --host flotila --tag %[1]s /alloc/data || { echo "flotila: the backup before the restore failed; nothing was changed" >&2; exit 1; }
+restic forget --host flotila --tag %[1]s --keep-last 10 || true
+find /alloc/data -mindepth 1 -delete
+echo "flotila: the current data is stored (tag %[1]s)"
+`, PreRestoreTag(id))
 }
 
 // redisBins names a RedisLike kind's own binaries in a script written

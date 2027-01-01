@@ -267,7 +267,7 @@ func (s *Server) previewRestore(rec *store.PreviewData, late bool, finish func(s
 		return
 	}
 	id, _, err := s.beginRestore(rec.DB, newest.ID, map[string]string{"PASSWORD": pw},
-		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID, len(src.Masking) > 0) })
+		func(id string) *api.Job { return render.RestoreJob(d, id, newest.ID, len(src.Masking) > 0, false) })
 	if err != nil {
 		rec.Reason = "starting the restore: " + err.Error()
 		if late {

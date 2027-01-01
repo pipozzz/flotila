@@ -2787,8 +2787,8 @@ GET    /api/addons/{id}/backups   restic snapshots, newest first (?from=<db> lis
                                  the second repository); each [{"id","short_id","time","tags",
                                  "original" (the first ID once restic rewrote it),"pinned"
                                  (tagged flotila-pinned),"pin":{"snapshot","repo","note","by",
-                                 "at"},"node","size","pre_restore" (a table restore's backup
-                                 of the tables it replaced, tag pre-restore--<db>)}]
+                                 "at"},"node","size","pre_restore" (the backup a
+                                 restore took of what it replaced, tag pre-restore--<db>)}]
 GET    /api/addons/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapshot" (the first
                                  ID),"repo","note","by","at"}],"pending":[{"job","note","by",
                                  "at","copy"}] (pinned backups still running),"max" (the
@@ -2824,8 +2824,10 @@ DELETE /api/addons/{id}/backups/{snapshot}/pin  ?repo=copy: remove the tag and t
 POST   /api/addons/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
                                  repository; + "from":"<db>","mask":true runs that
                                  database's masking rules after the restore, 422 without
-                                 rules): load the backup into the running db
-                                 → {"name","restore_id","masked"}
+                                 rules): load the backup into the running db, after a
+                                 backup of what it holds now (tag pre-restore--<db>, the
+                                 newest 10 kept) unless "skip_backup":true
+                                 → {"name","restore_id","masked","pre_restore_tag"}
                                  (422 for kinds without backups)
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)

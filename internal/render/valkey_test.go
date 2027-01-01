@@ -19,7 +19,7 @@ func TestValkeyLikeRedis(t *testing.T) {
 			t.Fatal(err)
 		}
 		url, parts := linkExprs(&app.App{ID: "shop--production--web"}, app.DBLink{DB: d.ID, Kind: kind})
-		b, err := json.Marshal([]any{DBJob(d), DBBackupJob(d), RestoreJob(d, "r1", "abc", false), DrillJob(d), dump, url, parts, DumpFile[kind], DefaultCheck[kind]})
+		b, err := json.Marshal([]any{DBJob(d), DBBackupJob(d), RestoreJob(d, "r1", "abc", false, false), DrillJob(d), dump, url, parts, DumpFile[kind], DefaultCheck[kind]})
 		if err != nil {
 			t.Fatal(err)
 		}

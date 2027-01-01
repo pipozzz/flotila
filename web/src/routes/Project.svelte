@@ -788,7 +788,7 @@
                   </li>
                 {/each}
               </ul>
-              <p class="mt-2 text-[12.5px] text-muted">Delete an app at the bottom of its Settings tab, then an add-on at the bottom of its Overview.</p>
+              <p class="mt-2 text-[12.5px] text-muted">Delete an app at the bottom of its Settings tab, then an add-on at the bottom of its Settings tab.</p>
             {/if}
           </section>
         </div>

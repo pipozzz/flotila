@@ -314,7 +314,7 @@ func (s *Server) fates(d *deleteImpact, what string, vols []string, backups bool
 	if days > 0 {
 		d.Trash = &impactTrash{Days: days, Until: time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)}
 		d.Destroyed = append(d.Destroyed, "the running "+what+" stops and leaves the edge (restored from the trash, it deploys again)")
-		d.Kept = append(d.Kept, fmt.Sprintf("everything else for %d day(s) in the trash: the record, env values, config files, volumes and backups", days))
+		d.Kept = append(d.Kept, fmt.Sprintf("everything else for %d %s in the trash: the record, env values, config files, volumes and backups", days, plural(days, "day")))
 		if purgeData {
 			d.Kept = append(d.Kept, "volumes are deleted when the trash entry is purged (purge_data)")
 		}

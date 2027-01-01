@@ -200,7 +200,7 @@ func (s *Server) withCopyKeys(vars map[string]string) (map[string]string, error)
 
 // copySnapshots lists a database's snapshots in the second repository.
 func (s *Server) copySnapshots(w http.ResponseWriter, name string) {
-	snaps, code, err := s.listCopySnapshots(name)
+	snaps, code, err := s.listCopySnapshots(name, name, render.PreRestoreTag(name))
 	if err != nil {
 		httpErr(w, code, err)
 		return
@@ -210,7 +210,7 @@ func (s *Server) copySnapshots(w http.ResponseWriter, name string) {
 
 // listCopySnapshots runs the listing of the second repository; code is
 // the HTTP status for err.
-func (s *Server) listCopySnapshots(name string) ([]snapshot, int, error) {
+func (s *Server) listCopySnapshots(name string, tags ...string) ([]snapshot, int, error) {
 	vars, err := s.withCopyKeys(nil)
 	if err != nil {
 		return nil, 409, err
@@ -218,5 +218,5 @@ func (s *Server) listCopySnapshots(name string) ([]snapshot, int, error) {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), vars); err != nil {
 		return nil, 500, err
 	}
-	return s.listSnapshotsJob(render.CopySnapshotsJobID(name), func(req string) *api.Job { return render.CopySnapshotsJob(name, req) })
+	return s.listSnapshotsJob(render.CopySnapshotsJobID(name), func(req string) *api.Job { return render.CopySnapshotsJob(name, req, tags...) })
 }

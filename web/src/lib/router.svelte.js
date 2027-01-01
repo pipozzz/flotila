@@ -53,7 +53,7 @@ function parse(h) {
       if (parts[3] === 'newaddon') return { name: 'dbForm', project: parts[1], env: parts[2], kind: new URLSearchParams(qs).get('kind') ?? '' }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '', all: new URLSearchParams(qs).has('all') }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
-    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
+    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] === 'settings' ? 'config' : parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '', move: new URLSearchParams(qs).get('move') ?? '', member: +(new URLSearchParams(qs).get('member') ?? 0) || 0 }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
@@ -142,7 +142,7 @@ export const href = {
   newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
   newDB: (p, e, kind = '') => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newaddon${kind ? `?kind=${kind}` : ''}`,
   editApp: (id, section) => `#/apps/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
-  editDB: (id) => `#/addons/${encodeURIComponent(id)}/edit`,
+  editDB: (id, section) => `#/addons/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
   users: (tab = '') => `#/users${tab ? `/${tab}` : ''}`,
   account: () => '#/account',
   inbox: () => '#/inbox',
