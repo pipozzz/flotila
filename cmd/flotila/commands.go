@@ -519,7 +519,7 @@ flotila addon create shop/production/cache -kind redis`,
 			},
 			"scale": {
 				line:  "an add-on's size: CPU, memory, a Redis data limit",
-				usage: "DB [-size S] [-memory MB] [-cpu MHZ] [-yes] [-json]\nDB [-max-memory 200mb|off] [-policy P]   (redis, valkey)",
+				usage: "DB [-size S] [-memory MB] [-cpu MHZ] [-yes] [-json]\nDB [-max-memory 200mb|auto] [-policy P]   (redis, valkey)",
 				about: `Without a setting it prints the size. Shows the plan and asks; saving restarts
 the add-on. Redis and Valkey keep all data in memory: -max-memory is how much,
 -policy what happens then (allkeys-lru evicts old keys). A volume has no size to

@@ -10,7 +10,7 @@
   import { href } from '../lib/router.svelte.js'
   import { ago, bytes, dbKind, splitId } from '../lib/format.js'
 
-  let { id, db = null, sum = null, linked = [], onlink = null, class: cls = '' } = $props()
+  let { id, limit = undefined, db = null, sum = null, linked = [], onlink = null, class: cls = '' } = $props()
 
   const kind = $derived(db?.kind ?? sum?.kind ?? '')
   const k = $derived(dbKind[kind] ?? { label: kind, env: 'DATABASE_URL' })
@@ -151,7 +151,7 @@
       {#if quotaGB}<p class="text-[12px] {usedPct >= 90 ? 'text-warn' : 'text-muted'}">project {usedPct ?? '?'}% of {quotaGB} GB</p>{/if}
     {/if}
     {#if db?.memory_mb || redis}
-      <p class="text-[12px] text-muted">{#if db?.memory_mb}{db.memory_mb} MB memory{:else}default memory{/if}{#if redis}{' '}· {db.redis?.maxmemory ? `data limit ${db.redis.maxmemory}` : 'no data limit'}{/if}{#if can.deploy(id)}{' '}· <a class="text-accent hover:underline" href={`${href.editDB(id)}?section=size`}>change</a>{/if}</p>
+      <p class="text-[12px] text-muted">{#if db?.memory_mb}{db.memory_mb} MB memory{:else}default memory{/if}{#if redis}{' '}· {#if limit}data limit {limit}{#if !db.redis?.maxmemory}{' '}(automatic){/if}{:else if limit === ''}<span class="text-warn" title="When the memory is full it is killed. Save its settings once: it gets a limit that fits its memory.">no data limit</span>{:else}data limit {db.redis?.maxmemory ?? 'automatic'}{/if}{/if}{#if can.deploy(id)}{' '}· <a class="text-accent hover:underline" href={`${href.editDB(id)}?section=size`}>change</a>{/if}</p>
     {/if}
     </dd>
   </div>

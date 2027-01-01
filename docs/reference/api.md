@@ -2655,8 +2655,9 @@ PUT    /api/addons/{id}           If-Match: 412 when the database changed since 
                                  30-3600; GET also has "failovers", the latest ones),
                                  "redis":{"maxmemory":"200mb","maxmemory_policy":
                                  "allkeys-lru"} (redis, valkey: the limit in redis's notation,
-                                 at most memory_mb, and the eviction policy, on the
-                                 command line; a change restarts redis),
+                                 at most memory_mb, unset 60 % of it, 50 % with an evicting policy; and the eviction
+                                 policy, on the command line; a change restarts redis;
+                                 GET has "redis_limit", the one in force, "": none),
                                  "profile":{"slowms":100} (mongodb: the profiler at level
                                  1 for operations slower than slowms, 1-60000, on mongod's
                                  command line; a change restarts the database),

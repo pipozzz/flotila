@@ -28,10 +28,10 @@ func TestRedisSettingsValidate(t *testing.T) {
 		d.RedisArgs() != "--maxmemory 200mb --maxmemory-policy allkeys-lru" {
 		t.Fatalf("valid settings: %v %+v %q", d.Validate(), d.Redis, d.RedisArgs())
 	}
-	if d := db("redis", &RedisSettings{}); d.Redis != nil || d.RedisArgs() != "" {
+	if d := db("redis", &RedisSettings{}); d.Redis != nil || d.RedisArgs() != "--maxmemory 153mb" {
 		t.Fatalf("empty settings kept: %+v", d.Redis)
 	}
-	if d := db("redis", &RedisSettings{MaxMemoryPolicy: "volatile-ttl"}); d.Validate() != nil || d.RedisArgs() != "--maxmemory-policy volatile-ttl" {
+	if d := db("redis", &RedisSettings{MaxMemoryPolicy: "volatile-ttl"}); d.Validate() != nil || d.RedisArgs() != "--maxmemory 128mb --maxmemory-policy volatile-ttl" {
 		t.Fatalf("policy alone: %v %q", d.Validate(), d.RedisArgs())
 	}
 	for _, c := range []struct {
