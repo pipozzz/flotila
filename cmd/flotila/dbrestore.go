@@ -27,6 +27,7 @@ func cmdDBRestore(args []string) error {
 		return nil
 	})
 	all := fs.Bool("all", false, "restore the whole backup over the database (asks first)")
+	skipBackup := fs.Bool("skip-backup", false, "with -all: do not back up the current data first")
 	yes := fs.Bool("yes", false, "with -all: do not ask")
 	list := fs.Bool("list", false, "print the tables the snapshot holds")
 	original := fs.Bool("original", false, "restore under the tables' own names (default: <table>_restored_<time>)")
@@ -44,6 +45,9 @@ func cmdDBRestore(args []string) error {
 	}
 	if *all && (*list || *original || *replace || len(tables) > 0) {
 		return usagef("addon restore: -all restores everything: no -table, -original, -replace or -list with it")
+	}
+	if *skipBackup && !*all {
+		return usagef("addon restore: -skip-backup goes with -all")
 	}
 	if *replace && !*original {
 		return usagef("addon restore: -replace needs -original")
@@ -116,13 +120,18 @@ func cmdDBRestore(args []string) error {
 	if *all {
 		if !*yes {
 			label := strings.ReplaceAll(id, "--", "/")
-			sayf("This replaces the data of %s with the backup %s of %s.\nWhat was written since is lost unless you back it up first: flotila addon backup %s\nType %s to restore it: ",
-				label, shortSnap(snap), strings.ReplaceAll(src, "--", "/"), label, label)
+			before := "The current data is backed up first."
+			if *skipBackup {
+				before = "What was written since is lost: -skip-backup."
+			}
+			sayf("This replaces the data of %s with the backup %s of %s.\n%s\nType %s to restore it: ",
+				label, shortSnap(snap), strings.ReplaceAll(src, "--", "/"), before, label)
 			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			if strings.TrimSpace(line) != label {
 				return errors.New("not restored")
 			}
 		}
+		body["skip_backup"] = *skipBackup
 	} else {
 		body["tables"] = tables
 	}
@@ -148,7 +157,11 @@ func cmdDBRestore(args []string) error {
 		sayf("%s -> %s\n", t.Table, t.As)
 	}
 	if out.PreRestoreTag != "" {
-		sayf("the live tables are backed up first (tag %s)\n", out.PreRestoreTag)
+		what := "live tables are"
+		if *all {
+			what = "current data is"
+		}
+		sayf("the %s backed up first (tag %s)\n", what, out.PreRestoreTag)
 	}
 	sayf("restore %s started\n", out.RestoreID)
 	if *nowait {

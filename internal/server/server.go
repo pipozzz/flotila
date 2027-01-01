@@ -1290,7 +1290,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	a.ID = r.PathValue("name")
 	a.Normalize() // older clients send port/domains/count: one "web" service
-	old, err := s.store.Get(a.ID)
+	old, err := s.savedApp(a.ID)
 	// Secret-bearing fields are never returned by GET, so a client editing an
 	// app cannot echo them back. Omitted = keep; {} / null = clear.
 	if err == nil {

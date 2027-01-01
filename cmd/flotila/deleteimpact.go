@@ -56,7 +56,7 @@ func printImpact(d *deleteImpact) {
 		}
 	}
 	if d.Trash != nil {
-		sayf("  moves to the trash for %d day(s), restorable until %s\n", d.Trash.Days, d.Trash.Until.Local().Format("2006-01-02 15:04"))
+		sayf("  moves to the trash for %d days, restorable until %s\n", d.Trash.Days, d.Trash.Until.Local().Format("2006-01-02 15:04"))
 	}
 	for _, s := range d.Destroyed {
 		say("  destroyed:", s)

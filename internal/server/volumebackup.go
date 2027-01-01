@@ -176,7 +176,7 @@ func (s *Server) backupApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Backup == nil {
-		httpErr(w, 422, errors.New("the app has no backup schedule"))
+		httpErr(w, 422, errors.New("the app has no backups yet: turn them on in its settings (backup.schedule)"))
 		return
 	}
 	body, ok := s.readPinOnStart(w, r, a.ID, a.Project)

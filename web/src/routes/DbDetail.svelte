@@ -55,6 +55,7 @@
   import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
+  import { trashed } from '../lib/undo.js'
   import { credFields, instanceHealth, dbHealth, dbKind, dbNoun, splitId, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import ActionMenu from '../components/ActionMenu.svelte'
@@ -359,7 +360,7 @@
       </div>
     {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
-        <Backups o={{ kind: 'addons', id, name: detail.addon.name, engine: detail.addon.kind, backup: detail.addon.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
+        <Backups o={{ kind: 'addons', id, name: detail.addon.name, engine: detail.addon.kind, backup: detail.addon.backup, peers: detail.peers ?? [id], editHref: href.editDB(id, 'backup'), masking: !!detail.addon.masking?.length,
           target: `${detail.addon.name} (${ids.project} / ${ids.environment})`,
           warn: redisLike(detail.addon.kind) ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
             : detail.addon.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
@@ -412,7 +413,7 @@
           <div class="lg:col-span-2">
             <DangerZone what={noun} name={detail.addon.name} dataLabel="Also delete the data (the {noun} volume)"
               trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
-              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.addon.name} deleted` : `${Noun} ${detail.addon.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
+              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); if (final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0) toast(`${Noun} ${detail.addon.name} deleted`); else trashed(ids.project, id, `${Noun} ${detail.addon.name} moved to the trash`, can.admin(id), refresh); await refresh(); go(href.env(ids.project, ids.environment)) }} />
           </div>
         {/if}
       </div>

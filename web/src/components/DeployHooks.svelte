@@ -126,7 +126,7 @@
       <input id="hook-name" class="input mono h-8 w-48" bind:value={name} placeholder="ci" maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocomplete="off" />
       {#if !git}
         <label class="sr-only" for="hook-tags">Tag filter (globs)</label>
-        <input id="hook-tags" class="input mono h-8 w-44" bind:value={tags} placeholder="tags: v* (optional)" autocomplete="off" title="Space-separated globs; the hook deploys only matching tags" />
+        <input id="hook-tags" class="input mono h-8 w-56" bind:value={tags} placeholder="tags: v* (optional)" autocomplete="off" title="Space-separated globs; the hook deploys only matching tags" />
       {/if}
       <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title="Calls must carry X-Hub-Signature-256 (GitHub) or the secret as Authorization (Harbor)">
         <input type="checkbox" class="accent-[var(--color-accent)]" bind:checked={signed} />Require a signature

@@ -484,7 +484,7 @@ export const api = {
   // → {rotation, password}: the new password, shown once.
   rotateRepoKey: (repo, password) => req('POST', `/api/backups/repositories/${enc(repo)}/rotate-key`, password ? { password } : {}),
   // only (databases): { tables, target: 'rename'|'original', replace, from } restores just those tables.
-  restore: (kind, id, snapshot, node, repo, service, maskFrom, only) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
+  restore: (kind, id, snapshot, node, repo, service, maskFrom, only, skipBackup) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(skipBackup ? { skip_backup: true } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
   // The tables a snapshot's dump holds (postgres schema.table), read by a short job.
   backupTables: (id, snapshot, from, repo) => req('GET', `/api/addons/${enc(id)}/backups/${enc(snapshot)}/tables${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),

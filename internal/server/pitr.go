@@ -332,7 +332,7 @@ func (s *Server) backupDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.Backup == nil {
-		httpErr(w, 422, errors.New("the database has no backup schedule"))
+		httpErr(w, 422, errors.New(`backups of this add-on are off: turn them on on its Backups tab, or with backup: {schedule: "0 3 * * *"} in flotila.yaml`))
 		return
 	}
 	// {"pin": true, "note": "..."}: its snapshots are pinned when it ends.

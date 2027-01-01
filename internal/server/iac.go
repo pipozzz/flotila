@@ -929,6 +929,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 					return nil, err
 				}
 				pl.Changes = append(pl.Changes, change{Kind: "addon", ID: dbID, Action: "create", body: body, Policy: violations(s.planDBViolations(policies, &want, nil))})
+				if want.Backup == nil && !app.Kinds[want.Kind].NoBackup {
+					pl.Notes = append(pl.Notes, "add-on "+dbID+`: no backups (add backup: {schedule: "0 3 * * *"} for one a night)`)
+				}
 			}
 		}
 	}
@@ -1321,6 +1324,9 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 			}
 			m = maps.Clone(m)
 			n, _ := m["addon"].(string)
+			if n == "" {
+				return nil, nil, errors.New("addons: each entry needs addon: the name of an add-on of this environment")
+			}
 			dbID, ok := dbIDs[env+"/"+n]
 			if !ok {
 				return nil, nil, fmt.Errorf("addons: no add-on %s in %s/%s", n, project, env)

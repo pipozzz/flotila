@@ -10453,7 +10453,7 @@ function deleteImpactMock(kind, id, env, url) {
     if (days > 0) {
       out.trash = { days, until: new Date(Date.now() + days * 864e5).toISOString() }
       out.destroyed.push(`the running ${what} stops and leaves the edge (restored from the trash, it deploys again)`)
-      out.kept.push(`everything else for ${days} day(s) in the trash: the record, env values, config files, volumes and backups`)
+      out.kept.push(`everything else for ${days} day${days === 1 ? '' : 's'} in the trash: the record, env values, config files, volumes and backups`)
       return
     }
     out.destroyed.push(`the running ${what} and its platform jobs (backups, cron, builds)`, 'its record, env values, config files, passwords and history: there is no undo')

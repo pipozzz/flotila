@@ -72,7 +72,7 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("from: no %s database %q", d.Kind, from))
 		return
 	}
-	// With the pre-restore backups of table restores into it.
+	// With the backups taken before restores into it.
 	snaps, code, err := s.listSnapshots(from, from, render.PreRestoreTag(from))
 	if err != nil {
 		httpErr(w, code, err)
@@ -161,8 +161,10 @@ type restoreReq struct {
 	// Mask (databases): run the masking rules of From (default this
 	// database) on it after the restore (a clone into a less protected
 	// place).
-	Mask bool   `json:"mask"`
-	From string `json:"from"`
+	Mask bool `json:"mask"`
+	// SkipBackup (databases): do not store the current data first.
+	SkipBackup bool   `json:"skip_backup"`
+	From       string `json:"from"`
 	// Tables (databases): restore only these (server/tablerestore.go);
 	// Target "rename" (default) or "original", Replace their rows.
 	Tables  []string `json:"tables"`
@@ -273,7 +275,7 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id, code, err := s.beginRestore(name, body.Snapshot, secrets,
-		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot, body.Mask) })
+		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot, body.Mask, !body.SkipBackup) })
 	if err != nil {
 		httpErr(w, code, err)
 		return
@@ -291,7 +293,11 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, map[string]any{"name": name, "restore_id": id, "masked": body.Mask})
+	out := map[string]any{"name": name, "restore_id": id, "masked": body.Mask}
+	if !body.SkipBackup {
+		out["pre_restore_tag"] = render.PreRestoreTag(name)
+	}
+	writeJSON(w, out)
 }
 
 // dbHealthy: a running allocation of the database passed its health check.

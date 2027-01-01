@@ -219,7 +219,8 @@
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       dbOpen = Object.fromEntries(Object.keys(dbOpen).map((g) => [g, dbSet(g).length > 0]))
       loading = false
-      // ?section=ha: the database page's link.
+      // ?section=: the database page's links; "Turn on backups" turns them on.
+      if (section === 'backup') { backupOn = true; tick().then(() => { const el = document.getElementById('d-sch'); el?.scrollIntoView({ block: 'center' }); el?.focus() }) }
       if (section === 'ha') tick().then(() => { const el = document.getElementById('d-ha'); el?.scrollIntoView({ block: 'center' }); el?.focus() })
     }).catch((e) => { loadError = e; loading = false })
   }

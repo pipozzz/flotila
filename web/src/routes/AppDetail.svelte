@@ -29,7 +29,7 @@
   import SLOCard from '../components/SLOCard.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
-  import { offerUndo, undoApp } from '../lib/undo.js'
+  import { offerUndo, trashed, undoApp } from '../lib/undo.js'
   import DangerZone from '../components/DangerZone.svelte'
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
@@ -689,7 +689,7 @@
             <div class="lg:col-span-2">
               <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
                 trashDays={app.project ? (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteAppImpact(id, purge, final)}
-                ondelete={async (purge, final) => { const r = await api.deleteApp(id, purge, final); toast(final || !app.project || (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) === 0 ? `App ${app.name} deleted` : `App ${app.name} moved to the trash`); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
+                ondelete={async (purge, final) => { const r = await api.deleteApp(id, purge, final); if (final || !app.project || (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) === 0) toast(`App ${app.name} deleted`); else trashed(app.project, id, `App ${app.name} moved to the trash`, can.admin(id), refresh); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
             </div>
           {/if}
         </div>

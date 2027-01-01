@@ -4964,7 +4964,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		bk := &app.Database{ID: db, Name: "docs", Kind: "mongodb", Version: "8.2", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
 		sh(script(render.DBBackupJob(bk), "dump"))
 		mongosh(`db.t.deleteOne({n: 2}); db.t.insertOne({n: 3})`)
-		sh(script(render.RestoreJob(bk, "r1", "abcd1234", false), "restore"))
+		sh(script(render.RestoreJob(bk, "r1", "abcd1234", false, false), "restore"))
 		if got := mongosh(`db.t.find().sort({n: 1}).toArray().map(d => d.n).join(",")`); got != "1,2" {
 			t.Fatalf("after the restore: %q", got)
 		}
@@ -4972,7 +4972,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		other := *bk
 		other.Name = "other"
 		sh(script(render.DBBackupJob(&other), "dump"))
-		sh(script(render.RestoreJob(bk, "r2", "abcd1234", false), "restore"))
+		sh(script(render.RestoreJob(bk, "r2", "abcd1234", false, false), "restore"))
 		if got := mongosh(`db.x.findOne().k + " " + db.t.countDocuments()`); got != "clone 2" {
 			t.Fatalf("after the clone: %q", got)
 		}
@@ -5074,7 +5074,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("dump: %s", dump)
 		}
 		hrana(token, `DELETE FROM notes WHERE id = 1; DROP TABLE "order"; CREATE TABLE extra (x)`)
-		run(render.RestoreJob(bk, "r1", "abcd1234", false), "restore")
+		run(render.RestoreJob(bk, "r1", "abcd1234", false, false), "restore")
 		if after := state(); after != before {
 			t.Fatalf("after the restore:\n%s\nwant\n%s", after, before)
 		}
@@ -5341,7 +5341,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err := aws("s3", "rm", "s3://files/hello.txt"); err != nil {
 			t.Fatal(err)
 		}
-		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.RestoreJob(s3db, "r1", "abcd1234", false), "restore")); !strings.Contains(out, `"count":1`) {
+		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.RestoreJob(s3db, "r1", "abcd1234", false, false), "restore")); !strings.Contains(out, `"count":1`) {
 			t.Fatalf("s3 restore: %s", out)
 		}
 		if out, _ := exec.Command("docker", "run", "--rm", "--network", "host",
@@ -5390,12 +5390,12 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		chq("olap_db", "DROP VIEW recent")
 		chq("olap_db", "INSERT INTO events VALUES (now(), 'late', 5)")
 		chq("olap_db", "TRUNCATE TABLE `odd name`")
-		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(chdb, "r1", "abcd1234", false), "restore"))
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(chdb, "r1", "abcd1234", false, false), "restore"))
 		if after := chState("olap_db"); after != before {
 			t.Fatalf("after the clickhouse restore: %q, want %q", after, before)
 		}
 		clone := &app.Database{ID: pre + "olap-copy", Name: "olap-copy", Kind: "clickhouse", Version: "26.8-alpine"}
-		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(clone, "r2", "abcd1234", false), "restore"))
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(clone, "r2", "abcd1234", false, false), "restore"))
 		if got := chState("olap_copy"); got != before || !strings.Contains(chq("olap_copy", "SHOW CREATE TABLE recent"), "olap_copy.events") {
 			t.Fatalf("clickhouse clone: %q, want %q", got, before)
 		}
@@ -14100,7 +14100,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if code, body, err := mgmt("DELETE", "queues/jobs/orders", ""); err != nil || code != 204 {
 			t.Fatalf("delete the queue: %d %s %v", code, body, err)
 		}
-		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false), "restore"); !strings.Contains(out, "vhost jobs holds 1 queues") {
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false, false), "restore"); !strings.Contains(out, "vhost jobs holds 1 queues") {
 			t.Fatalf("rabbitmq restore: %s", out)
 		}
 		if code, body, _ := mgmt("GET", "queues/jobs/orders", ""); code != 200 || !strings.Contains(body, `"durable":true`) {
@@ -16432,6 +16432,9 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			render.TableRestoreJob(d, "r2", "abcd1234", render.TableRestore{Tables: app.TableTargets("postgres", []string{"public.users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
 			render.TableRestoreJob(my, "r3", "abcd1234", render.TableRestore{Tables: app.TableTargets("mariadb", []string{"users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
 			render.TablesJob(d, "q1", "abcd1234"),
+			render.RestoreJob(d, "r4", "abcd1234", false, true),
+			render.RestoreJob(&app.Database{ID: p + "--prod--s3", Name: "s3", Kind: "s3", Version: "v2.1.0"}, "r5", "abcd1234", false, true),
+			render.RestoreJob(&app.Database{ID: p + "--prod--kv", Name: "kv", Kind: "valkey", Version: "8"}, "r6", "abcd1234", false, true),
 		} {
 			if j.Region == nil || *j.Region == "" { // Register fills it in; Validate does not
 				j.Region = new(string)
@@ -16520,6 +16523,30 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		if !pre {
 			t.Fatal("no pre-restore backup listed")
+		}
+		// The whole backup: what was there is a pre-restore snapshot, and
+		// restoring that one undoes it.
+		psql("UPDATE users SET name = 'late'")
+		out = root.must(200, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": snap}).(map[string]any)
+		if v := wait(fmt.Sprint(get(out, "restore_id"))); get(out, "pre_restore_tag") != render.PreRestoreTag(pg) || v["status"] != "succeeded" {
+			t.Fatalf("whole restore: %v %v", out, v)
+		}
+		if n := psql("SELECT string_agg(name, ',' ORDER BY id) FROM users"); n != "ana,bo" {
+			t.Fatalf("after the whole restore: %q", n)
+		}
+		undo := ""
+		for _, sn := range root.must(200, "GET", "/api/addons/"+pg+"/backups", nil).([]any) { // newest first
+			if get(sn, "pre_restore") == true {
+				undo = fmt.Sprint(get(sn, "short_id"))
+				break
+			}
+		}
+		out = root.must(200, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": undo, "skip_backup": true}).(map[string]any)
+		if v := wait(fmt.Sprint(get(out, "restore_id"))); get(out, "pre_restore_tag") != nil || v["status"] != "succeeded" {
+			t.Fatalf("undo of the restore: %v %v", out, v)
+		}
+		if n := psql("SELECT string_agg(name, ',') FROM users"); n != "late,late" {
+			t.Fatalf("after the undo: %q", n)
 		}
 	})
 
@@ -17785,7 +17812,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if code, body, err := qd("DELETE", "/collections/docs", "", key); err != nil || code != 200 {
 			t.Fatalf("delete the collection: %d %s %v", code, body, err)
 		}
-		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false), "restore"); !strings.Contains(out, "restored 1 collections") || !strings.Contains(out, "alias docs-live") {
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234", false, false), "restore"); !strings.Contains(out, "restored 1 collections") || !strings.Contains(out, "alias docs-live") {
 			t.Fatalf("qdrant restore: %s", out)
 		}
 		if code, body, _ := qd("GET", "/collections/docs", "", key); code != 200 || !strings.Contains(body, `"points_count":3`) {
@@ -28052,7 +28079,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			sh(render.DBBackupJob(rec), "dump")
 			ok(blog, "blog", "DELETE FROM posts")
 			ok(crm, "crm_1", "DROP TABLE posts")
-			sh(render.RestoreJob(rec, "r1", "abcd1234", false), "restore")
+			sh(render.RestoreJob(rec, "r1", "abcd1234", false, false), "restore")
 			if err := s.store.PutVar("default", dbResyncPrefix+db, map[string]string{"restore": "r1", "since": "1"}); err != nil {
 				t.Fatal(err)
 			}

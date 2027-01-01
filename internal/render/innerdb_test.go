@@ -34,7 +34,7 @@ func TestInnerDatabases(t *testing.T) {
 		if !strings.Contains(b, `for db in $dbs`) || !strings.Contains(b, "/alloc/data/db--$db"+ext) || strings.Contains(b, "${") {
 			t.Errorf("%s backup:\n%s", kind, b)
 		}
-		r := RestoreJob(d, "r1", "abcd1234", false)
+		r := RestoreJob(d, "r1", "abcd1234", false, false)
 		if f := script(r, "fetch"); !strings.Contains(f, "--include '/db--*'") {
 			t.Errorf("%s fetch: %s", kind, f)
 		}
@@ -42,7 +42,7 @@ func TestInnerDatabases(t *testing.T) {
 			t.Errorf("%s restore: %s", kind, s)
 		}
 		// A masked copy takes the main database only.
-		if f := script(RestoreJob(d, "r1", "abcd1234", true), "fetch"); strings.Contains(f, "db--") {
+		if f := script(RestoreJob(d, "r1", "abcd1234", true, false), "fetch"); strings.Contains(f, "db--") {
 			t.Errorf("%s main only: %s", kind, f)
 		}
 		dst := *d

@@ -104,7 +104,7 @@ func TestServiceBackups(t *testing.T) {
 	if dump.Config["image"] != curlImage || !strings.Contains(ds, "DB=olap_db\n") || !strings.Contains(ds, "SHOW CREATE TABLE") || *b.TaskGroups[0].EphemeralDisk.SizeMB != 2048 {
 		t.Fatalf("clickhouse dump:\n%s", ds)
 	}
-	r := RestoreJob(ch, "r1", "abcd1234", false)
+	r := RestoreJob(ch, "r1", "abcd1234", false, false)
 	fs := taskNamed(t, r.TaskGroups[0].Tasks, "fetch").Config["args"].([]string)[0]
 	if !strings.Contains(fs, "restic restore abcd1234:/alloc/data/clickhouse --target /alloc/data/clickhouse") {
 		t.Fatalf("clickhouse fetch: %s", fs)
@@ -129,7 +129,7 @@ func TestServiceBackups(t *testing.T) {
 	if dump.Config["image"] != rcloneImage || !strings.Contains(ds, `rclone sync "s3:$BUCKET" /alloc/data/s3`) || !strings.Contains(ds, "BUCKET='main'") {
 		t.Fatalf("s3 dump:\n%s", ds)
 	}
-	r = RestoreJob(s3, "r1", "abcd1234", false)
+	r = RestoreJob(s3, "r1", "abcd1234", false, false)
 	if s := taskNamed(t, r.TaskGroups[0].Tasks, "restore").Config["args"].([]string)[0]; !strings.Contains(s, `rclone sync /alloc/data/s3 "s3:$BUCKET"`) {
 		t.Fatalf("s3 restore:\n%s", s)
 	}
@@ -157,7 +157,7 @@ func TestServiceBackups(t *testing.T) {
 		!strings.Contains(*dump.Templates[len(dump.Templates)-1].EmbeddedTmpl, `service "shop--production--main--management"`) {
 		t.Fatalf("rabbitmq dump:\n%s", ds)
 	}
-	r = RestoreJob(rq, "r1", "abcd1234", false)
+	r = RestoreJob(rq, "r1", "abcd1234", false, false)
 	rs = taskNamed(t, r.TaskGroups[0].Tasks, "restore")
 	if s := rs.Config["args"].([]string)[0]; rs.Config["image"] != curlImage || !strings.Contains(s, `--data-binary @/alloc/data/definitions.json "http://$DBHOST:$DBPORT/api/definitions/$VHOST"`) ||
 		!strings.Contains(*rs.Templates[0].EmbeddedTmpl, `service "shop--production--main--management"`) {

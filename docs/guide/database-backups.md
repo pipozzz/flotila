@@ -220,7 +220,15 @@ and [imports](#importing-an-external-database).
 
 A restore from the **Backups** tab puts the whole backup over the current
 data. What the backup does not hold (a table or collection made later) stays;
-Redis, Valkey, S3 and libSQL end up exactly as in the backup. To get back
+Redis, Valkey, S3 and libSQL end up exactly as in the backup.
+
+The same job first backs up what the database holds now: that snapshot is
+listed as **pre-restore**, and restoring it undoes the restore. The newest
+10 are kept. Untick **Back up the current data first** (`"skip_backup":
+true`, `flotila addon restore … -all -skip-backup`) to leave it out, for
+example when the current data cannot be dumped any more.
+
+To get back
 a table someone emptied, or to look at last week's rows next to today's,
 restore only chosen tables: postgres, MySQL and MariaDB backups. In the
 restore dialog, tick **Only these tables**: flotila reads the tables the

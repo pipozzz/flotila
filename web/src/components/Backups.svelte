@@ -129,8 +129,9 @@
   let open = $state(false)
   let typed = $state('')
   let busy = $state(false)
+  let keepNow = $state(true) // databases: back up the current data first
   let mask = $state(false) // databases: run the source's masking rules after
-  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'addons'; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
+  function ask(s) { pick = s; typed = ''; keepNow = true; mask = fromPeer && hasMasking; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
 
   // ---- only these tables (postgres, mysql, mariadb) ----
   const tableKinds = ['postgres', 'mysql', 'mariadb']
@@ -163,7 +164,7 @@
         await poll()
         return
       }
-      await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service, mask ? from : '')
+      await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service, mask ? from : '', undefined, o.kind === 'addons' && !keepNow)
       toast(mask ? 'Restore started; masked when it ends' : 'Restore started')
       open = false
       await poll()
@@ -175,6 +176,14 @@
   const tone = { queued: 'text-faint', running: 'text-info', succeeded: 'text-ok', failed: 'text-bad' }
   const icon = { queued: 'pause', running: 'rotate', succeeded: 'check', failed: 'x' }
   const fromPeer = $derived(from !== o.id)
+  const latestId = $derived((snaps ?? []).filter((x) => !x.pre_restore).reduce((a, x) => (a && new Date(a.time) >= new Date(x.time) ? a : x), null)?.id)
+  // Whether the snapshots' database has masking rules to run on the copy.
+  let peerMasks = $state({})
+  const hasMasking = $derived(o.kind === 'addons' && (fromPeer ? !!peerMasks[from] : !!o.masking))
+  $effect(() => {
+    const p = from
+    if (o.kind === 'addons' && p !== o.id && untrack(() => peerMasks[p]) === undefined) api.db(p).then((d) => (peerMasks[p] = !!d.addon?.masking?.length)).catch(() => {})
+  })
 </script>
 
 <div class="grid gap-6">
@@ -260,16 +269,16 @@
         <p class="flex items-center gap-2 px-5 py-6 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Asking the backup repository…</p>
       {:else}
         <ol class="relative divide-y divide-line">
-          {#each [...snaps].sort((a, b) => new Date(b.time) - new Date(a.time)) as s, i (s.id)}
+          {#each [...snaps].sort((a, b) => new Date(b.time) - new Date(a.time)) as s (s.id)}{@const newest = s.id === latestId}
             <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
-              <span class="relative flex size-2.5 shrink-0 rounded-full {i === 0 ? 'bg-ok' : 'bg-line-strong'}" aria-hidden="true"></span>
+              <span class="relative flex size-2.5 shrink-0 rounded-full {newest ? 'bg-ok' : 'bg-line-strong'}" aria-hidden="true"></span>
               <span class="min-w-0 flex-1">
-                <span class="block text-[13.5px] font-medium">{when(s.time)}{#if i === 0}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
+                <span class="block text-[13.5px] font-medium">{when(s.time)}{#if newest}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
                 <span class="block text-[12px] text-faint"><span class="mono">{s.short_id}</span> · {since(s.time)}{#if o.showNode}{' '}· node <span class="mono">{s.node || 'unknown'}</span>{/if}</span>
                 {#if s.pin}<span class="mt-1 block text-[12px] text-muted">{#if s.pin.note}<span class="text-ink">{s.pin.note}</span> · {/if}pinned by {s.pin.by} {since(s.pin.at)}</span>{/if}
               </span>
               {#if s.pinned || s.pin}<span class="chip text-accent" title="Pinned: the retention policy keeps this snapshot"><Icon name="pin" class="size-3" />pinned</span>{/if}
-              {#if s.pre_restore}<span class="chip text-info" title="The tables a table restore replaced, backed up just before it">pre-restore</span>{/if}
+              {#if s.pre_restore}<span class="chip text-info" title="What a restore replaced, backed up just before it">pre-restore</span>{/if}
               {#if s.service}<span class="chip" title="The volumes of this service"><Icon name="layers" class="size-3" />{s.service}</span>{/if}
               {#if !fromPeer && (s.pinned || s.pin)}
                 {#if can.deploy(o.id)}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(s)} title="Change the note">Note</button>{/if}
@@ -340,9 +349,13 @@
           </div>
         {/if}
         <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{only ? (target === 'original' && replace ? 'The rows of the chosen tables are replaced by the ones in the backup, in one transaction. Other tables are not touched.' : 'The chosen tables are created from the backup; nothing that exists is changed.') : o.warn}</span></p>
-        {#if o.kind === 'addons' && !pick.service && !only}
+        {#if o.kind === 'addons' && !only}
+          <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={keepNow} />
+            <span>Back up the current data first <span class="block text-[12px] text-faint">{keepNow ? 'Shows up here as a pre-restore snapshot: restoring it undoes this.' : 'What was written since the last backup is lost.'}</span></span></label>
+        {/if}
+        {#if o.kind === 'addons' && !pick.service && !only && hasMasking}
           <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={mask} />
-            <span>Mask the data after the restore <span class="block text-[12px] text-faint">Runs the masking rules of {from === o.id ? 'this database' : peerLabel(from)} on the restored copy. Refused when it has none.</span></span></label>
+            <span>Mask the data after the restore <span class="block text-[12px] text-faint">Runs the masking rules of {from === o.id ? 'this database' : peerLabel(from)} on the restored copy.</span></span></label>
         {/if}
         <label class="text-[13px] text-muted" for="rs-confirm">To confirm, type <b class="mono text-ink">{o.name}</b></label>
         <!-- svelte-ignore a11y_autofocus -->

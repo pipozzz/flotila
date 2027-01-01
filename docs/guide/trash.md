@@ -12,7 +12,8 @@ POST   /api/projects/shop/trash/shop--staging--web/restore
 DELETE /api/projects/shop/trash/shop--staging--web       # purge now
 ```
 
-Or **Project settings → Trash** in the UI, and
+Or **Project settings → Danger zone** in the UI (right after a delete
+also **Undo** in its message), and
 `flotila trash [list] PROJECT`, `flotila trash restore PROJECT/ENV/NAME`,
 `flotila trash purge PROJECT/ENV/NAME [-data]` on the
 [command line](/guide/cli).
