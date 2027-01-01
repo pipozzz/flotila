@@ -93,7 +93,10 @@ func TestEdgeClientAuth(t *testing.T) {
 			t.Fatalf("a: headers after the proxy:\n%s", rt)
 		}
 	}
-	if strings.Contains(site, "503") {
+	// The whole answer: a bare 503 can be in a random certificate's base64.
+	refusedRe := regexp.MustCompile(`vars flotila_route r[0-9]+\n +# Client certificates: this route's settings differ from the\n +# site's, or its CAs are missing; never without them\.\n +respond "client certificate settings unavailable" 503\n`)
+	refused := func(rt string) bool { return refusedRe.MatchString(rt) }
+	if refused(site) {
 		t.Fatalf("a: agreeing routes refused:\n%s", site)
 	}
 
@@ -113,8 +116,6 @@ func TestEdgeClientAuth(t *testing.T) {
 	// Missing CAs: no client_auth (an empty trust pool is invalid), and
 	// each route of the site answers 503 first thing (a route block runs
 	// in order; respond ends it), so nothing reaches the app.
-	refusedRe := regexp.MustCompile(`vars flotila_route r[0-9]+\n +# Client certificates: this route's settings differ from the\n +# site's, or its CAs are missing; never without them\.\n +respond "client certificate settings unavailable" 503\n`)
-	refused := func(rt string) bool { return refusedRe.MatchString(rt) }
 	site = "\n" + edgeSite(t, out, "e.example.com")
 	if strings.Contains(site, "client_auth") || strings.Contains(site, "X-Client-Cert") || !refused(site) {
 		t.Fatalf("e: missing CAs:\n%s", site)
