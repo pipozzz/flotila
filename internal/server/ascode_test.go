@@ -171,10 +171,14 @@ func TestAsCodeOtherKinds(t *testing.T) {
 		!strings.Contains(res.CLI, "flotila env set -g shop/staging/mail") || !strings.Contains(res.Terraform, `resource "flotila_env_group" "mail_staging"`) {
 		t.Errorf("env group: %s", raw)
 	}
-	// Alert rule: API only.
+	// Alert rule: of every project, API only; of a project, in its file.
 	code, res, raw = asCodeCall(t, s, "root-token", `{"kind":"alert_rule","id":"cpu","spec":{"kind":"memory_high","threshold":90,"for_seconds":300}}`)
 	if code != 200 || res.YAML != "" || res.Terraform != "" || !strings.Contains(res.Curl, "/api/alerts/rules/cpu") || len(res.Notes) == 0 {
 		t.Errorf("alert rule: %d %s", code, raw)
+	}
+	code, res, raw = asCodeCall(t, s, "root-token", `{"kind":"alert_rule","id":"shop-cpu","spec":{"kind":"memory_high","threshold":90,"project":"shop"}}`)
+	if d, err := parseDoc([]byte(res.YAML)); code != 200 || err != nil || d.Alerts["shop-cpu"]["threshold"] == nil || d.Alerts["shop-cpu"]["project"] != nil {
+		t.Errorf("a project's rule: %d %v %s", code, err, raw)
 	}
 	// Check: secret headers, bodies and the heartbeat token stay out.
 	spec := `{"type":"http-steps","token":"hb-token","target":"https://x.example.com","interval_seconds":60,"steps":[
@@ -185,6 +189,9 @@ func TestAsCodeOtherKinds(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	noSecret(t, raw, "hb-token", "body-secret", "auth-secret", "key-secret")
+	if d, err := parseDoc([]byte(res.YAML)); err != nil || d.Checks["login"]["steps"] == nil {
+		t.Errorf("check in the file: %v\n%s", err, res.YAML)
+	}
 	if !strings.Contains(res.Curl, "/api/checks/shop--login") || !strings.Contains(res.Curl, "text/html") {
 		t.Errorf("check: %s", res.Curl)
 	}

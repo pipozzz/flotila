@@ -90,9 +90,9 @@ func (s *Server) showAsCode(w http.ResponseWriter, r *http.Request) {
 	case "env_group":
 		res, err = s.groupAsCode(r, req, saved)
 	case "alert_rule":
-		res, err = alertRuleAsCode(req, saved)
+		res, err = s.alertRuleAsCode(r, req, saved)
 	case "check":
-		res, err = checkAsCode(req, saved)
+		res, err = s.checkAsCode(r, req, saved)
 	default:
 		err = badAsCode("kind: app, addon, project, env_group, alert_rule or check")
 	}
@@ -576,7 +576,7 @@ func (s *Server) groupAsCode(r *http.Request, req asCodeRequest, saved bool) (*a
 	doc := s.projectFields(r, g.Project)
 	if g.Environment == "" {
 		doc["env_groups"] = map[string]any{g.Name: file}
-		doc["environments"] = map[string]any{}
+		doc["environments"] = s.envsField(g.Project)
 	} else {
 		doc["environments"] = map[string]any{g.Environment: map[string]any{"env_groups": map[string]any{g.Name: file}}}
 	}
@@ -657,9 +657,36 @@ func keysOnly(m map[string]string) map[string]string {
 	return out
 }
 
-// ---- alert rules and uptime checks: API only
+// envsField is the file's environments for what belongs to the whole
+// project: they are named (a file has at least one) and stay as they are.
+func (s *Server) envsField(project string) map[string]any {
+	out := map[string]any{}
+	if p, err := s.store.GetProject(project); err == nil {
+		for _, e := range p.Environments {
+			if !isPreview(e) {
+				out[e] = map[string]any{}
+			}
+		}
+	}
+	if len(out) == 0 {
+		out["production"] = map[string]any{}
+	}
+	return out
+}
 
-func alertRuleAsCode(req asCodeRequest, saved bool) (*asCodeResult, error) {
+// namedYAML is a file with one entry of a project's named list.
+func (s *Server) namedYAML(r *http.Request, res *asCodeResult, project, list, name string, entry map[string]any) (err error) {
+	doc := s.projectFields(r, project)
+	doc["environments"] = s.envsField(project)
+	doc[list] = map[string]any{name: entry}
+	res.YAML, res.CLIOnly, err = fileYAML(doc)
+	res.CLI = fileCLI(false, project, nil, nil)
+	return err
+}
+
+// ---- alert rules and uptime checks: the file and the API
+
+func (s *Server) alertRuleAsCode(r *http.Request, req asCodeRequest, saved bool) (*asCodeResult, error) {
 	if saved {
 		return nil, badAsCode("alert_rule: give the form's spec")
 	}
@@ -675,13 +702,18 @@ func alertRuleAsCode(req asCodeRequest, saved bool) (*asCodeResult, error) {
 	}
 	body := plainMap(rule)
 	scrubSecrets(body)
-	return &asCodeResult{
-		Curl:  curlPut("/api/alerts/rules/"+url.PathEscape(rule.Name), body),
-		Notes: []string{"Alert rules are not part of flotila.yaml, the CLI or the Terraform provider: script them with the API."},
-	}, nil
+	res := &asCodeResult{Curl: curlPut("/api/alerts/rules/"+url.PathEscape(rule.Name), body)}
+	if !fileRule(&rule, rule.Project) || rule.Project == "" {
+		res.Notes = []string{"flotila.yaml holds a project's own rules; the built-in ones and rules for every project are set here or with the API."}
+		return res, nil
+	}
+	entry := maps.Clone(body)
+	delete(entry, "name")
+	delete(entry, "project")
+	return res, s.namedYAML(r, res, rule.Project, "alerts", rule.Name, entry)
 }
 
-func checkAsCode(req asCodeRequest, saved bool) (*asCodeResult, error) {
+func (s *Server) checkAsCode(r *http.Request, req asCodeRequest, saved bool) (*asCodeResult, error) {
 	if saved {
 		return nil, badAsCode("check: give the form's spec")
 	}
@@ -699,11 +731,14 @@ func checkAsCode(req asCodeRequest, saved bool) (*asCodeResult, error) {
 	for _, k := range []string{"id", "token", "created_by", "created"} {
 		delete(body, k)
 	}
-	body["project"], body["name"] = c.Project, c.Name
+	delete(body, "project")
+	delete(body, "name")
 	scrubSecrets(body)
-	res := &asCodeResult{
-		Curl:  curlPut("/api/checks/"+url.PathEscape(c.Project+app.Sep+c.Name), body),
-		Notes: []string{"Uptime checks are not part of flotila.yaml, the CLI or the Terraform provider: script them with the API."},
+	entry := maps.Clone(body)
+	body["project"], body["name"] = c.Project, c.Name
+	res := &asCodeResult{Curl: curlPut("/api/checks/"+url.PathEscape(c.Project+app.Sep+c.Name), body)}
+	if err := s.namedYAML(r, res, c.Project, "checks", c.Name, entry); err != nil {
+		return nil, err
 	}
 	if c.Type == "heartbeat" {
 		res.Notes = append(res.Notes, "The response's ping_path is the heartbeat's secret URL.")

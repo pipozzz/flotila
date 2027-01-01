@@ -13,6 +13,17 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Uptime checks and alert rules in `flotila.yaml`**: `checks` and a
+  project's own `alerts`, exported, planned, applied and pruned like
+  dashboards, and shown by *Show as code*.
+
+### Fixed
+
+- *Show as code* of an env group for the whole project gave a file without
+  environments, which the plan refused.
+
 ## [0.104.0] - 2027-01-01
 
 A new cluster without reading the manual: bootstrap.sh asks for what it

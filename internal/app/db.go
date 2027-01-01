@@ -1245,6 +1245,10 @@ type ProjectFile struct {
 	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
 	// with --prune a listed set removes the dashboards it leaves out.
 	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`
+	// Checks are the project's uptime checks and Alerts its alert rules,
+	// by name (server/iacwatch.go); omitted keeps them, as with dashboards.
+	Checks map[string]map[string]any `json:"checks,omitempty"`
+	Alerts map[string]map[string]any `json:"alerts,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`
