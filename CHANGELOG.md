@@ -24,6 +24,10 @@ an app can take the add-ons that only it uses with it.
 
 ### Added
 
+- `flotila addon scale DB` shows and changes an add-on's CPU and memory
+  (`-size`, `-memory`, `-cpu`) and the data limit of Redis and Valkey
+  (`-max-memory 400mb -policy allkeys-lru`). `flotila nodes` shows the cloud
+  server of each node that flotila or an autoscaling group made.
 - Deleting an app offers to delete the add-ons that only it uses: a checkbox
   in the dialog, `flotila apps delete APP -addons`, `addons` in the impact
   preview. They go to the trash with the app and **Undo** brings all back.

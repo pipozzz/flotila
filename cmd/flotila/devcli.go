@@ -2432,6 +2432,9 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "list" {
 		return addonList(args[1:])
 	}
+	if len(args) > 0 && args[0] == "scale" {
+		return addonScale(args[1:])
+	}
 	if len(args) > 0 && args[0] == "dump" {
 		return cmdDBDump(args[1:])
 	}

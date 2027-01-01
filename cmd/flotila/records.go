@@ -492,7 +492,11 @@ func (r *record) update(edited map[string]any, yes bool, path string) error {
 		return retryErr{"the server sees nothing to change: is a field misspelled, or equal to its default?"}
 	}
 	printPlan(pl)
-	if !yes && !confirmPrompt("\nSave these changes (your file: "+path+")?") {
+	ask := "\nSave these changes?"
+	if path != "" {
+		ask = "\nSave these changes (your file: " + path + ")?"
+	}
+	if !yes && !confirmPrompt(ask) {
 		return errors.New("answered no")
 	}
 	if r.kind == "project" {

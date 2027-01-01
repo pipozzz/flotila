@@ -231,6 +231,7 @@ flotila apps create shop/production/worker -f worker.yaml          # everything 
 
 flotila apps edit shop/production/web      # YAML in $VISUAL or $EDITOR (without a name: the linked app)
 flotila addon edit shop/production/db
+flotila addon scale shop/production/cache  # its size; -memory 512 -max-memory 400mb changes it
 flotila projects edit shop                 # settings and environments (adds them, never removes one)
 
 flotila apps list -p shop -json            # also addon list, projects list

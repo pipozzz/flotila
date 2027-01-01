@@ -517,6 +517,17 @@ flotila addon create shop/production/cache -kind redis`,
 				examples: "flotila addon edit shop/production/main",
 				flags:    "yes json", args: []string{"addon"},
 			},
+			"scale": {
+				line:  "an add-on's size: CPU, memory, a Redis data limit",
+				usage: "DB [-size S] [-memory MB] [-cpu MHZ] [-yes] [-json]\nDB [-max-memory 200mb|off] [-policy P]   (redis, valkey)",
+				about: `Without a setting it prints the size. Shows the plan and asks; saving restarts
+the add-on. Redis and Valkey keep all data in memory: -max-memory is how much,
+-policy what happens then (allkeys-lru evicts old keys). A volume has no size to
+set: it grows up to the free disk of its machine.`,
+				examples: `flotila addon scale shop/production/cache
+flotila addon scale shop/production/cache -memory 512 -max-memory 400mb -policy allkeys-lru`,
+				flags: "size= memory= cpu= max-memory= policy= yes json", args: []string{"addon"},
+			},
 			"delete": {
 				line:     "delete an add-on (into the trash)",
 				usage:    "DB [-yes] [-json]",
@@ -797,10 +808,12 @@ the deadline is stopped; add-ons with their data on the node stop, too.`,
 			"remove": {
 				line:  "remove a node, with the server flotila made for it",
 				usage: "NODE [-force] [-yes]",
-				about: `A node that is down is forgotten. One whose server flotila made is removed once
-it is drained, and the server is deleted (-force: although volumes are on it).`,
-				examples: "flotila nodes remove flotila-node-3fa91c",
-				flags:    "force yes json", args: []string{""},
+				about: `A node that is down is forgotten. One whose server flotila or an autoscaling
+group made (also a group that is off) is removed once it is drained, and the
+server is deleted (-force: although volumes are on it).`,
+				examples: `flotila nodes drain workers-3fa91c
+flotila nodes remove workers-3fa91c`,
+				flags: "force yes json", args: []string{""},
 			},
 			"maintenance": {
 				line:  "drain a node for a window",
