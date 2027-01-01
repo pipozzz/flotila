@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.112.0] - 2027-01-01
+
+Shared storage can hand over its primary database server on request and has
+a command of its own.
+
+### Breaking / action needed
+
+- None: the usual upgrade of the control plane. The database servers need
+  nothing.
+
 ### Added
 
 - Shared storage: **Make primary** hands the metadata database over to the
