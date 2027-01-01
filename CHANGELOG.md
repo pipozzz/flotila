@@ -18,6 +18,9 @@ the full text with links to the docs.
 - Changes waiting for approval, and access asked for or granted, go away with
   their project or environment. They stayed, and a later project of the same
   name found them.
+- Deleting an add-on removes the job and the copy of its password that a
+  restore left behind, and deleting an app that was never built removes the
+  environment of its cron entries.
 - A status page's long address no longer widens the page on a phone.
 
 ## [0.112.0] - 2027-01-01

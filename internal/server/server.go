@@ -1945,6 +1945,13 @@ func (s *Server) stopApp(name string, rec *app.App) ([]string, int, error) {
 	if err := s.removeAllCron(name); err != nil {
 		return nil, 502, err
 	}
+	if rec != nil { // entries without a job yet (no build so far): their env
+		for _, c := range rec.Cron {
+			if err := s.removeCron(app.CronJobID(name, c.Name)); err != nil {
+				return nil, 502, err
+			}
+		}
+	}
 	if err := s.removeRelease(name); err != nil {
 		return nil, 502, err
 	}
