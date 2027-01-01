@@ -136,7 +136,8 @@
   let insights = $state(true)
   const insightKinds = ['postgres', 'mysql', 'mariadb']
   let insights0 = $state(true)
-  let maxmemory = $state('') // redis: maxmemory ('' = no limit) and maxmemory-policy
+  const autoPct = $derived(maxPolicy && maxPolicy !== 'noeviction' ? 50 : 60) // app.RedisLimit
+  let maxmemory = $state('') // redis: maxmemory ('' = a part of the memory) and maxmemory-policy
   let maxPolicy = $state('')
   let redis0 = $state('')
   const redisPolicies = [['noeviction', 'errors on writes when full (default)'], ['allkeys-lru', 'least recently used key'], ['allkeys-lfu', 'least frequently used key'], ['allkeys-random', 'any key'], ['volatile-lru', 'least recently used key with a TTL'], ['volatile-lfu', 'least frequently used key with a TTL'], ['volatile-random', 'any key with a TTL'], ['volatile-ttl', 'key with the nearest expiry']]
@@ -486,8 +487,8 @@
       <Field label="CPU" id="d-cpu" hint="Reserved."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : redisLike(kind) ? `${dbKind[kind].label} keeps all its data in memory: this is how much fits.` : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
       {#if redisLike(kind)}
-        <Field label="Data limit (maxmemory)" id="d-maxmem" optional error={err('maxmemory')} hint="E.g. 200mb, below the memory. Empty: {kind} grows until the memory is used up and is killed.">
-          <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
+        <Field label="Data limit (maxmemory)" id="d-maxmem" optional error={err('maxmemory')} hint="Empty: {autoPct} % of the memory. The rest is for {kind} itself and for saving to disk.">
+          <input id="d-maxmem" class="input mono" placeholder={`automatic: ${Math.floor((+memory || 256) * autoPct / 100)}mb`} bind:value={maxmemory} />
         </Field>
         <Field label="When the limit is reached" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
           <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>

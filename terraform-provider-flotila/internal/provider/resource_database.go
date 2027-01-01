@@ -267,7 +267,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		Description: "Redis and Valkey: the memory limit and what the server does when the data reaches it (rendered onto redis-server's or valkey-server's command line; changing them restarts it).",
 		Attributes: map[string]schema.Attribute{
 			"maxmemory": schema.StringAttribute{Optional: true,
-				Description: "Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb (\"200mb\"); at most memory_mb. Unset: no limit."},
+				Description: "Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb (\"200mb\"); at most memory_mb. Unset: 60 % of memory_mb, 50 % with an evicting policy."},
 			"maxmemory_policy": schema.StringAttribute{Optional: true,
 				Description: "noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl."},
 		}}

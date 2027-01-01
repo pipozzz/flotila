@@ -493,7 +493,7 @@ func TestAddonScale(t *testing.T) {
 	if e := sent(); fmt.Sprint(e["memory_mb"]) != "512" || fmt.Sprint(e["redis"]) != "map[maxmemory:400mb maxmemory_policy:allkeys-lru]" {
 		t.Errorf("sent %v", e)
 	}
-	if _, err := run("cache -size s -max-memory off -yes"); err != nil {
+	if _, err := run("cache -size s -max-memory auto -yes"); err != nil {
 		t.Fatal(err)
 	}
 	if e := sent(); fmt.Sprint(e["cpu"], e["memory_mb"]) != "250 256" || fmt.Sprint(e["redis"]) != "map[maxmemory_policy:allkeys-lru]" {

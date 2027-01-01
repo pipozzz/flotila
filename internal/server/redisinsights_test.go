@@ -3,6 +3,9 @@ package server
 import (
 	"strings"
 	"testing"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
 )
 
 func TestParseRedisInsights(t *testing.T) {
@@ -93,5 +96,18 @@ func TestValkeyInsights(t *testing.T) {
 	}
 	if got := redisCLIArgs("redis", redisInsightsScript()); got[2] != redisInsightsScript()[2] {
 		t.Fatal("redis changed")
+	}
+}
+
+func TestRunningRedisLimit(t *testing.T) {
+	d := &app.Database{ID: "p--prod--c", Project: "p", Environment: "prod", Name: "c", Kind: "valkey", MemoryMB: 256}
+	d.Defaults()
+	job := render.DBJob(d)
+	if l := runningRedisLimit(job); l != "153mb" {
+		t.Errorf("automatic: %q", l)
+	}
+	job.TaskGroups[0].Tasks[0].Config["args"] = []any{`exec docker-entrypoint.sh valkey-server --appendonly yes`}
+	if l := runningRedisLimit(job); l != "" {
+		t.Errorf("old job: %q", l)
 	}
 }

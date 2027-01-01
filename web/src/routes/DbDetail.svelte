@@ -260,7 +260,7 @@
   <!-- The summary first, above the banners (#708), like the app page's:
        how to connect, who uses it, backups, size and version. -->
   {#if tab === 'overview' || !tabs.some((t) => t.key === tab)}
-    <DbSummary {id} db={detail?.addon} {sum} linked={detail?.linked_apps ?? []} onlink={detail ? openLink : null} class="mt-5" />
+    <DbSummary {id} limit={detail?.redis_limit} db={detail?.addon} {sum} linked={detail?.linked_apps ?? []} onlink={detail ? openLink : null} class="mt-5" />
   {/if}
 
   <FreezeBanner {id} />

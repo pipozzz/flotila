@@ -37,12 +37,38 @@ func RedisServer(kind string) string {
 // (changing them restarts redis; the data stays in the append-only file).
 type RedisSettings struct {
 	// MaxMemory: redis's own limit, in redis's notation (bytes, or a
-	// number with k/kb/m/mb/g/gb; k = 1000, kb = 1024). Empty: no limit
-	// (the container's memory_mb is the only one, and redis is killed
-	// when it is reached).
+	// number with k/kb/m/mb/g/gb; k = 1000, kb = 1024). Empty:
+	// a part of memory_mb (RedisLimit).
 	MaxMemory string `json:"maxmemory,omitempty"`
 	// MaxMemoryPolicy: one of RedisPolicies (redis's default: noeviction).
 	MaxMemoryPolicy string `json:"maxmemory_policy,omitempty"`
+}
+
+// The part of the container's memory that is the data limit of a redis
+// without its own: a full one then refuses writes (or evicts, by its
+// policy) instead of being killed. The rest is for redis itself and the
+// copy-on-write of a background save: an evicting one goes on changing its
+// memory meanwhile, so it needs more. Measured with valkey-benchmark on
+// 256 MB: at 75 % both were killed, at 60 % only the evicting one.
+const (
+	RedisAutoPercent      = 60
+	RedisAutoPercentEvict = 50
+)
+
+// RedisLimit is the maxmemory the server starts with; "" when the memory is
+// not known.
+func (d *Database) RedisLimit() string {
+	switch {
+	case d.Redis != nil && d.Redis.MaxMemory != "":
+		return d.Redis.MaxMemory
+	case d.MemoryMB <= 0:
+		return ""
+	}
+	p := RedisAutoPercent
+	if d.Redis != nil && d.Redis.MaxMemoryPolicy != "" && d.Redis.MaxMemoryPolicy != "noeviction" {
+		p = RedisAutoPercentEvict
+	}
+	return fmt.Sprintf("%dmb", max(1, d.MemoryMB*p/100))
 }
 
 // RedisPolicies are the maxmemory-policy values redis accepts.
@@ -112,8 +138,8 @@ func (d *Database) RedisArgs() string {
 		r = &RedisSettings{}
 	}
 	var out []string
-	if r.MaxMemory != "" {
-		out = append(out, "--maxmemory "+r.MaxMemory)
+	if l := d.RedisLimit(); l != "" {
+		out = append(out, "--maxmemory "+l)
 	}
 	if r.MaxMemoryPolicy != "" {
 		out = append(out, "--maxmemory-policy "+r.MaxMemoryPolicy)

@@ -208,8 +208,12 @@ that in mind.
 
 ### Memory limit
 
-Without a limit redis grows until the container's memory (`memory_mb`)
-is used up and is killed. Set redis's own limit and what it does when the
+A redis may hold data up to 60 % of its memory (`memory_mb`), or 50 % with a
+policy that evicts keys, so that a full one refuses writes or evicts instead
+of being killed. The rest is for redis itself and for the copies a background
+save makes of what changes meanwhile; under very heavy writes of large values
+give it more memory or a lower limit. (One made before v0.118.0 gets
+this limit when its settings are saved the next time.) Set another limit and what it does when the
 data reaches it right under the memory in the add-on's form (*change* next to
 the size on its page), with `flotila addon scale DB -max-memory 200mb -policy
 allkeys-lru`, or in the API:
@@ -219,9 +223,8 @@ allkeys-lru`, or in the API:
 ```
 
 `maxmemory` is in redis's notation (bytes, or a number with `k`, `kb`,
-`m`, `mb`, `g`, `gb`; `k` is 1000 and `kb` 1024) and at most `memory_mb`;
-leave room for redis itself and for the copy-on-write of a background
-save. `maxmemory_policy` is one of `noeviction` (redis's default: writes
+`m`, `mb`, `g`, `gb`; `k` is 1000 and `kb` 1024) and at most `memory_mb`.
+`maxmemory_policy` is one of `noeviction` (redis's default: writes
 fail when full), `allkeys-lru`, `allkeys-lfu`, `allkeys-random`,
 `volatile-lru`, `volatile-lfu`, `volatile-random` or `volatile-ttl`; for
 a cache, an `allkeys-` policy. Both go onto `redis-server`'s command line,

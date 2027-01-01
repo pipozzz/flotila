@@ -82,7 +82,7 @@
           <div class="h-full rounded-full {memPct > 90 ? 'bg-bad' : memPct > 75 ? 'bg-warn' : 'bg-accent'}" style="width: {memPct}%"></div>
         </div>
       {:else}
-        <p class="mt-1 text-[12px] text-muted">Without a limit {engine} is killed when it outgrows the container. Set <span class="mono">maxmemory</span> in <a class="text-accent hover:underline" href={href.editDB(id)}>the settings</a>.</p>
+        <p class="mt-1 text-[12px] text-muted">Without a limit {engine} is killed when it outgrows the container. Save <a class="text-accent hover:underline" href={`${href.editDB(id)}?section=size`}>its settings</a> once: it gets a limit that fits its memory (a short restart).</p>
       {/if}
       <dl class="mt-4 grid grid-cols-2 gap-4 text-[12.5px] sm:grid-cols-4">
         <div><dt class="text-muted">Peak</dt><dd class="tabular-nums">{bytes(mem.peak)}</dd></div>

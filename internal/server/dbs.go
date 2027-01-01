@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -165,10 +166,30 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]any{"addon": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers}
+	if app.RedisLike(d.Kind) {
+		if job, _, err := s.nomad.Jobs().Info(d.ID, (&api.QueryOptions{Namespace: "default", AllowStale: true}).WithContext(r.Context())); err == nil {
+			out["redis_limit"] = runningRedisLimit(job)
+		}
+	}
 	if et := s.setETag(w, "db", d.ID, store.Stale); et != "" {
 		out["etag"] = et // for If-Match (etag.go)
 	}
 	writeJSON(w, out)
+}
+
+var redisLimitRe = regexp.MustCompile(` --maxmemory ([0-9]+[a-z]*)`)
+
+// runningRedisLimit is the maxmemory a redis runs with; "": none (its job is
+// from before limits were automatic and was not saved since).
+func runningRedisLimit(job *api.Job) string {
+	for _, tg := range job.TaskGroups {
+		for _, t := range tg.Tasks {
+			if m := redisLimitRe.FindStringSubmatch(fmt.Sprint(t.Config["args"])); m != nil {
+				return m[1]
+			}
+		}
+	}
+	return ""
 }
 
 // dbCredentials is a separate call so the password is only fetched on demand.

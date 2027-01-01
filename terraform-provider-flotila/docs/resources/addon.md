@@ -132,7 +132,7 @@ Required:
 
 Optional:
 
-- `maxmemory` (String) Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb ("200mb"); at most memory_mb. Unset: no limit.
+- `maxmemory` (String) Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb ("200mb"); at most memory_mb. Unset: 60 % of memory_mb, 50 % with an evicting policy.
 - `maxmemory_policy` (String) noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl.
 
 

@@ -142,7 +142,7 @@ func appsScale(args []string) error {
 }
 
 // addonScale: flotila addon scale DB [-size S] [-memory MB] [-cpu MHZ]
-// [-max-memory 200mb|off] [-policy P] [-yes]; without a setting it prints
+// [-max-memory 200mb|auto] [-policy P] [-yes]; without a setting it prints
 // the size. Redis and Valkey hold their data in memory: -max-memory is how
 // much of it, -policy what happens then.
 func addonScale(args []string) error {
@@ -150,7 +150,7 @@ func addonScale(args []string) error {
 	size := fs.String("size", "", "size preset")
 	memory := fs.Int("memory", 0, "memory in MB")
 	cpu := fs.Int("cpu", 0, "CPU in MHz")
-	maxMem := fs.String("max-memory", "", "redis, valkey: the data limit (200mb); off: none")
+	maxMem := fs.String("max-memory", "", "redis, valkey: the data limit (200mb); auto: 60 % of the memory, 50 % when it evicts")
 	policy := fs.String("policy", "", "redis, valkey: what happens at the limit ("+strings.Join(app.RedisPolicies, ", ")+")")
 	yes := fs.Bool("yes", false, "save without asking")
 	asJSON := jsonFlag(fs)
@@ -194,7 +194,14 @@ func addonScale(args []string) error {
 		}
 		fmt.Printf("CPU         %s\nMemory      %s\n", show(entry["cpu"], " MHz", "default"), show(entry["memory_mb"], " MB", "default"))
 		if app.RedisLike(kind) {
-			fmt.Printf("Data limit  %s, then %s\n", show(redis["maxmemory"], "", "none"), show(redis["maxmemory_policy"], "", "noeviction"))
+			limit := "automatic (60 % of the memory, 50 % when it evicts)"
+			var run struct {
+				Limit *string `json:"redis_limit"`
+			}
+			if err := c.getJSON(r.apiPath(), &run); err == nil && run.Limit != nil && *run.Limit == "" {
+				limit = "none until its settings are saved once in the UI"
+			}
+			fmt.Printf("Data limit  %s, then %s\n", show(redis["maxmemory"], "", limit), show(redis["maxmemory_policy"], "", "noeviction"))
 		}
 		return nil
 	}
@@ -218,7 +225,7 @@ func addonScale(args []string) error {
 	}
 	switch *maxMem {
 	case "":
-	case "off":
+	case "auto", "off":
 		delete(redis, "maxmemory")
 	default:
 		redis["maxmemory"] = *maxMem

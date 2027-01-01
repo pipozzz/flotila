@@ -554,7 +554,7 @@ func TestTimescaleRestore(t *testing.T) {
 func TestRedisSettings(t *testing.T) {
 	d := &app.Database{ID: "shop--prod--cache", Name: "cache", Kind: "redis", Version: "7.4-alpine", CPU: 500, MemoryMB: 256}
 	args := func() string { return DBJob(d).TaskGroups[0].Tasks[0].Config["args"].([]string)[0] }
-	if a := args(); strings.Contains(a, "maxmemory") || !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD"`) {
+	if a := args(); !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD" --maxmemory 153mb`) {
 		t.Fatalf("plain redis: %s", a)
 	}
 	d.Redis = &app.RedisSettings{MaxMemory: "200mb", MaxMemoryPolicy: "allkeys-lru"}
@@ -661,7 +661,7 @@ func TestDBParamsRender(t *testing.T) {
 		}
 	}
 	rd := &app.Database{ID: "p--e--rd", Name: "rd", Kind: "redis", Version: "7.4-alpine", CPU: 500, MemoryMB: 256, Params: app.DBParams{"maxclients": "100"}}
-	if a := cfg(rd, 0)[0]; !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD" --maxclients '100'`) {
+	if a := cfg(rd, 0)[0]; !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD" --maxmemory 153mb --maxclients '100'`) {
 		t.Fatalf("redis: %s", a)
 	}
 }

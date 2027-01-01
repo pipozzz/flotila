@@ -170,7 +170,7 @@ func TestDBParamsRedis(t *testing.T) {
 	if a := d.RedisArgs(); a != "--maxmemory 100mb --lazyfree-lazy-user-del 'yes' --maxclients '500' --notify-keyspace-events 'Ex$'" {
 		t.Fatalf("args: %s", a)
 	}
-	if a := paramsDB("redis", DBParams{"hz": "20"}).RedisArgs(); a != "--hz '20'" {
+	if a := paramsDB("redis", DBParams{"hz": "20"}).RedisArgs(); a != "--maxmemory 614mb --hz '20'" {
 		t.Fatalf("params alone: %s", a)
 	}
 	for _, c := range []struct {

@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.118.0] - 2027-01-01
+
+A Redis or Valkey that fills up no longer crashes.
+
+### Breaking / action needed
+
+- Redis and Valkey without a `maxmemory` of their own get one: 60 % of their
+  memory, 50 % with a policy that evicts keys. New ones have it at once, existing ones from the next time their
+  settings are saved (which restarts them). One that already holds more then
+  refuses writes: give it more memory or set a higher data limit.
+
+### Changed
+
+- A full Redis or Valkey answers writes with an error, or evicts keys when its
+  policy says so, instead of being killed for its memory. The form shows the
+  automatic limit, the add-on's page the one in force, and `flotila addon scale
+  DB -max-memory auto` returns to it.
+
 ## [0.117.0] - 2027-01-01
 
 Saving an app's form no longer breaks a command that holds quotes, and deleting
