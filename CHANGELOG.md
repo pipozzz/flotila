@@ -24,6 +24,14 @@ the full text with links to the docs.
   the README and the Features page. It runs in the browser only and sends
   nothing anywhere (#1054).
 
+### Changed
+
+- The Uptime Kuma template installs version 2 (`2.0.0`), with ping monitors that
+  work and 512 MB of memory. An app made from the template before is offered the
+  update and keeps its monitors, sign-in and history: the first start of version 2
+  converts them, which can take long with a lot of history. Back up its volume
+  first; there is no way back to version 1 without that backup.
+
 ## [0.116.0] - 2027-01-01
 
 A temporary user for a database that an app has for itself inside an add-on.

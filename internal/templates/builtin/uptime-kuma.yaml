@@ -1,18 +1,33 @@
 name: uptime-kuma
 title: Uptime Kuma
-version: "1.0.0"
+version: "2.0.0"
 description: Uptime monitoring and status pages; data on a volume.
 notes: "Open https://${domain} to create the admin account."
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. status.example.com", required: true}
-  - {name: version, title: Version, description: "Tag of the louislam/uptime-kuma image", default: "1"}
+  - {name: version, title: Version, description: "Tag of the louislam/uptime-kuma image", default: "2"}
 apps:
   "${name}":
     image: "louislam/uptime-kuma:${version}"
     labels: {template: uptime-kuma}
+    env:
+      # Skips the page that asks which database to use.
+      UPTIME_KUMA_DB_TYPE: sqlite
     services:
       - name: web
+        # The image's ping asks for a capability containers do not get here; a
+        # plain copy works without it.
+        command:
+          - sh
+          - -c
+          - |-
+            mkdir -p /tmp/bin
+            cp "$(command -v ping)" /tmp/bin/ping
+            export PATH=/tmp/bin:$PATH
+            exec node server/server.js
         port: 3001
         domains: ["${domain}"]
-        memory_mb: 256
+        # The first start of version 2 converts the data of version 1.
+        start_timeout: 30m
+        memory_mb: 512
         volumes: [{name: data, path: /app/data}]

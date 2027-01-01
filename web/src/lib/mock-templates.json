@@ -1837,23 +1837,32 @@
     "name": "version",
     "title": "Version",
     "description": "Tag of the louislam/uptime-kuma image",
-    "default": "1"
+    "default": "2"
    }
   ],
   "apps": {
    "${name}": {
+    "env": {
+     "UPTIME_KUMA_DB_TYPE": "sqlite"
+    },
     "image": "louislam/uptime-kuma:${version}",
     "labels": {
      "template": "uptime-kuma"
     },
     "services": [
      {
+      "command": [
+       "sh",
+       "-c",
+       "mkdir -p /tmp/bin\ncp \"$(command -v ping)\" /tmp/bin/ping\nexport PATH=/tmp/bin:$PATH\nexec node server/server.js"
+      ],
       "domains": [
        "${domain}"
       ],
-      "memory_mb": 256,
+      "memory_mb": 512,
       "name": "web",
       "port": 3001,
+      "start_timeout": "30m",
       "volumes": [
        {
         "name": "data",
@@ -1865,7 +1874,7 @@
    }
   },
   "builtin": true,
-  "memory_mb": 256
+  "memory_mb": 512
  },
  {
   "name": "vaultwarden",
