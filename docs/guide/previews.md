@@ -5,9 +5,14 @@ temporary environments:
 
 ```
 PUT /api/projects/shop {"environments":["production","staging"],
-                        "previews":{"from":"staging","domain":"preview.example.com","max":5,
-                        "sleep_after":"30m"}}
+                        "previews":{"from":"staging","max":5,"sleep_after":"30m"}}
 ```
+
+On a cluster with an [apps domain](/guide/domains#the-apps-domain) that is
+all: each web service that has a domain in `staging` gets its own name,
+such as `web-pr-42-shop.apps.example.com`, with TLS and no DNS to set up.
+Without one, or for names of your own, add `"domain":
+"preview.example.com"`.
 
 Apps from a [GitHub connection](/guide/github) get pull request events
 without any setup, and the pull request gets a comment with the preview's
@@ -17,7 +22,7 @@ and secret are on the app page) at pull request events too. Then:
 - **opened**: `pr-<n>` is created as a copy of `staging`: its databases (new,
   empty unless [`data`](#data-in-preview-databases) says otherwise) and apps (image, env variables, services). Apps from the
   request's repository build its branch; the others deploy their staging
-  version. Services with a port get `pr-<n>-<app>.<domain>` (`-<service>`
+  version. With a `domain`, services with a port get `pr-<n>-<app>.<domain>` (`-<service>`
   for services other than `web`). Point a wildcard DNS record
   `*.preview.example.com` at the edge; with a wildcard certificate (DNS-01)
   every preview gets TLS immediately. With its own domain a service keeps

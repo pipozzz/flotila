@@ -55,7 +55,9 @@ it, admins see a **No backups** banner, and the `backups` health check
 fails.
 
 `bootstrap.sh --backup-repo …` sets it at install ([Install](/guide/install));
-an admin sets or changes it on the **System** page, or through the API:
+an admin sets or changes it on the **System** page, with
+[`flotila backups set`](/guide/cli#the-backup-repository), or through the
+API:
 
 ```sh
 curl -X PUT https://admin.example.com/api/backups/repository -H "Authorization: Bearer $TOKEN" -d '{

@@ -604,6 +604,14 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.Previews != nil && p.Previews.Domain == "" && s.appsDomain() == "" {
+		// Only when it changes: turning the apps domain off later must not
+		// block other changes of the project.
+		if old, err := s.store.GetProject(p.Name); err != nil || old.Previews == nil || old.Previews.Domain != "" {
+			httpErr(w, 422, errors.New("previews.domain: needed while the cluster has no apps domain (previews get names under it otherwise)"))
+			return
+		}
+	}
 	p.Expect = expect
 	if err := s.store.PutProject(&p); err != nil {
 		if !s.writeConflict(w, "project", p.Name, err) {

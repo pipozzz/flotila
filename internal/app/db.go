@@ -1081,8 +1081,11 @@ func (p *Project) ProtectionOf(env string) *ProtectedEnv {
 // Previews turns pull/merge requests into environments pr-<number>: a copy
 // of From, with the apps of the request's repository built from its branch.
 type Previews struct {
-	From   string `json:"from"`   // environment to copy, e.g. "staging"
-	Domain string `json:"domain"` // services get pr-<n>-<app>[-<service>].<domain>
+	From string `json:"from"` // environment to copy, e.g. "staging"
+	// Domain: services get pr-<n>-<app>[-<service>].<domain>. Empty: the
+	// services that have a domain get automatic names under the cluster's
+	// apps domain.
+	Domain string `json:"domain,omitempty"`
 	Max    int    `json:"max,omitempty"`
 	// SleepAfter: the previews' web services sleep after this long
 	// without requests (Service.SleepAfter), unless they set their own.
@@ -1182,7 +1185,7 @@ func (p *Project) Validate() error {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
 		}
-		if !domainRe.MatchString(pv.Domain) {
+		if pv.Domain != "" && !domainRe.MatchString(pv.Domain) {
 			errs = append(errs, fmt.Errorf("previews.domain: invalid domain %q", pv.Domain))
 		}
 		if pv.Max < 0 || pv.Max > 50 {

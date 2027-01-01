@@ -13,6 +13,36 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.110.0] - 2027-01-01
+
+Previews need no DNS of their own and start faster; the backup repository
+is set from the command line too.
+
+### Breaking / action needed
+
+- None.
+
+### Added
+
+- **Previews without a domain of their own**: on a cluster with an apps
+  domain, pull request and branch previews get names under it. Turning them
+  on needs no DNS record.
+- `flotila backups`: show, set and test the backup repository and the second
+  one from the command line.
+
+### Changed
+
+- The first build of a preview reuses the build cache of the app it was
+  copied from.
+- The service map shows a paused app and one waiting for its first build as
+  that, not as stopped.
+
+### Fixed
+
+- Opening a preview could take longer than GitHub and GitLab wait, so they
+  showed the webhook as failed (GitLab then stops sending). It is answered
+  within 7 seconds and the work goes on.
+
 ## [0.109.0] - 2027-01-01
 
 A copied environment has working addresses, and comparing environments

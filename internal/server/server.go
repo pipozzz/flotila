@@ -921,13 +921,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/addons/{name}/move", s.need(A, s.postDBMove)) // to another node or pool (dbmove.go)
 	mux.HandleFunc("POST /api/addons/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
-	mux.HandleFunc("POST /hooks/{name}", s.open(s.webhook))
+	mux.HandleFunc("POST /hooks/{name}", s.open(answerSoon(hookAnswerWithin, s.webhook)))
 	for _, m := range []string{"GET", "POST", "HEAD"} { // heartbeat checks, the token is the secret
 		mux.HandleFunc(m+" /ping/{token}", s.open(s.ping))
 		mux.HandleFunc(m+" /ping/{token}/{kind}", s.open(s.ping))
 	}
-	mux.HandleFunc("POST /hooks/github/{name}", s.open(s.githubWebhook)) // HMAC with the GitHub App's secret
-	mux.HandleFunc("POST /hooks/git/{name}", s.open(s.gitWebhook))       // GitLab token or Gitea HMAC
+	mux.HandleFunc("POST /hooks/github/{name}", s.open(answerSoon(hookAnswerWithin, s.githubWebhook))) // HMAC with the GitHub App's secret
+	mux.HandleFunc("POST /hooks/git/{name}", s.open(answerSoon(hookAnswerWithin, s.gitWebhook)))       // GitLab token or Gitea HMAC
 	// MCP for AI agents: authenticates itself, its tools go through need(...).
 	mux.HandleFunc("POST /api/mcp", s.mcp)
 	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {

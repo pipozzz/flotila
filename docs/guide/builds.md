@@ -236,6 +236,9 @@ steps BuildKit took from it show as `CACHED`. The cache lives in the
 registry, not on a node, so it works whichever node runs the build. A
 failure to export it never fails the build.
 
+- **Previews** also import the cache of the app they were copied from, so
+  the first build of a [preview](/guide/previews) is not a build from
+  nothing.
 - **Rebuild without the cache**: the *New build* dialog on the Builds tab
   has a checkbox, `flotila deploy -no-cache` and the API's
   `{"no_cache": true}` do the same. Every step runs again and the new

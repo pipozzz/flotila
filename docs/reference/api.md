@@ -681,7 +681,8 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","addons","volumes","volume_gb","gpus"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
-                                 "previews":{"from","domain","max","sleep_after","data":[{"addon",
+                                 "previews":{"from","domain" (empty: names under the apps
+                                 domain),"max","sleep_after","data":[{"addon",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
                                  {"app","mode":"volumes","max_age","skip_services"}],
                                  "branches":["feature/*",…],"max_branches"}: see
@@ -3333,6 +3334,8 @@ POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  deletion of another branch of an app in previews.from answers
                                  the branch preview's result ({"status":"created"|"building"|
                                  "deleted"|"ignored","environment","branch",…})
+                                 An event whose work takes longer than 7 s (opening a preview) is
+                                 answered 202 {"status":"working"} and goes on; so for the two below
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
 POST   /hooks/git/{name}         a git connection's webhook (GitLab: push, tag push, merge
                                  request; Gitea/Forgejo: push, pull_request); a push answers
