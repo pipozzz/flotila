@@ -1127,6 +1127,21 @@ answer, `-csv` the rows as CSV. See [Explain](/guide/database-insights#explain).
 by name or ID with `-p name=value` for its parameters, with the query's
 own write flag.
 
+## Shared storage
+
+```sh
+flotila storage                     # state, problems, database servers, volumes (admin)
+flotila storage primary storage-2   # before you restart the primary's machine
+flotila storage add 10.0.0.32       # prints the command to run on that machine
+flotila storage remove storage-1
+flotila storage backup              # the metadata, now
+flotila storage copy                # the files to the backup bucket, now
+```
+
+The command of `add` lets a machine into the cluster: keep it to yourself. Setting
+shared storage up and restoring it is on the *Shared storage* page; see
+[Shared storage](/guide/shared-storage).
+
 ## The backup repository
 
 ```sh

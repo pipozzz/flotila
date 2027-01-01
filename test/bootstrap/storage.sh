@@ -173,6 +173,17 @@ streams() { [ "$(q "$(primary)" "select count(*) from pg_stat_replication where 
 until_ok 180 "the second server does not follow" streams
 until_ok 180 "the restored database has no backup" backed
 as_pg "$P" pgbackrest --config=/etc/flotila/storage-server/pgbackrest.conf --stanza=shared check
+echo "==> the other server takes over when asked (sharedfs.Primary.SwitchTo)"
+OLD=${P#bss} TO=$((3 - ${P#bss}))
+switchover() { docker exec "bss$OLD" /usr/bin/curl -s -m 60 --cacert /c/ca.pem "$@" -H 'Content-Type: application/json' \
+  -d "{\"leader\":\"storage-$OLD\",\"candidate\":\"storage-$TO\"}" -w ' %{http_code}' "https://$(ip "$OLD"):8008/switchover"; }
+synced() { docker exec "bss$OLD" /usr/bin/curl -s --cacert /c/ca.pem "https://$(ip "$OLD"):8008/cluster" | grep -q sync_standby; }
+until_ok 60 "no synchronous standby" synced
+[[ "$(switchover)" = *" 403" ]] # not without a certificate
+A=$(switchover --cert /c/server1.pem --key /c/server1.key)
+[[ "$A" = *" 200" ]] || { echo "FAILED: $A"; exit 1; }
+[ "$(primary)" = "bss$TO" ] && [ "$(q "bss$TO" 'select v from t')" = good ]
+until_ok 120 "the old primary does not follow" streams
 for n in 1 2; do
   docker exec bss$n sh -c 'ls -d /var/lib/flotila-storage/pg*-0123abcd-*' >/dev/null # the old data is there
   ! as_pg bss$n grep -q restore_command /var/lib/flotila-storage/pg17/postgresql.auto.conf || echo "note: bss$n has its restore_command in postgresql.auto.conf"

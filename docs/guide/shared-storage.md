@@ -196,6 +196,20 @@ A volume goes when its app is deleted together with its data (from the
 later, and the copy in the second bucket 35 days after that. The Shared storage page marks a volume that no app has any more, such
 as one removed from a service, and only there it can be deleted.
 
+## Change the primary
+
+Before you restart or update the primary's machine, hand its work over: **Make
+primary** at the other server, or
+
+```sh
+flotila storage                     # which one is the primary, and what is wrong
+flotila storage primary storage-2
+```
+
+The old primary stops cleanly and nothing is lost; writes wait for a few seconds.
+It follows the new one afterwards. The button is there while the other server has
+every change.
+
 ## When a database server is lost
 
 The other one takes over in about 25 seconds. Apps wait on their volumes

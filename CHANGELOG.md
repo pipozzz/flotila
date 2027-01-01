@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.112.0] - 2027-01-01
+
+Shared storage can hand over its primary database server on request and has
+a command of its own.
+
+### Breaking / action needed
+
+- None: the usual upgrade of the control plane. The database servers need
+  nothing.
+
+### Added
+
+- Shared storage: **Make primary** hands the metadata database over to the
+  standby in a few seconds without losing anything, e.g. before the primary's
+  machine is restarted (`POST /api/shared-storage/servers/{name}/primary`).
+- `flotila storage`: the state, servers and volumes of shared storage, and
+  `primary`, `add`, `remove`, `backup` and `copy`.
+
 ## [0.111.0] - 2027-01-01
 
 A deploy that failed says so everywhere, and pages no longer scroll

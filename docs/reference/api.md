@@ -535,6 +535,8 @@ DELETE /api/shared-storage/servers/{name}   its database stops, its data stays (
                                  flotila created whose database never started is deleted);
                                  409 while no other server is known to have all the data
                                  (?force=true) (admin)
+POST   /api/shared-storage/servers/{name}/primary   the standby becomes the primary → 204 once it
+                                 is; 409 while it does not have every change (admin)
 POST   /api/shared-storage/backup   back the metadata up now → 202 (admin)
 POST   /api/shared-storage/restore  {"time":""}: the metadata from its backup, "" the latest state
                                  or a moment (RFC 3339) → 202; apps with shared volumes
