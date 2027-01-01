@@ -60,7 +60,7 @@ func (s *Server) scheduleOnce(now time.Time) {
 func (s *Server) applySchedule(id string, now time.Time) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil || a.IsPaused() { // a resume applies the entry in force
 		return err
 	}

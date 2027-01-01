@@ -97,21 +97,22 @@ func (s *Server) checkPurge(r *http.Request, id string, purge bool) (int, error)
 	return 0, nil
 }
 
-// savedApp and savedDB are the record a save changes. A server that has not
-// caught up does not know one written a moment ago (the trash puts a record
-// back right before it saves it), so "no such record" is the leader's word.
+// savedApp and savedDB are the record a save changes, from the leader: what
+// the save leaves out is kept as it is now, and a server that lags behind
+// would bring back the state before the last save. Without a leader any
+// server answers (the save itself fails then).
 func (s *Server) savedApp(id string) (*app.App, error) {
-	a, err := s.store.Get(id)
-	if errors.Is(err, store.ErrNotFound) {
-		return s.store.GetFresh(id)
+	a, err := s.store.GetFresh(id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return s.store.Get(id)
 	}
 	return a, err
 }
 
 func (s *Server) savedDB(id string) (*app.Database, error) {
-	d, err := s.store.GetDB(id)
-	if errors.Is(err, store.ErrNotFound) {
-		return s.store.GetDBFresh(id)
+	d, err := s.store.GetDBFresh(id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return s.store.GetDB(id)
 	}
 	return d, err
 }

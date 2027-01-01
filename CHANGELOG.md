@@ -13,6 +13,35 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.109.0] - 2027-01-01
+
+A copied environment has working addresses, and comparing environments
+shows only real differences.
+
+### Breaking / action needed
+
+- Copying an environment on a cluster with an apps domain gives its web
+  services public addresses: those whose source has a domain. Before, the
+  copies had none.
+
+### Added
+
+- **Addresses for a copied environment**: each web service that has a domain
+  gets its own name under the apps domain, with the settings that need one
+  (sign-in, basic auth, rate limits). The result lists the links.
+- *Copy environment…* and *Compare and promote* in the environment's ⋯ menu.
+
+### Changed
+
+- Comparing environments leaves out what each has its own of: automatic
+  addresses, ports at the edge and add-ons' internal ports.
+
+### Fixed
+
+- On clusters of several servers, an app or add-on saved a moment ago could
+  be reported as missing, and a change right after another could start from
+  the older settings.
+
 ## [0.108.0] - 2027-01-01
 
 Restoring from the trash works on clusters of several servers, and a

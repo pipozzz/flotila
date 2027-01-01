@@ -7652,17 +7652,18 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         const src = appDetail(a.id).app
         // Settings that need a domain go with the domains (copyServices).
         const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers', 'limits', 'client_auth']
-        const dropped = []
+        const dropped = [], domains = []
         const services = src.services.map((v) => {
           const c = { ...v, domains: undefined }
           if (!v.domains?.length) return c
+          if (appsDomainMock) { c.domains = [`${mockAppsLabel(name, to, a.name, v.name)}.${appsDomainMock.domain}`]; domains.push(...c.domains); return c }
           for (const k of needDomain) if (c[k] != null && !(Array.isArray(c[k]) && !c[k].length) && !(k === 'allow_ips' && (c.tcp_port || c.udp_port))) { dropped.push(`service ${v.name}: ${k}`); delete c[k] }
           if (c.autoscale?.requests_per_second) { dropped.push(`service ${v.name}: autoscale.requests_per_second`); c.autoscale = { ...c.autoscale, requests_per_second: undefined } }
           return c
         })
         putApp(id, { ...src, services, backup: undefined,
           addons: (src.addons ?? []).map((l) => ({ ...l, addon: `${name}--${to}--${l.name}` })) })
-        created.push({ kind: 'app', id, ...(dropped.length ? { dropped } : {}) })
+        created.push({ kind: 'app', id, ...(domains.length ? { domains } : {}), ...(dropped.length ? { dropped } : {}) })
       }
       const out = { environment: to, created }
       if (ttl) {

@@ -94,7 +94,7 @@ func (s *Server) pause(id, by string, suspendCron bool, now time.Time) (*app.App
 func (s *Server) pauseAs(id, by, origin string, suspendCron bool, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ var errPausedByHand = errors.New("the app was paused by hand")
 func (s *Server) resumeAs(id, by, origin string, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return nil, err
 	}

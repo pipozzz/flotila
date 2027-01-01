@@ -559,7 +559,7 @@ func (s *Server) unarchive(project, by string, now time.Time) (*app.Unarchive, i
 func (s *Server) suspendCronOf(id string) ([]string, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +577,7 @@ func (s *Server) suspendCronOf(id string) ([]string, error) {
 func (s *Server) resumeCronOf(id string, names []string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return err
 	}

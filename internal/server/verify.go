@@ -465,7 +465,7 @@ func (s *Server) verifyRollback(rec *store.Verification, reason string) {
 		rec.Reason += "; rollback: " + err.Error()
 		return
 	}
-	cur, err := s.store.Get(rec.App)
+	cur, err := s.savedApp(rec.App)
 	if err != nil {
 		rec.Reason += "; rollback: " + err.Error()
 		return

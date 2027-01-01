@@ -28,7 +28,7 @@ import (
 var compareVolatile = []string{"image", "signature", "sleeping", "woken", "slept", "scheduled", "filling", "volume_move", "repo_config", "restarted", "paused", "paused_counts", "resumed"}
 
 // dbCompareVolatile: database fields set by the platform.
-var dbCompareVolatile = []string{"id", "name", "project", "environment", "origin", "upgrade", "primary", "failovers"}
+var dbCompareVolatile = []string{"id", "name", "project", "environment", "origin", "upgrade", "primary", "failovers", "member_port"}
 
 // envChange is one setting that differs between two environments. Kind:
 // only_from (the target lacks it), only_to (only the target has it) or
@@ -334,6 +334,26 @@ func (s *Server) commitOf(a *app.App) string {
 	return s.store.ImageCommit(a.ID, a.Image)
 }
 
+// autoNames puts "auto" in place of what every environment has its own of:
+// the generated names under the apps domain ad and the edge ports, so two
+// environments that differ only in them compare as the same.
+func autoNames(a *app.App, ad string) {
+	for i := range a.Services {
+		sv := &a.Services[i]
+		label := app.AppsDomainLabel(a.Project, a.Environment, a.Name, sv.Name)
+		for j, d := range sv.Domains {
+			if ad != "" && (d == label+"."+ad || d == app.AppsDomainAlt(label, a.ID, sv.Name)+"."+ad) {
+				sv.Domains[j] = app.AutoDomain
+			}
+		}
+		for _, sl := range sv.EdgePortSlots() {
+			if sl.Port.Set() {
+				*sl.Port = app.AutoPort
+			}
+		}
+	}
+}
+
 // compareEnvironments: GET /api/projects/{project}/compare?from=&to=
 func (s *Server) compareEnvironments(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.loadProject(w, r.PathValue("project"))
@@ -354,6 +374,10 @@ func (s *Server) compareEnvironments(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	ad := s.appsDomain()
+	for _, a := range slices.Concat(fa, ta) {
+		autoNames(a, ad)
 	}
 	apps, dbs := compareEnvs(fa, ta, fd, td, s.commitOf)
 	sum := map[string]int{"same": 0, "different": 0, "only_from": 0, "only_to": 0}

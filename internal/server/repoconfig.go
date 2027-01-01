@@ -87,7 +87,7 @@ func (s *Server) deployWithConfig(r *http.Request, a *app.App, b buildView, hand
 	// a may carry the new image's signature check (prepareBuild); a
 	// build that is not deployed keeps the stored one.
 	prevSig := a.Signature
-	if cur, err := s.store.Get(a.ID); err == nil {
+	if cur, err := s.savedApp(a.ID); err == nil {
 		prevSig = cur.Signature
 	}
 	merged := a
@@ -125,7 +125,7 @@ func (s *Server) deployWithConfig(r *http.Request, a *app.App, b buildView, hand
 				return nil
 			}
 			err = errors.New(msg)
-			cur, gerr := s.store.Get(a.ID)
+			cur, gerr := s.savedApp(a.ID)
 			if gerr != nil {
 				return gerr
 			}

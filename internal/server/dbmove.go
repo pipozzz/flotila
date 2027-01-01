@@ -63,7 +63,7 @@ func (s *Server) moveGate(w http.ResponseWriter, r *http.Request) bool {
 	if !moveBlocked[r.Pattern] && !del || isDryRun(r) {
 		return true
 	}
-	d, err := s.store.GetDB(r.PathValue("name"))
+	d, err := s.savedDB(r.PathValue("name"))
 	if err != nil || d.Move == nil || del && !d.Move.Running() && r.URL.Query().Get("purge") == "true" {
 		return true // the handler answers for a missing one
 	}

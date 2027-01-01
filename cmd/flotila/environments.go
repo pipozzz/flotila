@@ -40,6 +40,7 @@ func cmdEnvironment(sub string, args []string) error {
 		Created []struct {
 			Kind, ID, Error string
 			Dropped         []string `json:"dropped"`
+			Domains         []string `json:"domains"`
 		} `json:"created"`
 		Deleted []struct {
 			Kind, ID, Error string
@@ -77,6 +78,9 @@ func cmdEnvironment(sub string, args []string) error {
 		}
 		say()
 		for _, x := range out.Created {
+			for _, d := range x.Domains {
+				sayf("  %s: https://%s\n", x.ID, d)
+			}
 			if len(x.Dropped) > 0 {
 				sayf("  %s: left out without a domain: %s\n", x.ID, strings.Join(x.Dropped, ", "))
 			}

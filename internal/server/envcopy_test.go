@@ -65,3 +65,20 @@ func TestCopyServicesDomainSettings(t *testing.T) {
 		t.Fatalf("preview dropped %v", dropped)
 	}
 }
+
+// TestEnvCopyAutoDomains: with an apps domain a copy's web service that
+// had a domain gets an automatic one and keeps what needs a domain.
+func TestEnvCopyAutoDomains(t *testing.T) {
+	src := &app.App{ID: "shop--prod--web", Name: "web", Services: []app.Service{
+		{Name: "web", Port: 80, Count: 1, Domains: []string{"shop.example.com", "www.example.com"}, SleepAfter: "30m"},
+		{Name: "api", Port: 81, Count: 1},
+		{Name: "worker", Count: 1},
+	}}
+	svcs, dropped := copyServices(src, copyOpts{AutoDomains: true})
+	if !slices.Equal(svcs[0].Domains, []string{app.AutoDomain}) || svcs[0].SleepAfter != "30m" || len(dropped) != 0 {
+		t.Fatalf("web %+v dropped %v", svcs[0], dropped)
+	}
+	if svcs[1].Domains != nil || svcs[2].Domains != nil || len(src.Services[0].Domains) != 2 {
+		t.Fatalf("others %+v, source %+v", svcs[1:], src.Services[0])
+	}
+}

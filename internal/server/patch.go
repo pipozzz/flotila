@@ -33,7 +33,7 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	old, err := s.store.Get(r.PathValue("name"))
+	old, err := s.savedApp(r.PathValue("name"))
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
 		return

@@ -69,7 +69,23 @@ func New(c *api.Client) *Store {
 func (s *Store) OnLease(f func(path string, held bool, until time.Time)) { s.leaseHook = f }
 
 // Get returns the app record. Env is loaded from the app's job variable.
-func (s *Store) Get(id string) (*app.App, error) { return s.getApp(id, Stale) }
+func (s *Store) Get(id string) (*app.App, error) {
+	return orLeader(func(q *api.QueryOptions) (*app.App, error) { return s.getApp(id, q) })
+}
+
+// orLeader reads from any server; "not found" there may only mean that it
+// has not caught up with a record written a moment ago, so the leader is
+// asked before it is believed. Without a leader the first answer stands.
+func orLeader[T any](read func(q *api.QueryOptions) (T, error)) (T, error) {
+	v, err := read(Stale)
+	if !errors.Is(err, ErrNotFound) {
+		return v, err
+	}
+	if f, ferr := read(nil); ferr == nil {
+		return f, nil
+	}
+	return v, err
+}
 
 // GetFresh is Get from the leader: a record written a moment ago (the
 // audit log's change sets).
@@ -110,7 +126,11 @@ func (s *Store) getApp(id string, q *api.QueryOptions) (*app.App, error) {
 // GetSpec is the app record alone, without env and config file contents
 // (one read; for listings that need names, services and domains only).
 func (s *Store) GetSpec(id string) (*app.App, error) {
-	v, _, err := s.c.Variables().Peek(appPrefix+id, Stale)
+	return orLeader(func(q *api.QueryOptions) (*app.App, error) { return s.getSpec(id, q) })
+}
+
+func (s *Store) getSpec(id string, q *api.QueryOptions) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+id, q)
 	if err != nil {
 		return nil, err
 	}

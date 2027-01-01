@@ -102,6 +102,8 @@
     { separator: true },
     { label: 'Dashboards', icon: 'chart', title: `Charts, checks, SLOs, log counts and live usage of ${projectName} on one page`, href: href.dashboards(projectName) },
     { label: 'Export as code', icon: 'code', title: 'The project as flotila.yaml', onclick: () => (exportOpen = true) },
+    can.admin(projectName) && { label: 'Copy environment…', icon: 'copy', title: `A new environment with the apps and add-ons of ${env}`, href: `${href.project(projectName, 'general', 'environments')}?copy=${encodeURIComponent(env)}` },
+    project?.environments.length > 1 && { label: 'Compare and promote', icon: 'layers', title: 'Two environments side by side; take images from one to the other', href: href.project(projectName, 'general', 'compare') },
     can.admin(projectName) && { label: 'Project settings', icon: 'settings', href: href.project(projectName) },
     can.admin(projectName) && { label: 'Delete project…', icon: 'x', danger: true, href: href.project(projectName, 'danger', 'delete') },
   ])
