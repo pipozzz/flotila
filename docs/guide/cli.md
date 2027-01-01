@@ -235,6 +235,7 @@ flotila projects edit shop                 # settings and environments (adds the
 
 flotila apps list -p shop -json            # also addon list, projects list
 flotila apps delete shop/production/web    # shows what depends on it, asks for the name
+flotila apps delete shop/staging/web -addons   # with the add-ons only it uses
 ```
 
 A new add-on is backed up every day at 03:00 UTC and the backups are kept for

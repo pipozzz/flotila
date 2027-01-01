@@ -22,6 +22,7 @@ type deleteImpact struct {
 	Contents []struct {
 		Kind, ID string
 	} `json:"contents"`
+	Addons    []string `json:"addons"` // the ones only this app uses
 	Destroyed []string `json:"destroyed"`
 	Kept      []string `json:"kept"`
 	Trash     *struct {
@@ -32,8 +33,9 @@ type deleteImpact struct {
 		Monthly  float64 `json:"monthly"`
 		Currency string  `json:"currency"`
 	} `json:"cost"`
-	Confirm  bool `json:"confirm"`
-	Approval *struct {
+	withAddons bool // -addons: they go too
+	Confirm    bool `json:"confirm"`
+	Approval   *struct {
 		Message string `json:"message"`
 	} `json:"approval"`
 	Freeze *struct {
@@ -63,6 +65,11 @@ func printImpact(d *deleteImpact) {
 	}
 	for _, s := range d.Kept {
 		say("  kept:", s)
+	}
+	if len(d.Addons) > 0 && !d.withAddons {
+		say("  kept: the add-ons only it uses:", strings.ReplaceAll(strings.Join(d.Addons, ", "), "--", "/"), "(-addons deletes them too)")
+	} else if len(d.Addons) > 0 {
+		say("  add-ons deleted with it:", strings.ReplaceAll(strings.Join(d.Addons, ", "), "--", "/"))
 	}
 	if d.Cost != nil && d.Cost.Monthly > 0 {
 		sayf("  saves about %.2f %s a month\n", d.Cost.Monthly, d.Cost.Currency)

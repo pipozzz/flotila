@@ -98,6 +98,18 @@ func TestDeleteImpact(t *testing.T) {
 			t.Errorf("app: no %v in %s", want, body)
 		}
 	}
+	if !slices.Equal(d.Addons, []string{db}) {
+		t.Fatalf("add-ons only it uses: %v", d.Addons)
+	}
+	// Not one that another app uses, live or in the trash.
+	api.Databases = web.Databases
+	s.store.Put(api)
+	if _, d, _ := call("/api/apps/" + web.ID + "?dry_run=true"); len(d.Addons) != 0 {
+		t.Fatalf("a shared add-on is offered: %v", d.Addons)
+	}
+	api.Databases = nil
+	s.store.Put(api)
+	before = snapshot()
 	// Skipping the trash: nothing kept in it, the volumes question stands.
 	if code, d, body = call("/api/apps/" + web.ID + "?dry_run=true&purge=true"); code != 200 || d.Trash != nil || len(d.Destroyed) < 2 {
 		t.Fatalf("purge: %d %s", code, body)

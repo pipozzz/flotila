@@ -13,6 +13,21 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.117.0] - 2027-01-01
+
+Deleting an app can take the add-ons that only it uses with it.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- Deleting an app offers to delete the add-ons that only it uses: a checkbox
+  in the dialog, `flotila apps delete APP -addons`, `addons` in the impact
+  preview. They go to the trash with the app and **Undo** brings all back.
+  Until now they stayed running without a word.
+
 ### Changed
 
 - The Uptime Kuma template installs version 2 (`2.0.0`), with ping monitors that

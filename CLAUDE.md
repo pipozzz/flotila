@@ -1240,6 +1240,8 @@ entry, freezes ignored, protected environments 422, `env_paused`/
 `env_resumed`; Environment schedules card + chip on the project page,
 `flotila env schedule`; `app/envschedule.go`, `server/envschedule.go`,
 `store/envschedules.go`, `EnvSchedules.svelte`, docs/guide/pausing.md);
+deleting an app with its add-ons (the impact's `addons`: the ones only it uses, `onlyAddons` in
+`server/deleteimpact.go`; the UI and `flotila apps delete -addons` delete them after the app);
 trash for deleted apps and databases (a project's `trash_days`, default 7,
 0 off: DELETE stops them (`stopApp`/`stopDB`: job, Consul, edge, backup,
 cron and build jobs) and moves the record to

@@ -2121,7 +2121,8 @@ DELETE /api/apps/{id}|/api/addons/{id}|/api/projects/{project}[/environments/{en
                                  200 {"dry_run":true,"kind","id","refused","trash":{"days","until"},
                                  "dependents":[{"kind":"app"|"path_route"|"addon"|"dashboard"|
                                  "check"|"status_page"|"alert_rule"|"pipeline"|"gitops","id",
-                                 "detail"}],"contents":[{"kind","id"}],"destroyed":[...],"kept":
+                                 "detail"}],"contents":[{"kind","id"}],"addons":
+                                 [ids: the ones only this app uses, kept by its delete],"destroyed":[...],"kept":
                                  [...],"cost":{"monthly","currency"},"confirm","approval","freeze"}
                                  ([Impact preview](/guide/trash#before-you-delete-impact-preview))
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).

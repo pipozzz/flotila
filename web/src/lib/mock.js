@@ -10512,6 +10512,7 @@ function deleteImpactMock(kind, id, env, url) {
           { kind: 'check', id: 'shop--storefront', detail: 'uptime check storefront requests shop.example.com: it goes down' },
           { kind: 'status_page', id: 'shop-status', detail: 'component Storefront of status page Shop status shows that check' })
       }
+      out.addons = (links[id] ?? []).map(([db]) => db).filter((db, i, l) => l.indexOf(db) === i && Object.entries(links).every(([o, l]) => o === id || !l.some(([x]) => x === db)))
       fates('app', (a.volumes ?? []).map((v) => `web/${v}`), days)
       out.cost = { monthly: a.cost ?? 9.8, currency: 'EUR' }
     } else {

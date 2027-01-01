@@ -938,11 +938,16 @@ func (r *record) linkIn(doc, file map[string]any, kind, link string) (id string,
 
 // ---- delete
 
-// recordDelete: flotila apps|addon|projects delete TARGET [-yes].
+// recordDelete: flotila apps|addon|projects delete TARGET [-yes]; apps
+// also -addons: the add-ons no other app uses go to the trash with it.
 func recordDelete(kind string, args []string) error {
 	cmd := recordCmds[kind] + " delete"
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "do not ask for the name")
+	var addons bool
+	if recordCmds[kind] == "apps" {
+		fs.BoolVar(&addons, "addons", false, "also delete the add-ons only this app uses")
+	}
 	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -974,6 +979,7 @@ func recordDelete(kind string, args []string) error {
 			return errors.New(d.Refused)
 		}
 	}
+	d.withAddons = addons
 	if !*yes {
 		if sys.DeleteImpact {
 			printImpact(&d)
@@ -984,9 +990,22 @@ func recordDelete(kind string, args []string) error {
 			return errors.New("not deleted")
 		}
 	}
-	b, _, err := c.do("DELETE", r.apiPath(), nil)
+	b, code, err := c.do("DELETE", r.apiPath(), nil)
 	if err != nil {
 		return err
+	}
+	if addons && code == 202 {
+		sayf("The add-ons stay: the app is not deleted yet.\n")
+		d.Addons = nil
+	}
+	if addons {
+		for _, id := range d.Addons {
+			name := strings.ReplaceAll(id, app.Sep, "/")
+			if _, _, err := c.do("DELETE", "/api/addons/"+url.PathEscape(id), nil); err != nil {
+				return fmt.Errorf("the app is deleted, the add-on %s is not: %w", name, err)
+			}
+			sayf("deleted add-on %s\n", name)
+		}
 	}
 	if jsonOut {
 		return printBody(b)

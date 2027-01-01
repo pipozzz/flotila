@@ -79,9 +79,12 @@ func newRecServer(t *testing.T) *recServer {
 			io.WriteString(w, `{"presets":[{"name":"s","cpu":250,"memory_mb":256}]}`)
 		case "DELETE /api/apps/shop--production--web":
 			if r.URL.Query().Get("dry_run") == "true" {
-				io.WriteString(w, `{"kind":"app","id":"shop--production--web","trash":{"days":7,"until":"2030-01-02T00:00:00Z"}}`)
+				io.WriteString(w, `{"kind":"app","id":"shop--production--web","trash":{"days":7,"until":"2030-01-02T00:00:00Z"},"addons":["shop--production--main"]}`)
 				return
 			}
+			s.deleted = append(s.deleted, r.URL.Path)
+			w.WriteHeader(204)
+		case "DELETE /api/addons/shop--production--main":
 			s.deleted = append(s.deleted, r.URL.Path)
 			w.WriteHeader(204)
 		default:
@@ -447,6 +450,10 @@ func TestRecordDelete(t *testing.T) {
 	}
 	if _, err := run("", "shop/production/web", "-yes"); err != nil || len(s.deleted) != 2 {
 		t.Fatalf("-yes: %v, deleted %v", err, s.deleted)
+	}
+	// Its add-ons only when asked, after the app.
+	if _, err := run("", "shop/production/web", "-yes", "-addons"); err != nil || len(s.deleted) != 4 || s.deleted[3] != "/api/addons/shop--production--main" {
+		t.Fatalf("-addons: %v, deleted %v", err, s.deleted)
 	}
 }
 
