@@ -37,7 +37,7 @@ type cliAnnouncement struct {
 
 // announceSkip: commands that print no announcements (signing in and
 // out, shell completion, help, the list itself).
-var announceSkip = []string{"login", "logout", "completion", "__complete", "help", "announcements", "version", "link", "unlink", "seal"}
+var announceSkip = []string{"login", "logout", "cluster", "completion", "__complete", "help", "announcements", "version", "link", "unlink", "seal"}
 
 const (
 	announceCheck = time.Hour      // how often the server is asked

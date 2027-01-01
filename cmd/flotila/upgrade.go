@@ -468,7 +468,7 @@ func versionOlder(a, b string) bool {
 }
 
 // updateNoticeSkip: commands that print no update notice.
-var updateNoticeSkip = []string{"login", "logout", "completion", "__complete", "help", "version", "upgrade", "self-update"}
+var updateNoticeSkip = []string{"login", "logout", "cluster", "completion", "__complete", "help", "version", "upgrade", "self-update"}
 
 // updateNoticeOn: false in tests (no stamp files in the user's cache).
 var updateNoticeOn = true
