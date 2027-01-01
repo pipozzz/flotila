@@ -13,6 +13,17 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- A live demo of the UI on sample data at
+  [flotila.dev/demo](https://flotila.dev/demo/), linked from the home page,
+  the README and the Features page. It runs in the browser only and sends
+  nothing anywhere (#1054).
+
 ### Changed
 
 - The Uptime Kuma template installs version 2 (`2.0.0`), with ping monitors that

@@ -60,7 +60,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - working-directory: web
-        run: npm ci --no-audit --no-fund && npm run build
+        run: npm ci --no-audit --no-fund && npm run build && npm run demo-site
 
   edge:
     name: edge image (deploy/caddy)

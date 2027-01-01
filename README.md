@@ -5,6 +5,7 @@
 <p align="center">A PaaS on your own servers: git push or an image, a domain, a database.<br>
 From one server to a highly available cluster on HashiCorp Nomad.<br>
 <a href="https://flotila.dev/"><b>Documentation</b></a> ·
+<a href="https://flotila.dev/demo/"><b>Live demo</b></a> ·
 <a href="https://flotila.dev/guide/getting-started">Tutorial</a> ·
 <a href="https://flotila.dev/guide/tour">15-minute tour</a> ·
 <a href="https://flotila.dev/guide/production">Production guide</a> ·
@@ -65,7 +66,7 @@ when flotila itself is down**.
 - **As code**: `flotila.yaml` export/plan/apply, GitOps, a Terraform
   provider, keyless deploys from CI, an MCP endpoint for AI agents, imports
   from docker-compose, Heroku, Render and Kubernetes.
-- **Templates**: 23 built in and a demo app, more than 170 in the
+- **Templates**: 23 built in and a demo app, more than 220 in the
   [official registry](https://pipozzz.github.io/flotila-templates/).
 
 Every feature with a screenshot: [flotila.dev/features](https://flotila.dev/features).

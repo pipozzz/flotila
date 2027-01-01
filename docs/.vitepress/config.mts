@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 
@@ -16,7 +16,11 @@ export default defineConfig({
   // node prints pins its own release). pages.yml rebuilds the site when the
   // script changes and release.yml after each tag. The same for
   // storage-server.sh, which installs a database server of shared storage.
+  // /demo/ is the UI on its demo data (`npm run demo-site` in web/, run by
+  // pages.yml before this build); left out when it was not built.
   buildEnd(site) {
+    const demo = resolve(site.root, '../web/dist-site')
+    if (existsSync(demo)) cpSync(demo, resolve(site.outDir, 'demo'), { recursive: true })
     const scripts = ['bootstrap.sh', 'storage-server.sh']
     for (const s of scripts) copyFileSync(resolve(site.root, '../deploy', s), resolve(site.outDir, s))
     const git = (...args: string[]) => execFileSync('git', args, { cwd: site.root, encoding: 'utf8' })
@@ -41,6 +45,7 @@ export default defineConfig({
     logo: '/logo.svg',
     nav: [
       { text: 'Features', link: '/features' },
+      { text: 'Demo', link: '/demo/', target: '_self' },
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'API', link: '/reference/api' },
       { text: 'Design', link: '/reference/design' },

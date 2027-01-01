@@ -15,7 +15,7 @@ import { data as releases } from './changelog.data.mts'
 
 # Features
 
-<p class="feat-lead">What flotila does, grouped like the UI's sidebar. The screenshots are the UI on its demo data, and each card links to the guide page with the details.</p>
+<p class="feat-lead">What flotila does, grouped like the UI's sidebar. The screenshots are the UI on its demo data, which you can <a href="/demo/" target="_self">click through yourself</a>, and each card links to the guide page with the details.</p>
 
 <nav class="feat-toc" aria-label="Groups">
 <a href="#deliver">Deliver</a> <a href="#databases">Add-ons</a> <a href="#edge">Edge</a> <a href="#observe">Observe</a> <a href="#respond">Respond</a> <a href="#security">Security</a> <a href="#team">Team</a> <a href="#as-code">As code and terminal</a> <a href="#cluster">Cluster</a>

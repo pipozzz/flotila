@@ -6,6 +6,7 @@
   // acts on the page open now (an app, a database, an environment or a
   // project); "." opens the palette with that group alone. The window's
   // other shortcuts (lib/shortcuts.js: "g o", "g l", …, "?") live here too.
+  import { isDemo } from '../lib/demo.js'
   import Icon from './Icon.svelte'
   import Health from './Health.svelte'
   import Modal from './Modal.svelte'
@@ -268,7 +269,7 @@
       }
       for (const d of (a?.domains ?? []).slice(0, 3)) {
         const url = `https://${d}`
-        it('globe', `Open ${url}`, () => window.open(url, '_blank', 'noopener'))
+        if (!isDemo) it('globe', `Open ${url}`, () => window.open(url, '_blank', 'noopener'))
         it('copy', `Copy ${url}`, async () => {
           try { await navigator.clipboard.writeText(url); toast('URL copied') } catch { toast('Copying is not allowed here', 'bad') }
         })
