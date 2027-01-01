@@ -23,7 +23,8 @@ func DrillJobID(name string) string { return "flotila-drill-" + name }
 const DrillLine = "flotila: "
 
 // DefaultCheck is the check a drill runs without one of its own: it counts
-// the tables (collections, keys), so the output shows what came back.
+// the tables (collections, keys), so the output shows what came back. An
+// add-on with databases inside it (innerdb.go) gets it in each of them.
 var DefaultCheck = map[string]string{
 	"postgres":   `SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
 	"mysql":      `SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()`,
@@ -74,17 +75,34 @@ var drillReady = map[string]string{
 	"qdrant":   `curl -fsS "http://$DBHOST:$DBPORT/readyz"`,
 }
 
-// drillCheck runs $CHECK and prints its result; an error fails the drill.
-func drillCheck(d *app.Database) string {
+// drillCheckAll is the default check: in the main database and in each one
+// inside the add-on, as "main: 3, blog: 12".
+func drillCheckAll(d *app.Database) string {
+	if !hasInner(d.Kind) {
+		return drillCheck(d, d.Name)
+	}
+	return fmt.Sprintf(`%s
+dbs=$(%s)
+all="%s: $out"
+for db in $dbs; do
+  %s
+  all="$all, $db: $out"
+done
+[ -z "$dbs" ] || out=$all`, drillCheck(d, d.Name), listInner(d.Kind, "DB", "PASSWORD", d.Name), d.Name, drillCheck(d, `"$db"`))
+}
+
+// drillCheck runs $CHECK in the database name into $out; an error fails the
+// drill.
+func drillCheck(d *app.Database, name string) string {
 	switch d.Kind {
 	case "postgres":
-		return fmt.Sprintf(`out=$(PGPASSWORD="$PASSWORD" psql -h "$DBHOST" -p "$DBPORT" -U %s -d %s -v ON_ERROR_STOP=1 -tA -c "$CHECK")`, app.DBUser, d.Name)
+		return fmt.Sprintf(`out=$(PGPASSWORD="$PASSWORD" psql -h "$DBHOST" -p "$DBPORT" -U %s -d %s -v ON_ERROR_STOP=1 -tA -c "$CHECK")`, app.DBUser, name)
 	case "mysql", "mariadb":
 		cli := "mysql"
 		if d.Kind == "mariadb" {
 			cli = "mariadb"
 		}
-		return fmt.Sprintf(`out=$(MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --default-character-set=utf8mb4 -N -B %s -e "$CHECK")`, cli, app.DBUser, d.Name)
+		return fmt.Sprintf(`out=$(MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --default-character-set=utf8mb4 -N -B %s -e "$CHECK")`, cli, app.DBUser, name)
 	case "mongodb":
 		return fmt.Sprintf(`out=$(mongosh --host "$DBHOST" --port "$DBPORT" -u %s -p "$PASSWORD" --authenticationDatabase admin --quiet %s --eval "$CHECK")`, app.DBUser, d.Name)
 	case "libsql":
@@ -173,9 +191,9 @@ echo "%[2]ssnapshot $snap"
 		}
 		load = restoreScript(d)
 	}
-	check := d.Backup.Drill.Check
+	check, run := d.Backup.Drill.Check, drillCheck(d, d.Name)
 	if strings.TrimSpace(check) == "" {
-		check = DefaultCheck[d.Kind]
+		check, run = DefaultCheck[d.Kind], drillCheckAll(d)
 	}
 	pre, post := "", load
 	switch d.Kind {
@@ -195,7 +213,7 @@ i=0; until %[3]s >/dev/null 2>&1; do i=$((i+1)); [ $i -lt 300 ] || { echo "floti
 echo "flotila: backup loaded; running the check"
 %[5]s
 echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
-		d.ID, pre, drillReady[d.Kind], post, drillCheck(d), DrillLine, shellQuote(check))
+		d.ID, pre, drillReady[d.Kind], post, run, DrillLine, shellQuote(check))
 	drill := api.NewTask("drill", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).

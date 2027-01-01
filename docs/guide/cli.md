@@ -1112,7 +1112,9 @@ flotila addon schema shop/production/main billing.invoices -json
 
 Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
 (Postgres: in `public`) or `schema.name`; the list shows 200 tables
-(`-limit` up to 1000). See [Schema browser](/guide/database-insights#schema-browser).
+(`-limit` up to 1000). `-database NAME`, here and in `addon query`, looks into
+[an app's own database](/guide/database-users#a-database-per-app) inside the
+add-on. See [Schema browser](/guide/database-insights#schema-browser).
 
 ## SQL console and explain
 

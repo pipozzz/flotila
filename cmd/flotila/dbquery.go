@@ -23,6 +23,7 @@ func cmdDBQuery(args []string) error {
 	fs := flag.NewFlagSet("addon query", flag.ContinueOnError)
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
+	database := fs.String("database", "", "a database inside the add-on (default: the main one)")
 	asJSON := jsonFlag(fs)
 	asCSV := fs.Bool("csv", false, "print the rows as CSV")
 	saved := fs.String("saved", "", "run a saved or built-in query by name or ID")
@@ -84,6 +85,9 @@ func cmdDBQuery(args []string) error {
 			}
 		}
 		body := map[string]any{"saved": q.ID}
+		if *database != "" {
+			body["database"] = *database
+		}
 		if len(params) > 0 {
 			body["params"] = map[string]string(params)
 		}
@@ -110,6 +114,9 @@ func cmdDBQuery(args []string) error {
 		}
 	}
 	body := map[string]any{"sql": sql, "write": *write}
+	if *database != "" {
+		body["database"] = *database
+	}
 	if *explain != "" {
 		body["explain"] = *explain
 	}

@@ -60,7 +60,7 @@
               {#if d.commit} · <span class="mono">{d.commit.slice(0, 7)}</span>{/if}
             </span>
           </span>
-          {#if d.current}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">current</span>{/if}
+          {#if d.current}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">current</span>{:else if d.failed}<span class="rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad">failed</span>{/if}
           <span class="text-[12px] text-faint">{d.changes ? `${d.changes.length} ${d.changes.length === 1 ? 'change' : 'changes'}` : 'first deploy'}</span>
         </button>
         {#if open === d.seq}

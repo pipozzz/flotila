@@ -170,8 +170,10 @@ The apps share more than the disk: memory, connections, restarts, password
 rotation and major upgrades are the add-on's. Keep an app that is busy, or
 must not go down with the others, on an add-on of its own.
 
-These work with the main database only: the SQL console, the schema browser,
-query insights, [temporary credentials](#temporary-credentials),
+The Console and Schema tabs have a **Database** list once there is more than the
+main one; `flotila addon query` and `flotila addon schema` take `-database NAME`.
+
+These work with the main database only: query insights, [temporary credentials](#temporary-credentials),
 [masking](#data-masking), imports, restoring single tables, the connection
 pooler and <code v-pre>${{db.URL}}</code> references. `flotila dev` skips a
 link with a `database`.

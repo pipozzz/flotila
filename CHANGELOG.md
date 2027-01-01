@@ -13,6 +13,30 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.115.0] - 2027-01-01
+
+The databases that apps have for themselves inside one add-on are now in the
+Console and Schema tabs and in restore drills.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- The Console and Schema tabs of a Postgres, MySQL or MariaDB add-on show the
+  databases its apps have for themselves: pick one from the list. `flotila addon
+  query` and `schema` take `-database NAME`, the API and MCP tools `database`.
+
+### Fixed
+
+- A restore drill without a check of its own counts the tables of every database
+  in the add-on (`main: 0, blog: 42`). Until now it looked only at the main one,
+  which is empty when each app has a database of its own.
+- The list of deploys marks a failed deploy as failed, and as current the one
+  that runs instead of it, on the Deploys tab, in `flotila deploys` and in the API
+  (`failed`).
+
 ## [0.114.0] - 2027-01-01
 
 Shared storage's database servers are updated with one button, one server at a

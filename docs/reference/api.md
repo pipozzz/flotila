@@ -1840,7 +1840,7 @@ GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its serv
                                  never values; see [Stale secrets](/guide/env#stale-secrets)
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds
-                                 and background work),"current","changes" (against the one
+                                 and background work),"current" (the one that runs),"failed","changes" (against the one
                                  before: [{path,kind: added|removed|changed,from,to}]; env.*
                                  without values)}; see [Deploy history](/guide/concepts#deploy-history)
 GET    /api/apps/{id}/undo     whether the last change can be undone: {"available","code" (why not:
@@ -3151,8 +3151,9 @@ GET    /api/addons/{id}/schema[?schema=&q=&limit=200&offset=0]   postgres, mysql
                                  -1: unknown),bytes,engine,comment}],"total" (that match),
                                  "offset","limit" (1-1000),"truncated","schema","q"};
                                  partitions are left out; 400 for a name with control
-                                 characters or backslashes; 422 for other kinds
-GET    /api/addons/{id}/schema/table?name=…[&schema=public]   (deployer) one table or view →
+                                 characters or backslashes; 422 for other kinds; `database`:
+                                 one inside the add-on instead of the main one (404 without it)
+GET    /api/addons/{id}/schema/table?name=…[&schema=public&database=]   (deployer) one table or view →
                                  the fields above and {"columns" [{position,name,type,
                                  nullable,default (null: none),primary,extra (identity,
                                  generated, auto_increment …),comment}],"indexes" [{name,
@@ -3162,7 +3163,7 @@ GET    /api/addons/{id}/schema/table?name=…[&schema=public]   (deployer) one t
                                  with schema,table of the other side),"checks" [{name,
                                  definition}],"definition" (a view's query)}; 404 without it;
                                  see [Schema browser](/guide/database-insights#schema-browser)
-POST   /api/addons/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
+POST   /api/addons/{id}/query     {"sql","write","database" (one inside the add-on)} (deployer; write: the project's admin) a statement
                                  in the primary (postgres, mysql, mariadb; redis, valkey: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),
                                  "message" (a statement without rows),"ms","write"}; read-only

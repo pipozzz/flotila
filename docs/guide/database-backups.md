@@ -370,12 +370,13 @@ PUT /api/addons/shop--production--main
 (UI: the database form, Backups → Restore drill.) Every kind with backups
 takes one. Without `check` the drill counts the tables (collections in
 MongoDB, keys in Redis, objects in S3 storage), so its result shows what
-came back. A check of your own runs against the restored database: SQL for
-Postgres, MySQL, MariaDB, libSQL and ClickHouse, a `mongosh` expression for
-MongoDB, a command for Redis, a prefix for S3 storage, a management API path
-for RabbitMQ (`queues`, `exchanges`). If it
-errors, the drill fails: `SELECT 1/count(*) FROM orders` fails when the
-backup has no orders (division by zero).
+came back; an add-on with [a database per app](/guide/database-users#a-database-per-app)
+gets a count for each of them (`main: 0, blog: 42`). A check of your own runs
+against the add-on's main database: SQL for Postgres, MySQL, MariaDB, libSQL
+and ClickHouse, a `mongosh` expression for MongoDB, a command for Redis, a
+prefix for S3 storage, a management API path for RabbitMQ (`queues`,
+`exchanges`). If it errors, the drill fails: `SELECT 1/count(*) FROM orders`
+fails when the backup has no orders (division by zero).
 
 Results are on the database's Backups tab and in
 [notifications](/guide/notifications) (`drill_failed` by default,
