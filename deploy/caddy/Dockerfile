@@ -10,7 +10,8 @@
 #  - coraza-caddy: a service's waf (coraza_waf handler with the OWASP Core
 #    Rule Set compiled into the binary, @owasp_crs/...).
 #  - cache-handler (Souin) + the otter storage: a service's cache (cache
-#    handler, one bounded in-memory store per node).
+#    handler, one bounded in-memory store per node). The storage is patched:
+#    bounded by KiB (max_kib) instead of a number of entries (size).
 #  - caddy-maxmind-geolocation: a service's geo (maxmind_geolocation
 #    matcher over the country database the edge job downloads).
 #
@@ -40,6 +41,10 @@ RUN set -e; apk add --no-cache git; \
     cd /src/tlsconsul; git checkout -q "$TLSCONSUL_REF"; \
     sed -i 's|return path.Join(cs.Prefix, key)|return path.Join(cs.Prefix, strings.ReplaceAll(key, "*", "wildcard_"))|' storage.go; \
     grep -q 'ReplaceAll(key, "\*", "wildcard_")' storage.go
+RUN set -e; git clone -q --depth 1 -b "otter/$OTTER_REF" https://github.com/darkweak/storages /src/storages; \
+    cd /src/storages/otter; \
+    sed -i -e 's|oc\["size"\]; found|oc["max_kib"]; found|' -e 's|return 1$|return uint32((len(key)+len(value))/1024) + 1|' otter.go; \
+    grep -q 'oc\["max_kib"\]; found' otter.go; grep -q 'len(value))/1024) + 1' otter.go
 RUN set -e; with=""; \
     for m in $DNS_MODULES; do with="$with --with github.com/caddy-dns/$m"; done; \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH xcaddy build --with github.com/pteich/caddy-tlsconsul=/src/tlsconsul \
@@ -48,6 +53,7 @@ RUN set -e; with=""; \
       --with github.com/corazawaf/coraza-caddy/v2@$CORAZA_REF \
       --with github.com/caddyserver/cache-handler@$CACHE_HANDLER_REF \
       --with github.com/darkweak/storages/otter/caddy@$OTTER_REF \
+      --replace github.com/darkweak/storages/otter=/src/storages/otter \
       --with github.com/porech/caddy-maxmind-geolocation@$GEO_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/http@$CROWDSEC_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/layer4@$CROWDSEC_REF $with

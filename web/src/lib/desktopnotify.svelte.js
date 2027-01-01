@@ -13,7 +13,7 @@
 // nudge the leader over a BroadcastChannel. The rules are in
 // desktopnotify.js. In ?mock it starts only with ?mock&notify, which also
 // makes the mock API add events of yours.
-import { api } from './api.js'
+import { api, isMock } from './api.js'
 import {
   EVENT_TYPES, notificationFor, approvalNotification, deployWatchResult, runWatchResult, liveWatches, watchId,
   wasSent, markSent, mayLead, LEASE_MS, permissionState, kindOn,
@@ -34,7 +34,6 @@ const K = {
 // in this browser neither sees nor resolves them.
 const kWatches = () => `${K.watches}:${user}`
 const kSent = () => `${K.sent}:${user}`
-const isMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mock')
 const mockOn = typeof location !== 'undefined' && new URLSearchParams(location.search).has('notify')
 
 export const desktop = $state({

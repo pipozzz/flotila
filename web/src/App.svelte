@@ -67,6 +67,8 @@
   import AppForm from './routes/AppForm.svelte'
   import DbForm from './routes/DbForm.svelte'
   import { api, isMock } from './lib/api.js'
+  import { isDemo } from './lib/demo.js'
+  import DemoBar from './components/DemoBar.svelte'
   import { session, fleet, can, checkSession, startPolling, stopPolling, refresh, inEnv } from './lib/data.svelte.js'
   import { sys, loadSystem } from './lib/system.svelte.js'
   import { loadSetup } from './lib/setup.svelte.js'
@@ -93,7 +95,7 @@
     if (q.has('next')) { q.delete('next'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash) }
   }
   $effect(() => {
-    const next = session.me && sessionStorage.getItem('flotila_next')
+    const next = !isDemo && session.me && sessionStorage.getItem('flotila_next')
     if (next) { sessionStorage.removeItem('flotila_next'); location.replace(next) }
   })
 
@@ -244,6 +246,7 @@
 
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop">Skip to content</a>
 
+{#if isDemo && (!session.me || cur.name === 'invite')}<DemoBar />{/if}
 {#if !session.checked}
   <div class="flex min-h-screen items-center justify-center"><Logo class="size-10 animate-pulse" /></div>
 {:else if cur.name === 'invite'}
@@ -251,7 +254,11 @@
 {:else if !session.me}
   <Login />
 {:else if cur.name === 'tv' && !blocked}
-  {#key `${cur.project}/${cur.id}/${cur.rotate.join(',')}/${cur.every}/${cur.theme}`}<Tv project={cur.project} id={cur.id} rotate={cur.rotate} every={cur.every} light={cur.theme === 'light'} />{/key}
+  {#snippet tv()}<Tv project={cur.project} id={cur.id} rotate={cur.rotate} every={cur.every} light={cur.theme === 'light'} />{/snippet}
+  {#key `${cur.project}/${cur.id}/${cur.rotate.join(',')}/${cur.every}/${cur.theme}`}
+    <!-- The demo's line stays above the full-screen page: the transform makes its `fixed` mean this box. -->
+    {#if isDemo}<div class="flex h-screen flex-col"><DemoBar /><div class="min-h-0 flex-1 [transform:translateZ(0)]">{@render tv()}</div></div>{:else}{@render tv()}{/if}
+  {/key}
 {:else}
   <div class="flex min-h-screen">
     <aside bind:this={asideEl} id="sidebar" inert={!wide && !navOpen} class="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}" aria-label="Navigation">
@@ -400,6 +407,7 @@
     {/if}
 
     <div class="flex min-w-0 flex-1 flex-col">
+      {#if isDemo}<DemoBar />{/if}
       <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur-xl sm:px-6">
         <button bind:this={menuBtn} type="button" class="btn-ghost size-8 px-0 max-sm:size-11 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onclick={openNav}>
           <Icon name="menu" />

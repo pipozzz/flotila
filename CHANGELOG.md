@@ -32,9 +32,17 @@ an app can take the add-ons that only it uses with it.
   in the dialog, `flotila apps delete APP -addons`, `addons` in the impact
   preview. They go to the trash with the app and **Undo** brings all back.
   Until now they stayed running without a word.
+- A live demo of the UI on sample data at
+  [flotila.dev/demo](https://flotila.dev/demo/), linked from the home page,
+  the README and the Features page. It runs in the browser only and sends
+  nothing anywhere (#1054).
 
 ### Changed
 
+- The [HTTP cache](https://flotila.dev/guide/edge#http-cache) keeps responses up
+  to 1 MiB (128 KiB before, which left out many HTML pages), and its memory is
+  bounded by their real size, so it also holds more small ones. Needs the edge
+  image `2.11-8`: update the edge on the Components page.
 - The size of a Redis or Valkey is where one looks for it: the data limit
   (`maxmemory`) and what happens when it is reached stand right under the memory
   in the form, not in a folded group, and the add-on's page shows both under

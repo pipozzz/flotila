@@ -1,5 +1,6 @@
 // Demo fixtures, shaped exactly like the real responses (see docs/reference/api.md).
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
+import { isDemo } from './demo.js'
 import { toYAML } from "./yaml.js"
 import { allows, validLicenseID } from "./licenses.js"
 import { strength } from "./password.js"
@@ -3507,7 +3508,9 @@ function logStream(signal, follow) {
   })
 }
 
-let signedIn = false
+// The public demo opens signed in (the empty cluster at the sign-in, as
+// after an install); ?mock starts at the sign-in.
+let signedIn = isDemo && !new URLSearchParams(location.search).has('fresh')
 const channels = [
   { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', interactive: true, interaction_path: '/hooks/slack/ops-slack', events: ['deploy_failed', 'build_failed', 'backup_failed', 'approval_requested'], projects: [],
     templates: { default: '{{.Icon}} *{{upper .Kind}}* {{.App}}\n{{.Message}}{{if .Link}}\n<{{.Link}}|Open in flotila>{{end}}', deploy_failed: ':rotating_light: Deploy of *{{.Name}}* failed in {{.Environment}}\n{{trunc 200 .Message}}' } },
@@ -8947,7 +8950,7 @@ let edgeGeoMock = { geo: true, geo_db_month: '2026-12', geo_db_url: 'https://dow
 function edgeMock(method, p, body) {
   const now = Date.now()
   if (p === '/api/edge') {
-    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-7', image_version: '2.11-7', job_version: 14, status: 'running', https_port: 443,
+    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-8', image_version: '2.11-8', job_version: 14, status: 'running', https_port: 443,
       settings: structuredClone(edgeSettingsMock), geo: structuredClone(edgeGeoMock),
       nodes: [
         { id: 'n1', name: 'edge-1', address: '10.0.0.11', public_ip: '203.0.113.11', status: 'ready', healthy: true, alloc: '7c1e2f90-aa', alloc_status: 'running', job_version: 14, started: new Date(now - 6 * 864e5).toISOString(), restarts: 0, last_event: 'Task started by client', last_event_at: new Date(now - 6 * 864e5).toISOString() },

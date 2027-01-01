@@ -2084,7 +2084,7 @@
                                 <Toggle id="s{s.key}-cache" bind:checked={s.cache.on} label="HTTP cache" />
                                 <div>
                                   <label for="s{s.key}-cache" class="text-[13px] font-medium">Cache responses at the edge</label>
-                                  <p class="mt-0.5 text-[12px] text-muted">GET and HEAD requests without cookies or credentials. The app's <span class="mono">Cache-Control</span> decides (never <span class="mono">no-store</span>, <span class="mono">private</span> or responses with <span class="mono">Set-Cookie</span>); up to 128 KiB a response. Every deploy starts with an empty cache. Responses say <span class="mono">X-Flotila-Cache: HIT</span>, <span class="mono">MISS</span> or <span class="mono">BYPASS</span>.</p>
+                                  <p class="mt-0.5 text-[12px] text-muted">GET and HEAD requests without cookies or credentials. The app's <span class="mono">Cache-Control</span> decides (never <span class="mono">no-store</span>, <span class="mono">private</span> or responses with <span class="mono">Set-Cookie</span>); up to 1 MiB a response. Every deploy starts with an empty cache. Responses say <span class="mono">X-Flotila-Cache: HIT</span>, <span class="mono">MISS</span> or <span class="mono">BYPASS</span>.</p>
                                 </div>
                               </div>
                               {#if s.cache.on}

@@ -2822,6 +2822,7 @@ KEEP=1 test/integration/run.sh            # leave the agents running
 (cd web && npm ci && npm run build)       # UI -> internal/server/ui/dist (gitignored)
 node test/ui/first-run.mjs                # a new user's first 15 minutes in headless Chrome on ?mock&fresh
 (cd web && npm run visual)                # screenshots of ?mock vs test/ui/visual/baseline (--update rewrites them)
+(cd web && npm run demo-site) && node test/ui/demo.mjs   # the public demo flotila.dev/demo/ (lib/demo.js isDemo, DemoBar.svelte, vite.site.config.js; published by pages.yml)
 node test/ui/a11y.mjs                     # accessibility of ?mock (names, roles, contrast, keyboard, dialogs; allow-list test/ui/a11y-allow.json)
 node test/ui/keep.mjs                     # forms keep what is typed while the page polls (fill forms with lib/follow.svelte.js)
 node test/ui/narrow.mjs                   # the main pages at 360 px (--width): fails on sideways scroll, dialogs fill the screen

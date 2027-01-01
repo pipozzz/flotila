@@ -320,6 +320,20 @@ project.
 The demo (`?mock&fresh`) walks through all of it: any token of 8 or more
 characters is the install token, and the steps follow what you set up.
 
+### The live demo
+
+[flotila.dev/demo](https://flotila.dev/demo/) is the UI of the newest
+version on sample data: signed in as an admin of a busy cluster, or on an
+empty one that walks the first run. Everything happens in the browser. The
+page's policy refuses every connection, so nothing typed there is sent
+anywhere, and a reload starts over. Links that would need a control plane
+or one of the made-up domains say so instead of opening.
+
+`npm run demo-site` in `web/` builds it into `web/dist-site/`
+(`web/vite.site.config.js`), and the docs build copies it to `/demo/`. The
+site is published again with every release and every change of the UI on
+`main`. `node test/ui/demo.mjs` checks the built demo in headless Chrome.
+
 ### The first run, scripted
 
 `test/ui/first-run.mjs` walks the first 15 minutes of a new user in
