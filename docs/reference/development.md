@@ -65,7 +65,7 @@ setup steps and the final delete). CI (`.github/workflows/ci.yml`) runs gofmt,
 vet, the unit tests with `-race`, the integration test, the UI build and the
 Docker image build on every push and pull request.
 
-The UI alone with fake data: `cd web && npm run dev` and open it with `?mock`. Notes for coding agents: [CLAUDE.md](https://github.com/pipozzz/flotila/blob/main/CLAUDE.md).
+The UI alone with fake data: `cd web && npm run dev` and open it with `?mock`; `npm run demo-site` builds the [live demo](https://flotila.dev/demo/). Notes for coding agents: [CLAUDE.md](https://github.com/pipozzz/flotila/blob/main/CLAUDE.md).
 
 ## Releasing the Terraform provider
 

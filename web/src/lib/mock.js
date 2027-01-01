@@ -1,5 +1,6 @@
 // Demo fixtures, shaped exactly like the real responses (see docs/reference/api.md).
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
+import { isDemo } from './demo.js'
 import { toYAML } from "./yaml.js"
 import { allows, validLicenseID } from "./licenses.js"
 import { strength } from "./password.js"
@@ -3505,7 +3506,9 @@ function logStream(signal, follow) {
   })
 }
 
-let signedIn = false
+// The public demo opens signed in (the empty cluster at the sign-in, as
+// after an install); ?mock starts at the sign-in.
+let signedIn = isDemo && !new URLSearchParams(location.search).has('fresh')
 const channels = [
   { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', interactive: true, interaction_path: '/hooks/slack/ops-slack', events: ['deploy_failed', 'build_failed', 'backup_failed', 'approval_requested'], projects: [],
     templates: { default: '{{.Icon}} *{{upper .Kind}}* {{.App}}\n{{.Message}}{{if .Link}}\n<{{.Link}}|Open in flotila>{{end}}', deploy_failed: ':rotating_light: Deploy of *{{.Name}}* failed in {{.Environment}}\n{{trunc 200 .Message}}' } },

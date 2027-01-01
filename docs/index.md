@@ -12,6 +12,10 @@ hero:
       text: Get started in 15 minutes
       link: /guide/getting-started
     - theme: alt
+      text: Live demo
+      link: /demo/
+      target: _self
+    - theme: alt
       text: All features
       link: /features
     - theme: alt
@@ -41,7 +45,7 @@ features:
     link: /guide/disaster-recovery
     linkText: Disaster recovery
   - title: Templates for the rest
-    details: Ghost, WordPress, n8n, Nextcloud, Grafana and many more (23 built in, over 170 in the official registry), with databases linked and secrets generated. Save your own app as one, too.
+    details: Ghost, WordPress, n8n, Nextcloud, Grafana and many more (23 built in, over 220 in the official registry), with databases linked and secrets generated. Save your own app as one, too.
     link: /guide/templates
     linkText: Templates
   - title: Edge, domains and TLS
