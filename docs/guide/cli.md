@@ -1025,6 +1025,7 @@ flotila nodes -json
 flotila nodes add                                 # the command that joins your own machine
 flotila nodes add -cloud hetzner                  # sizes and prices in a cloud account
 flotila nodes add -cloud hetzner -type cpx22      # make a server there; it joins by itself
+flotila nodes drain flotila-node-3fa91c           # move its instances away; resume ends it
 flotila nodes remove flotila-node-3fa91c          # drained: with the server flotila made for it
 ```
 

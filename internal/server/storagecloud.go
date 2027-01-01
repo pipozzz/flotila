@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -142,6 +143,9 @@ func (o *storageCloudOffer) finish() (*storageCloudOffer, error) {
 				return -1
 			}
 			return 1
+		}
+		if a.MemoryGB != b.MemoryGB { // the same price: more for it
+			return cmp.Compare(b.MemoryGB, a.MemoryGB)
 		}
 		return strings.Compare(a.Name, b.Name)
 	})

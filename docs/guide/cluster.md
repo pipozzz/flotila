@@ -498,5 +498,5 @@ A node whose server [flotila made](#in-a-cloud-account) need not be shut down:
 once it is drained, **Remove and delete its server…** in its menu deletes the
 server in the cloud account and forgets the node. When volumes of add-ons or
 apps are on it, flotila refuses until you move them or confirm that the data
-may go. The CLI does the same: `flotila nodes remove NODE` (`-force` with the
-data).
+may go. From the CLI: `flotila nodes drain NODE`, then `flotila nodes remove
+NODE` (`-force` with the data).

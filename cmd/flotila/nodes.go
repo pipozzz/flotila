@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -36,6 +38,9 @@ func cmdNodes(args []string) error {
 	}
 	if args[0] == "add" {
 		return addNode(args[1:])
+	}
+	if args[0] == "drain" || args[0] == "resume" {
+		return drainNode(args[0], args[1:])
 	}
 	if args[0] == "remove" {
 		return removeNode(args[1:])
@@ -259,19 +264,22 @@ type cliCloudOffer struct {
 	Locations []struct {
 		Name string `json:"name"`
 	} `json:"locations"`
-	Types []struct {
-		Name     string             `json:"name"`
-		Cores    int                `json:"cores"`
-		MemoryGB float64            `json:"memory_gb"`
-		DiskGB   int                `json:"disk_gb"`
-		Prices   map[string]float64 `json:"prices"`
-		Currency string             `json:"currency"`
-	} `json:"types"`
+	Types []cliCloudType `json:"types"`
+}
+
+type cliCloudType struct {
+	Name     string             `json:"name"`
+	Cores    int                `json:"cores"`
+	MemoryGB float64            `json:"memory_gb"`
+	DiskGB   int                `json:"disk_gb"`
+	Prices   map[string]float64 `json:"prices"`
+	Currency string             `json:"currency"`
 }
 
 func (o *cliCloudOffer) print(cloud, location string) error {
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "TYPE\tCPU\tMEMORY\tDISK\tPER MONTH")
+	slices.SortStableFunc(o.Types, func(a, b cliCloudType) int { return cmp.Compare(a.Prices[location], b.Prices[location]) })
 	for _, t := range o.Types {
 		if p, ok := t.Prices[location]; ok {
 			fmt.Fprintf(tw, "%s\t%d\t%g GB\t%d GB\t%.2f %s\n", t.Name, t.Cores, t.MemoryGB, t.DiskGB, p, t.Currency)
@@ -285,6 +293,47 @@ func (o *cliCloudOffer) print(cloud, location string) error {
 		ls = append(ls, l.Name)
 	}
 	fmt.Fprintf(os.Stderr, "\nIn %s (locations: %s). Make one: flotila nodes add -cloud %s -location %s -type TYPE\n", location, strings.Join(ls, ", "), cloud, location)
+	return nil
+}
+
+// drainNode: flotila nodes drain NODE moves its instances to other nodes;
+// nodes resume NODE lets it take instances again (admin).
+func drainNode(sub string, args []string) error {
+	fs := flag.NewFlagSet("nodes "+sub, flag.ContinueOnError)
+	var deadline *time.Duration
+	if sub == "drain" {
+		deadline = fs.Duration("deadline", 10*time.Minute, "what has not moved by then is stopped (0: at once)")
+	}
+	asJSON := jsonFlag(fs)
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errArgs
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	id, err := nodeID(c, pos[0])
+	if err != nil {
+		return err
+	}
+	path, done := "/api/cluster/nodes/"+url.PathEscape(id)+"/drain", pos[0]+" takes instances again"
+	if sub == "drain" {
+		err = c.doJSON("POST", path, map[string]any{"deadline_seconds": int(deadline.Seconds())}, nil)
+		done = pos[0] + " is draining (flotila nodes); flotila nodes resume " + pos[0] + " ends it"
+	} else {
+		_, _, err = c.do("DELETE", path, nil)
+	}
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
+	}
+	fmt.Println(done)
 	return nil
 }
 
