@@ -392,7 +392,7 @@
       <div class="grid gap-6 lg:grid-cols-2">
         <DbUsers db={id} />
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<InnerDatabases db={id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} kind={sum?.kind ?? detail?.addon?.kind} />{/key}{/if}
         {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
         {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}<DbParams {id} />{/if}
         {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.addon.kind) && !detail.addon.replicas}

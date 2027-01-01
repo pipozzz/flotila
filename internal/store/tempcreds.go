@@ -23,13 +23,15 @@ const (
 // TempCredential is a database user made for someone until Expires; the
 // password was shown once and is not kept.
 type TempCredential struct {
-	User    string    `json:"user"`
-	DB      string    `json:"addon"`
-	Role    string    `json:"role"` // readonly | readwrite
-	By      string    `json:"by"`
-	Reason  string    `json:"reason,omitempty"`
-	Created time.Time `json:"created"`
-	Expires time.Time `json:"expires"`
+	User string `json:"user"`
+	DB   string `json:"addon"`
+	Role string `json:"role"` // readonly | readwrite
+	// The database inside the add-on ("" = the main one).
+	Database string    `json:"database,omitempty"`
+	By       string    `json:"by"`
+	Reason   string    `json:"reason,omitempty"`
+	Created  time.Time `json:"created"`
+	Expires  time.Time `json:"expires"`
 }
 
 // TempCredentials lists a database's credentials ("" = every database),

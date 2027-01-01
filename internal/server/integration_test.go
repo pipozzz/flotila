@@ -28075,6 +28075,37 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("%s: posts of crm_1: %v", kind, v)
 			}
 
+			// A temporary credential reaches only the database it is for.
+			temp := func(body map[string]any) (string, func(database, q string) error) {
+				t.Helper()
+				m := root.must(200, "POST", "/api/addons/"+db+"/temp-credentials", body)
+				user, pw := get(m, "credential", "user").(string), get(m, "password").(string)
+				if get(m, "connection", "database") != body["database"] || !strings.HasSuffix(fmt.Sprint(get(m, "connection", "url")), "/"+fmt.Sprint(body["database"])) {
+					t.Fatalf("%s: connection of a temporary user names another database", kind)
+				}
+				return user, func(database, q string) error {
+					cmd := `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U "$2" -d "$3" -v ON_ERROR_STOP=1 -qAtc "$4"`
+					if kind != "postgres" {
+						cmd = `MYSQL_PWD="$1" ` + kind + ` -h "$(hostname -i | cut -d' ' -f1)" -u "$2" "$3" -N -B -e "$4"`
+					}
+					_, err := groupExecErr(nc, db, "db", kind, "sh", "-c", cmd, "-", pw, user, database, q)
+					return err
+				}
+			}
+			root.must(404, "POST", "/api/addons/"+db+"/temp-credentials", map[string]any{"database": "nowhere"})
+			roUser, ro := temp(map[string]any{"database": "crm_1"})
+			rwUser, rw := temp(map[string]any{"database": "crm_1", "role": "readwrite"})
+			if err := errors.Join(ro("crm_1", "SELECT id FROM posts"), rw("crm_1", "INSERT INTO posts VALUES (7)"), rw("crm_1", "DELETE FROM posts WHERE id = 7")); err != nil {
+				t.Fatalf("%s: temporary users in crm_1: %v", kind, err)
+			}
+			if ro("crm_1", "INSERT INTO posts VALUES (8)") == nil || ro("blog", "SELECT id FROM posts") == nil || rw("blog", "SELECT id FROM posts") == nil {
+				t.Fatalf("%s: a temporary user may more than it was given", kind)
+			}
+			root.must(204, "DELETE", "/api/addons/"+db+"/temp-credentials/"+rwUser, nil)
+			if rw("crm_1", "SELECT 1") == nil {
+				t.Fatalf("%s: a revoked user still signs in", kind)
+			}
+
 			// The backup's dump script and the restore script as rendered.
 			rec, err := s.store.GetDB(db)
 			if err != nil {
@@ -28122,6 +28153,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			root.must(204, "DELETE", "/api/apps/"+crm+"?purge=true", nil)
 			root.must(204, "DELETE", "/api/addons/"+db+"/databases/crm_1", nil)
 			root.must(404, "DELETE", "/api/addons/"+db+"/databases/crm_1", nil)
+			root.must(204, "DELETE", "/api/addons/"+db+"/temp-credentials/"+roUser, nil) // its database is gone
 			// Back to the main database: the user loses the inner one.
 			root.must(200, "PUT", "/api/apps/"+report, spec(map[string]any{"role": "readonly"}))
 			ok(report, main, "SELECT 1")

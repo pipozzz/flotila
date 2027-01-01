@@ -6,14 +6,16 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
+  import DatabasePicker from './DatabasePicker.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { db } = $props()
+  let { db, kind } = $props()
   let list = $state(null)
   let error = $state('')
+  let database = $state(null)
   let role = $state('readonly')
   let ttl = $state(60)
   let reason = $state('')
@@ -30,7 +32,7 @@
     ev.preventDefault()
     busy = 'new'
     try {
-      made = await api.createTempCredential(db, { role, ttl_minutes: +ttl, reason: reason.trim() })
+      made = await api.createTempCredential(db, { role, ttl_minutes: +ttl, reason: reason.trim(), database: database || undefined })
       madeOpen = true
       reason = ''
       await load()
@@ -45,7 +47,7 @@
     const m = Math.max(0, Math.round((Date.parse(t) - Date.now()) / 60000))
     return m >= 90 ? `${Math.round(m / 60)} h left` : `${m} min left`
   }
-  const connectCmd = $derived(`flotila addon connect ${db.replaceAll('--', '/')}`)
+  const connectCmd = $derived(`flotila addon connect ${db.replaceAll('--', '/')}${database ? ` -database ${database}` : ''}`)
 </script>
 
 <section class="card p-5" aria-labelledby="h-tmp">
@@ -60,6 +62,7 @@
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">
           <span class="mono font-medium">{c.user}</span>
           <span class="chip !text-[11px] {c.role === 'readwrite' ? 'text-warn' : ''}">{c.role}</span>
+          {#if c.database}<span class="chip !text-[11px]" title="Database">{c.database}</span>{/if}
           <span class="text-muted">{c.by} · {ago(c.created)}</span>
           {#if c.reason}<span class="min-w-0 truncate text-faint" title={c.reason}>“{c.reason}”</span>{/if}
           <span class="ml-auto text-muted" title={new Date(c.expires).toLocaleString()}>{left(c.expires)}</span>
@@ -71,19 +74,20 @@
     {/if}
   </ul>
   <form class="mt-3 flex flex-wrap items-end gap-2" onsubmit={create}>
+    <DatabasePicker id={db} {kind} bind:value={database} field="tmp-db" label />
     <label class="text-[12px] text-muted">Role
-      <select class="input mt-1 h-8 w-32" bind:value={role}>
+      <select class="input mt-1 block h-8 w-32" bind:value={role}>
         <option value="readonly">readonly</option>
         <option value="readwrite" disabled={!can.admin(db)}>readwrite{can.admin(db) ? '' : ' (admins)'}</option>
       </select>
     </label>
     <label class="text-[12px] text-muted">For
-      <select class="input mt-1 h-8 w-28" bind:value={ttl}>{#each ttls as [m, l] (m)}<option value={m}>{l}</option>{/each}</select>
+      <select class="input mt-1 block h-8 w-28" bind:value={ttl}>{#each ttls as [m, l] (m)}<option value={m}>{l}</option>{/each}</select>
     </label>
     <label class="min-w-48 flex-1 text-[12px] text-muted">Reason <span class="text-faint">optional, in the event log</span>
       <input class="input mt-1 h-8" bind:value={reason} maxlength="200" placeholder="investigating slow checkout" />
     </label>
-    <button type="submit" class="btn-outline h-8 text-[12.5px]" disabled={busy === 'new'}><Icon name="key" class="size-3.5" />Create</button>
+    <button type="submit" class="btn-outline h-8 text-[12.5px]" disabled={busy === 'new' || database === null}><Icon name="key" class="size-3.5" />Create</button>
   </form>
 </section>
 

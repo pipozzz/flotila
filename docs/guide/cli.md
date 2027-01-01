@@ -1268,6 +1268,7 @@ an external database](/guide/database-backups#importing-an-external-database).
 ```sh
 flotila addon connect shop/production/main             # readonly, an hour, in psql or mysql
 flotila addon connect shop/production/main -rw -ttl 30 # readwrite (the project's admins)
+flotila addon connect shop/production/main -database blog   # one that an app has for itself
 flotila addon connect shop/production/main -print      # print the URL and keep the tunnel open
 ```
 
@@ -1302,6 +1303,8 @@ expires by itself.
 - Kinds without temporary credentials (Redis, Valkey, MongoDB, the
   services) are skipped with a line saying so; use `flotila proxy` and the
   database page's credentials for those.
+- An app with a database of its own inside an add-on gets a user for that
+  one.
 - Links through the pooler or to the read-only replicas reach the
   primary here.
 - A project whose [access policy](/guide/access) asks for an elevation

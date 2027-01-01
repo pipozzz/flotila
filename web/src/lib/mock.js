@@ -8056,11 +8056,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (method === 'DELETE') { list.splice(list.findIndex((c) => c.user === m[2]), 1); return null }
     const role = body?.role || 'readonly', ttl = body?.ttl_minutes || 60
     if (role === 'readwrite' && me.role !== 'admin') fail(403, 'readwrite credentials need the project\'s admin')
-    const c = { user: `tmp_${me.name.replace(/[^a-z0-9]/g, '').slice(0, 10)}_${Math.random().toString(16).slice(2, 8)}`, db, role, by: me.name, reason: body?.reason || undefined,
+    const c = { user: `tmp_${me.name.replace(/[^a-z0-9]/g, '').slice(0, 10)}_${Math.random().toString(16).slice(2, 8)}`, db, role, database: body?.database || undefined, by: me.name, reason: body?.reason || undefined,
       created: new Date().toISOString(), expires: new Date(Date.now() + ttl * 60e3).toISOString() }
     list.push(c)
     const pw = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
-    const name = db.split('--').pop()
+    const name = body?.database || db.split('--').pop()
     const my = ['mysql', 'mariadb'].includes(dbs.find((x) => x.id === db)?.kind)
     const addr = my ? '10.0.3.12:3306' : '10.0.3.12:5432'
     return { credential: c, password: pw, connection: { user: c.user, database: name, address: addr, url: `${my ? 'mysql' : 'postgres'}://${c.user}:${pw}@${addr}/${name}` } }

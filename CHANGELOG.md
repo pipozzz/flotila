@@ -13,6 +13,21 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.116.0] - 2027-01-01
+
+A temporary user for a database that an app has for itself inside an add-on.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- Temporary credentials for a database that an app has for itself inside an
+  add-on: **Database** in the form and in Connect, `database` in the API,
+  `flotila addon connect -database`. `flotila dev` makes one for such a link
+  instead of skipping it.
+
 ## [0.115.0] - 2027-01-01
 
 The databases that apps have for themselves inside one add-on are now in the

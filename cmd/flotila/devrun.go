@@ -205,11 +205,11 @@ func cmdDevRun(args []string) error {
 			fmt.Fprintf(os.Stderr, "Skipped %s (%s): no temporary credentials for %s (postgres, mysql and mariadb only)\n", name, l.Kind, l.Kind)
 			continue
 		}
+		key := l.DB + "/" + l.Database // a user per database
 		if l.Database != "" {
-			fmt.Fprintf(os.Stderr, "Skipped %s: temporary credentials are for its main database, the link uses %s\n", name, l.Database)
-			continue
+			name += ", database " + l.Database
 		}
-		conn, ok := conns[l.DB]
+		conn, ok := conns[key]
 		if !ok {
 			if interrupted() {
 				return errors.New("interrupted")
@@ -228,7 +228,7 @@ func cmdDevRun(args []string) error {
 				Password   string            `json:"password"`
 				Connection map[string]string `json:"connection"`
 			}
-			if err := c.doJSON("POST", base, map[string]any{"role": *role, "ttl_minutes": int(ttl.Minutes()), "reason": reason}, &cred); err != nil {
+			if err := c.doJSON("POST", base, map[string]any{"role": *role, "ttl_minutes": int(ttl.Minutes()), "reason": reason, "database": l.Database}, &cred); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			made = append(made, opened{base, cred.Credential.User})
@@ -254,7 +254,7 @@ func cmdDevRun(args []string) error {
 			}()
 			conn = devConn{Kind: l.Kind, User: cred.Credential.User, Password: cred.Password,
 				Database: cred.Connection["database"], Local: addr.String()}
-			conns[l.DB] = conn
+			conns[key] = conn
 			fmt.Fprintf(os.Stderr, "%s (%s): %s user %s on %s until %s\n", name, l.Kind, *role, conn.User, conn.Local,
 				cred.Credential.Expires.Local().Format("15:04 Jan 2"))
 		}

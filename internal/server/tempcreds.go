@@ -85,16 +85,17 @@ func (s *Server) listTempCredentials(w http.ResponseWriter, r *http.Request) {
 }
 
 // createTempCredential: POST /api/addons/{name}/temp-credentials {"role",
-// "ttl_minutes","reason"} → the credential and its password (once).
+// "ttl_minutes","reason","database"} → the credential and its password (once).
 func (s *Server) createTempCredential(w http.ResponseWriter, r *http.Request) {
 	d := s.tempCredDB(w, r)
 	if d == nil {
 		return
 	}
 	var b struct {
-		Role   string `json:"role"`
-		TTL    int    `json:"ttl_minutes"`
-		Reason string `json:"reason"`
+		Role     string `json:"role"`
+		TTL      int    `json:"ttl_minutes"`
+		Reason   string `json:"reason"`
+		Database string `json:"database"` // one inside the add-on ("" = the main one)
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil && !errors.Is(err, io.EOF) {
 		httpErr(w, 400, err)
@@ -121,6 +122,7 @@ func (s *Server) createTempCredential(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("reason: at most 200 characters"))
 		return
 	}
+	main := d.Name
 	now := time.Now().UTC()
 	expires := now.Add(ttl)
 	// A project's access policy may require an elevation in force.
@@ -153,22 +155,31 @@ func (s *Server) createTempCredential(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, err)
 		return
 	}
-	c := &store.TempCredential{User: tempUser(id.Name), DB: d.ID, Role: b.Role, By: id.Name, Reason: b.Reason, Created: now, Expires: expires}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	d, code, err := s.inDatabase(ctx, d, al, b.Database)
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	where := ""
+	if b.Database = ""; d.Name != main {
+		b.Database, where = d.Name, " in "+d.Name
+	}
+	c := &store.TempCredential{User: tempUser(id.Name), DB: d.ID, Database: b.Database, Role: b.Role, By: id.Name, Reason: b.Reason, Created: now, Expires: expires}
 	pw := randomHex(16)
 	if err := s.store.PutTempCredential(c); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
 	if err := s.dbExec(ctx, d, al, tempUserSQL(d, c, pw)); err != nil {
 		s.store.DeleteTempCredential(d.ID, c.User)
 		httpErr(w, 502, fmt.Errorf("creating the user: %w", err))
 		return
 	}
-	addAuditNote(r, fmt.Sprintf("temporary credential %s (%s) until %s", c.User, c.Role, c.Expires.Format(time.RFC3339)))
+	addAuditNote(r, fmt.Sprintf("temporary credential %s (%s)%s until %s", c.User, c.Role, where, c.Expires.Format(time.RFC3339)))
 	s.emit(store.Event{Time: now, Type: "db_credential", Project: d.Project, Name: d.ID, User: id.Name,
-		Detail: fmt.Sprintf("%s made %s (%s) until %s%s", id.Name, c.User, c.Role, c.Expires.Format("Jan 2 15:04 MST"), orSuffix(" — ", c.Reason))})
+		Detail: fmt.Sprintf("%s made %s (%s)%s until %s%s", id.Name, c.User, c.Role, where, c.Expires.Format("Jan 2 15:04 MST"), orSuffix(" — ", c.Reason))})
 	out := credentialsOf(d, pw, s.dbAddress(d.ID, app.MemberGroup(d.Primary)))
 	out["user"] = c.User
 	if u := out["url"]; u != "" {
@@ -222,6 +233,20 @@ func (s *Server) revokeTempCredential(w http.ResponseWriter, r *http.Request) {
 func (s *Server) dropTempUser(ctx context.Context, d *app.Database, c *store.TempCredential) error {
 	if !tempUserRe.MatchString(c.User) { // never drop anything else
 		return s.store.DeleteTempCredential(d.ID, c.User)
+	}
+	if c.Database != "" && d.Kind == "postgres" {
+		// Its rights are in that database: they are dropped from there,
+		// or are gone with it.
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			return err
+		}
+		in, code, err := s.inDatabase(ctx, d, al, c.Database)
+		if err == nil {
+			d = in
+		} else if code != 404 {
+			return err
+		}
 	}
 	if err := s.dropUserNow(ctx, d, c.User); err != nil {
 		return err
@@ -296,7 +321,7 @@ func tempUserSQL(d *app.Database, c *store.TempCredential, pw string) []string {
 	}
 	return []string{
 		fmt.Sprintf("CREATE USER '%s'@'%%' IDENTIFIED BY '%s' WITH MAX_USER_CONNECTIONS %d", c.User, pw, tempCredConns),
-		fmt.Sprintf("GRANT %s ON `%s`.* TO '%s'@'%%'", privs, db, c.User),
+		fmt.Sprintf("GRANT %s ON `%s`.* TO '%s'@'%%'", privs, myGrantName(db), c.User),
 	}
 }
 

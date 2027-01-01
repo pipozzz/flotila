@@ -77,6 +77,7 @@ func TestDevRun(t *testing.T) {
 		case "GET /api/apps/shop--prod--web":
 			io.WriteString(w, `{"app":{"id":"shop--prod--web","addons":[
 				{"addon":"shop--prod--pg","kind":"postgres","env":"DATABASE_URL"},
+				{"addon":"shop--prod--pg","kind":"postgres","env":"BLOG_URL","database":"blog"},
 				{"addon":"shop--prod--cache","kind":"redis","env":"REDIS_URL"}]}}`)
 		case "POST /api/addons/shop--prod--pg/temp-credentials":
 			b, _ := io.ReadAll(r.Body)
@@ -85,8 +86,12 @@ func TestDevRun(t *testing.T) {
 				io.WriteString(w, `{"error":"bad body `+string(b)+`"}`)
 				return
 			}
-			io.WriteString(w, `{"credential":{"user":"tmp_ann_abc123","expires":"2030-01-01T00:00:00Z"},"password":"pw",
-				"connection":{"database":"shop"}}`)
+			user, database := "tmp_ann_abc123", "shop"
+			if strings.Contains(string(b), `"database":"blog"`) {
+				user, database = "tmp_ann_def456", "blog"
+			}
+			io.WriteString(w, `{"credential":{"user":"`+user+`","expires":"2030-01-01T00:00:00Z"},"password":"pw",
+				"connection":{"database":"`+database+`"}}`)
 		case "GET /api/addons/shop--prod--pg":
 			io.WriteString(w, `{"addon":{"kind":"postgres"}}`)
 		case "GET /api/addons/shop--prod--pg/proxy":
@@ -94,7 +99,7 @@ func TestDevRun(t *testing.T) {
 			if err == nil {
 				c.Close()
 			}
-		case "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123":
+		case "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123", "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_def456":
 			w.WriteHeader(204)
 		default:
 			w.WriteHeader(404)
@@ -109,19 +114,21 @@ func TestDevRun(t *testing.T) {
 	os.WriteFile(envFile, []byte("LOCAL=yes\n"), 0o600)
 	out := filepath.Join(dir, "out")
 	err := cmdDevRun([]string{"-a", "shop/prod/web", "-ttl", "30m", "-env-file", envFile, "--",
-		"sh", "-c", `printf '%s|%s|%s' "$DATABASE_URL" "$LOCAL" "$REDIS_URL" > "$0"; exit 3`, out})
+		"sh", "-c", `printf '%s|%s|%s|%s' "$DATABASE_URL" "$LOCAL" "$REDIS_URL" "$BLOG_URL" > "$0"; exit 3`, out})
 	if ec, ok := err.(exitCode); !ok || ec != 3 {
 		t.Fatalf("err %v, want exit status 3", err)
 	}
 	b, _ := os.ReadFile(out)
 	parts := strings.Split(string(b), "|")
-	if len(parts) != 3 || !strings.HasPrefix(parts[0], "postgres://tmp_ann_abc123:pw@127.0.0.1:") || !strings.HasSuffix(parts[0], "/shop") ||
-		parts[1] != "yes" || parts[2] != "" {
+	if len(parts) != 4 || !strings.HasPrefix(parts[0], "postgres://tmp_ann_abc123:pw@127.0.0.1:") || !strings.HasSuffix(parts[0], "/shop") ||
+		parts[1] != "yes" || parts[2] != "" ||
+		!strings.HasPrefix(parts[3], "postgres://tmp_ann_def456:pw@127.0.0.1:") || !strings.HasSuffix(parts[3], "/blog") {
 		t.Errorf("command saw %q", b)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Contains(calls, "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123") {
+	if !slices.Contains(calls, "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123") ||
+		!slices.Contains(calls, "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_def456") {
 		t.Errorf("not revoked: %v", calls)
 	}
 	for _, c := range calls {
