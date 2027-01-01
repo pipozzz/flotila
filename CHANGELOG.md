@@ -13,6 +13,20 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.107.0] - 2027-01-01
+
+One command on your computer turns bare servers into a cluster.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- **`flotila cluster create HOST...`** builds a cluster over SSH from your
+  computer: installs the first server, joins the others and prints the
+  sign-in link.
+
 ## [0.106.0] - 2027-01-01
 
 Status pages, webhooks and environment schedules live in `flotila.yaml` too,

@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "builds": cmdBuilds, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
-	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "users": cmdUsers, "teams": cmdTeams, "checks": cmdChecks, "rollouts": cmdRollouts, "watches": cmdWatches, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
+	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "users": cmdUsers, "teams": cmdTeams, "checks": cmdChecks, "rollouts": cmdRollouts, "watches": cmdWatches, "nodes": cmdNodes, "cluster": cmdCluster, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "ui": cmdUI, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
 	"api":     cmdAPI,

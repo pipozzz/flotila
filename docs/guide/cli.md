@@ -1006,6 +1006,17 @@ flotila invites revoke 4f1c9a0b2e3d
 The invitee opens the link and picks a username and password, or signs in
 with single sign-on; see [invites](/guide/sign-in#invites).
 
+## A new cluster
+
+```sh
+flotila cluster create root@203.0.113.7         # one server
+flotila cluster create root@203.0.113.7 root@203.0.113.8 root@203.0.113.9 \
+  -domain admin.example.com -email ops@example.com
+```
+
+Runs [bootstrap.sh](/guide/install) on each fresh server over SSH; see
+[several servers from your computer](/guide/install#from-your-computer).
+
 ## Nodes
 
 ```sh

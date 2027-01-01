@@ -82,6 +82,29 @@ private address (`--no-registry` leaves it out). Backups: set the repository on 
 same command again with `--backup-repo …` (see
 [backups](#security-and-details) below); it keeps every other setting.
 
+### From your computer
+
+With the [CLI](/guide/cli) on your computer and SSH access to the servers,
+one command builds the whole cluster:
+
+```sh
+flotila cluster create root@203.0.113.7 root@203.0.113.8 root@203.0.113.9 \
+  -domain admin.example.com -email ops@example.com
+```
+
+It runs bootstrap.sh on the first server, joins the others and prints the
+sign-in link at the end. Nothing is installed when a server does not answer
+or the first one has no private address. After a failure, or to add servers
+later, run it again with all of them: what is done stays as it is.
+
+- The user is root or may use `sudo` without a password. Ports, keys and jump
+  hosts come from your `~/.ssh/config`.
+- Several servers need a private network between them. Give
+  `root@203.0.113.7=10.0.0.2` when a server has more than one private
+  address.
+- bootstrap.sh flags for the first server go after `--`, for example
+  `-- --no-registry`.
+
 ### Without a domain
 
 A new cluster without `--domain` gets a temporary name made from the

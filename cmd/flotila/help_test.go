@@ -48,7 +48,7 @@ func TestHelpCoversCommands(t *testing.T) {
 			t.Errorf("%s: no usage", name)
 		}
 	})
-	if n := strings.Count(overviewHelp(), "\n"); n > 90 {
+	if n := strings.Count(overviewHelp(), "\n"); n > 95 {
 		t.Errorf("flotila help has %d lines", n)
 	}
 }

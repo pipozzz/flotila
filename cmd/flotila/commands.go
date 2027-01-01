@@ -40,7 +40,7 @@ var helpGroups = []struct {
 	{"Add-ons", []string{"addon"}},
 	{"Observe", []string{"top", "metrics", "checks", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
 	{"Projects as code", []string{"projects", "export", "plan", "apply", "import", "gitops", "pipeline", "seal", "templates"}},
-	{"Cluster and access", []string{"doctor", "nodes", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
+	{"Cluster and access", []string{"cluster", "doctor", "nodes", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
 	{"Scripts and this CLI", []string{"api", "ci-token", "completion", "version", "upgrade", "help"}},
 }
 
@@ -680,6 +680,18 @@ flotila hooks -a shop/production/web create ci -tags "v*" -secret`,
 		examples: `flotila cron -a shop/production/web
 flotila cron -a shop/production/web runs cleanup -status failed -log`,
 		flags: "a=app n= status=running|succeeded|failed|lost json log", args: []string{"runs|run", ""},
+	},
+	"cluster": {
+		line:  "a new cluster on your servers, over SSH",
+		usage: "create [USER@]HOST[=PRIVATE-IP]... [-domain HOST] [-apps-domain DOMAIN] [-email ADDR] [-version V] [-- BOOTSTRAP FLAGS]",
+		about: `Runs bootstrap.sh on each fresh Debian or Ubuntu server: the first one starts
+the cluster, the others join it. Several servers need a private network; give
+HOST=PRIVATE-IP when a server has more than one private address. Ports, keys and
+jump hosts come from your ~/.ssh/config. Safe to run again, also with more
+servers.`,
+		examples: `flotila cluster create root@203.0.113.7
+flotila cluster create root@203.0.113.7 root@203.0.113.8 root@203.0.113.9 -domain admin.example.com -email ops@example.com`,
+		flags: "domain= apps-domain= email= version=", args: []string{"create", ""},
 	},
 	"users": {
 		line:  "accounts: roles, disable, delete (admin)",
