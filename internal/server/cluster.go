@@ -177,6 +177,13 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if gs, err := s.store.ListGroups(); err != nil {
+		slog.Warn("cluster: autoscaling groups", "err", err)
+	} else {
+		for i := range v.Nodes {
+			v.Nodes[i].Machine = groupMachineSeen(gs, v.Nodes[i].ID)
+		}
+	}
 	if ms, err := s.store.ListMachines(); err != nil {
 		slog.Warn("cluster: machines", "err", err)
 	} else {
@@ -315,14 +322,17 @@ func nodeDown(status string) bool {
 // removeNode forgets a node that is down (its machine was shut down or
 // lost). A running node would register again: drain it and shut it down
 // first. Servers leave Raft with their own agent, not here. A node whose
-// machine flotila made may also be up and drained: the machine is deleted
-// (?force=true: although volumes are on it).
+// machine flotila made (also an autoscaling group) may be up and drained: the
+// machine is deleted (?force=true: although volumes are on it).
 func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 	n := s.nodeByID(w, r)
 	if n == nil {
 		return
 	}
 	m, err := s.nodeMachine(n)
+	if err == nil && m == nil {
+		m, err = s.groupMachine(r.Context(), n)
+	}
 	if err != nil {
 		httpErr(w, 502, err)
 		return
@@ -345,7 +355,11 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if m != nil {
-		if err := s.deleteMachine(r.Context(), m); err != nil {
+		del := s.deleteMachine
+		if m.Group != "" {
+			del = s.deleteGroupMachine
+		}
+		if err := del(r.Context(), m); err != nil {
 			httpErr(w, 502, err)
 			return
 		}
@@ -355,7 +369,7 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	if m != nil {
+	if m != nil && m.Group == "" {
 		if err := s.store.DeleteMachine(m.Name); err != nil {
 			httpErr(w, 502, err)
 			return

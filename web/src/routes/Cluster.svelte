@@ -263,7 +263,7 @@
                   {#if n.server}<span class="rounded bg-accent/10 px-1.5 py-px text-[11px] font-medium text-accent">server</span>{/if}
                   {#if n.edge}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">edge</span>{/if}
                   {#if n.pool !== 'default'}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">pool {n.pool}</span>{/if}
-                  {#if n.machine}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="flotila made this server in the cloud account {n.machine.cloud}: removing the node deletes it">{cloudOf(n.machine)} {n.machine.type}</span>{/if}
+                  {#if n.machine}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="{n.machine.group ? `The autoscaling group ${n.machine.group}` : 'flotila'} made this server in the cloud account {n.machine.cloud}: removing the node deletes it">{cloudOf(n.machine)} {n.machine.type}</span>{/if}
                   {#if n.arch}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="CPU architecture: apps built with source.platforms run on nodes of their architectures">{n.arch}</span>{/if}
                   {#each n.devices ?? [] as d (`${d.vendor}/${d.type}/${d.model}`)}
                     <span class="rounded bg-info/10 px-1.5 py-px text-[11px] font-medium text-info" title="{d.vendor}/{d.type}: {d.healthy} of {d.count} healthy, {d.used ?? 0} in use">{d.count}× {d.model || `${d.vendor} ${d.type}`}{d.used ? ` · ${d.used} used` : ''}{d.healthy < d.count ? ` · ${d.count - d.healthy} unhealthy` : ''}</span>
@@ -392,7 +392,8 @@
   {#if !removeOf?.id}
     <p>It has not joined the cluster. Its server at {removeOf && cloudOf(removeOf)} is deleted.</p>
   {:else if removeOf.machine}
-    <p>The node leaves the cluster and its server at {cloudOf(removeOf.machine)} ({removeOf.machine.type}, {removeOf.machine.location}) is deleted with everything on its disk.</p>
+    <p>The node leaves the cluster and its server at {cloudOf(removeOf.machine)} ({[removeOf.machine.type, removeOf.machine.location].filter(Boolean).join(', ')}) is deleted with everything on its disk.</p>
+    {#if removeOf.machine.group}<p class="mt-2 text-muted">The autoscaling group {removeOf.machine.group} made it and may make another one while it is on.</p>{/if}
   {:else}
     <p>flotila forgets the node: it is down and its app instances have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
   {/if}

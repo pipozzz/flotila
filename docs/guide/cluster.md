@@ -494,9 +494,12 @@ Drain the node, shut the machine down, and once it shows as down,
 servers leave Raft through their own agent (`nomad server force-leave`),
 not here.
 
-A node whose server [flotila made](#in-a-cloud-account) need not be shut down:
+A node whose server [flotila made](#in-a-cloud-account), also one of an
+[autoscaling group](autoscaling.md), need not be shut down:
 once it is drained, **Remove and delete its server…** in its menu deletes the
 server in the cloud account and forgets the node. When volumes of add-ons or
 apps are on it, flotila refuses until you move them or confirm that the data
 may go. From the CLI: `flotila nodes drain NODE`, then `flotila nodes remove
-NODE` (`-force` with the data).
+NODE` (`-force` with the data). An autoscaling group deletes servers only
+while it is on; by hand this works also when it is off. A group that is on
+makes another server if it needs one.

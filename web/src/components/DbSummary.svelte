@@ -75,6 +75,7 @@
   const total = $derived(vols ? (vols.volumes ?? []).reduce((n, v) => n + (v.bytes ?? 0), 0) : 0)
   const measured = $derived(vols ? (vols.volumes ?? []).some((v) => v.bytes != null) : false)
   const growth = $derived(vols ? (vols.volumes ?? []).reduce((n, v) => n + (v.growth_per_day ?? 0), 0) : 0)
+  const redis = $derived(['redis', 'valkey'].includes(db?.kind)) // all data in memory: its size is the memory
   const quotaGB = $derived(quota?.quota?.volume_gb ?? 0)
   const usedPct = $derived(quotaGB && quota?.reserved?.volume_bytes != null ? Math.round((100 * quota.reserved.volume_bytes) / (quotaGB * 2 ** 30)) : null)
 
@@ -148,6 +149,9 @@
     {:else}
       <p><span class="font-medium tabular-nums">{bytes(total)}</span>{#if growth}<span class="ml-1.5 text-[12px] tabular-nums {growth > 0 ? 'text-warn' : 'text-muted'}">{growth > 0 ? '+' : '−'}{bytes(Math.abs(growth))}/day</span>{/if}</p>
       {#if quotaGB}<p class="text-[12px] {usedPct >= 90 ? 'text-warn' : 'text-muted'}">project {usedPct ?? '?'}% of {quotaGB} GB</p>{/if}
+    {/if}
+    {#if db?.memory_mb || redis}
+      <p class="text-[12px] text-muted">{#if db?.memory_mb}{db.memory_mb} MB memory{:else}default memory{/if}{#if redis}{' '}· {db.redis?.maxmemory ? `data limit ${db.redis.maxmemory}` : 'no data limit'}{/if}{#if can.deploy(id)}{' '}· <a class="text-accent hover:underline" href={`${href.editDB(id)}?section=size`}>change</a>{/if}</p>
     {/if}
     </dd>
   </div>

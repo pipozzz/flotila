@@ -210,7 +210,8 @@ that in mind.
 
 Without a limit redis grows until the container's memory (`memory_mb`)
 is used up and is killed. Set redis's own limit and what it does when the
-data reaches it in the database's settings, or in the API:
+data reaches it right under the memory in the add-on's form (*change* next to
+the size on its page), or in the API:
 
 ```json
 {"kind": "redis", "memory_mb": 256, "redis": {"maxmemory": "200mb", "maxmemory_policy": "allkeys-lru"}}

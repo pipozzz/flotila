@@ -160,6 +160,44 @@ func TestNodeHetzner(t *testing.T) {
 	}
 }
 
+// A server of an autoscaling group that is off goes by hand too.
+func TestRemoveNodeOfGroup(t *testing.T) {
+	hz := newHetznerFake(t)
+	s, f := nodeCloudServer(t, "10.0.0.2")
+	g := &store.ScalingGroup{Name: "workers", Cloud: "hz", NodePool: "default",
+		Status:   store.GroupStatus{Nodes: []store.GroupNode{{Name: "workers-3f2a1c", NodeID: "n1", ServerID: "77", ServerType: "cx23"}}},
+		Removing: []store.Removal{{Name: "workers-3f2a1c", NodeID: "n1", ServerID: "77"}}}
+	if err := s.store.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if m := groupMachineSeen([]*store.ScalingGroup{g}, "n1"); m == nil || m.Group != "workers" || m.ID != "77" || groupMachineSeen([]*store.ScalingGroup{g}, "n2") != nil {
+		t.Errorf("seen: %+v", m)
+	}
+	// Named like the group's servers, but the cloud does not know it.
+	f.node = &api.Node{ID: "n1", Name: "workers-3f2a1c", Status: "ready", SchedulingEligibility: "ineligible"}
+	if code, raw := removeNodeCall(s, "?force=true"); code != 409 || f.purged {
+		t.Errorf("not the group's: %d %s", code, raw)
+	}
+	hz.servers["77"] = map[string]any{"id": 77, "name": "workers-3f2a1c", "private_net": []any{}}
+	f.node.SchedulingEligibility = "eligible"
+	if code, raw := removeNodeCall(s, ""); code != 409 || !strings.Contains(raw, "drain it first") {
+		t.Errorf("eligible: %d %s", code, raw)
+	}
+	f.node.SchedulingEligibility, f.volumes = "ineligible", 1
+	if code, raw := removeNodeCall(s, ""); code != 409 || !strings.Contains(raw, "1 volumes") || hz.servers["77"] == nil {
+		t.Errorf("volumes: %d %s", code, raw)
+	}
+	f.volumes = 0
+	n := len(hz.servers)
+	if code, raw := removeNodeCall(s, ""); code != 204 || hz.servers["77"] != nil || len(hz.servers) != n-1 || !f.purged {
+		t.Errorf("remove: %d %s", code, raw)
+	}
+	g, err := s.store.GetGroup("workers")
+	if err != nil || len(g.Removing)+len(g.Status.Nodes) != 0 || len(g.Events) != 1 || !strings.Contains(g.Events[0].Message, "by hand") {
+		t.Errorf("group: %+v %v", g, err)
+	}
+}
+
 func TestNodeDigitalOceanNeverJoined(t *testing.T) {
 	f := dotest.New()
 	ts := httptest.NewServer(f)

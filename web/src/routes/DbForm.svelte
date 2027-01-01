@@ -221,6 +221,7 @@
       loading = false
       // ?section=: the database page's links; "Turn on backups" turns them on.
       if (section === 'backup') { backupOn = true; tick().then(() => { const el = document.getElementById('d-sch'); el?.scrollIntoView({ block: 'center' }); el?.focus() }) }
+      if (section === 'size') tick().then(() => { const el = document.getElementById('d-mem'); el?.scrollIntoView({ block: 'center' }); el?.focus() })
       if (section === 'ha') tick().then(() => { const el = document.getElementById('d-ha'); el?.scrollIntoView({ block: 'center' }); el?.focus() })
     }).catch((e) => { loadError = e; loading = false })
   }
@@ -356,7 +357,7 @@
   // rest is folded into groups that open by themselves when the stored
   // database sets something in them.
   let dbOpen = $state({ retention: false, extensions: false, pooler: false, config: false, security: false, updates: false, placement: false })
-  const dbErrKeys = { config: ['maxmemory', 'slowms', 'maint', 'params'], updates: ['refresh', 'refreshSchedule', 'updCron', 'updDuration'] }
+  const dbErrKeys = { config: ['slowms', 'maint', 'params'], updates: ['refresh', 'refreshSchedule', 'updCron', 'updDuration'] }
   function dbSet(g) {
     const out = []
     const add = (on, l) => { if (on) out.push(l) }
@@ -364,7 +365,7 @@
     else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
     else if (g === 'pooler') add(kind === 'postgres' && poolOn, 'on')
     else if (g === 'config') {
-      add(redisLike(kind) && (maxmemory.trim() || maxPolicy), 'memory limit'); add(kind === 'mongodb' && slowms.trim(), 'profiler')
+      add(kind === 'mongodb' && slowms.trim(), 'profiler')
       add(paramKinds.includes(kind) && params.some((p) => p.name), 'parameters'); add(insightKinds.includes(kind) && insights !== (kind !== 'mariadb'), insights ? 'insights on' : 'insights off'); add(kind === 'postgres' && maintOn, 'maintenance')
     } else if (g === 'security') { add(rotateKinds.includes(kind) && !replicas && rotateOn, 'password rotation'); add(maskKinds.includes(kind) && masking.length, 'masking') }
     else if (g === 'updates') { add(!updOff && updMinor !== 'off', `updates: ${updMinor}`); add(!noBackup && refreshOn, 'refresh') }
@@ -376,7 +377,7 @@
     const it = (key, label, where, target, keywords = '', grp = '', when = true) => { if (when) out.push({ key, label, where, target, keywords, grp }) }
     it('name', 'Name', 'Engine', 'd-name', 'database name')
     it('ver', 'Version (image tag)', 'Engine', 'd-ver', 'version tag image')
-    it('mem', 'Memory', 'Engine', 'd-mem', 'size ram mb')
+    it('mem', 'Memory', 'Engine', 'd-mem', 'size ram mb storage')
     const bk = !noBackup, r = 'Backups · Retention and recovery'
     it('bk', 'Back up', 'Backups', 'd-bk', 'backup restic', '', bk)
     it('sch', 'Backup schedule', 'Backups', 'd-sch', 'cron backup', '', bk && backupOn)
@@ -394,8 +395,8 @@
     it('fo', 'Automatic failover', 'High availability', 'd-failover', 'failover promote ha', '', replicaKind && !mongoSet && replicas > 0)
     it('pooler', 'Connection pooler', 'More settings · Connection pooler', 'd-pool-on', 'pgbouncer pool connections', 'pooler', pg)
     const c = 'More settings · Configuration and insights'
-    it('maxmem', 'maxmemory', c, 'd-maxmem', 'memory limit eviction', 'config', redisLike(kind))
-    it('maxpol', 'maxmemory-policy', c, 'd-maxpol', 'eviction lru lfu policy', 'config', redisLike(kind))
+    it('maxmem', 'Data limit (maxmemory)', 'Engine', 'd-maxmem', 'memory limit eviction size storage', '', redisLike(kind))
+    it('maxpol', 'When the limit is reached (maxmemory-policy)', 'Engine', 'd-maxpol', 'eviction lru lfu policy', '', redisLike(kind))
     it('slowms', 'Slow operation threshold', c, 'd-slowms', 'profiler slowms', 'config', kind === 'mongodb')
     it('params', 'Configuration parameters', c, 'd-params-add', 'params work_mem shared_buffers max_connections settings', 'config', paramKinds.includes(kind))
     it('ins', 'Query insights', c, 'd-insights', 'pg_stat_statements performance_schema', 'config', insightKinds.includes(kind))
@@ -483,8 +484,20 @@
         <SizePresetPicker id="d-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={cpu || 500} mem={memory} onpick={(p) => { cpu = p.cpu; memory = p.memory_mb }} label="{dbNoun(kind) === 'service' ? 'Service' : 'Database'} size" />
       </div>
       <Field label="CPU" id="d-cpu" hint="Reserved."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
-      <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
+      <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : redisLike(kind) ? `${dbKind[kind].label} keeps all its data in memory: this is how much fits.` : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
+      {#if redisLike(kind)}
+        <Field label="Data limit (maxmemory)" id="d-maxmem" optional error={err('maxmemory')} hint="E.g. 200mb, below the memory. Empty: {kind} grows until the memory is used up and is killed.">
+          <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
+        </Field>
+        <Field label="When the limit is reached" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
+          <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>
+            <option value="">default (noeviction)</option>
+            {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
+          </select>
+        </Field>
+      {/if}
     </div>
+    <p class="mt-4 max-w-xl text-[12.5px] text-muted">{#if redisLike(kind)}On disk it keeps only a copy of the data for a restart.{:else}Storage has no size to set.{/if} The volume grows with the data, up to the free disk of its machine.{#if redisLike(kind) && editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0}{' '}<span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
   </section>
 
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-ha">
@@ -703,24 +716,7 @@
       </FormGroup>
       {/if}
       {#if paramKinds.includes(kind)}
-      <FormGroup id="g-db-config" title="Configuration and insights" icon="settings" sub={'Engine parameters, memory limit, profiler, query insights, scheduled maintenance'} set={dbSet('config')} error={tried && !!(errors.maxmemory || errors.slowms || errors.maint || errors.params)} cols={false} divided bind:open={dbOpen.config}>
-        {#if redisLike(kind)}
-          <div>
-            <p class="text-[14px] font-medium">Memory limit</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0}{' '}<span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
-            <div class="mt-4 grid gap-5 sm:grid-cols-2">
-              <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for {kind} itself.">
-                <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
-              </Field>
-              <Field label="maxmemory-policy" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
-                <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>
-                  <option value="">default (noeviction)</option>
-                  {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
-                </select>
-              </Field>
-            </div>
-          </div>
-        {/if}
+      <FormGroup id="g-db-config" title="Configuration and insights" icon="settings" sub={'Engine parameters, profiler, query insights, scheduled maintenance'} set={dbSet('config')} error={tried && !!(errors.slowms || errors.maint || errors.params)} cols={false} divided bind:open={dbOpen.config}>
         {#if kind === 'mongodb'}
           <div>
             <p class="text-[14px] font-medium">Profiler</p>

@@ -449,7 +449,7 @@ POST   /api/cluster/join         {"pool","edge"} → {"command","expires","legac
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
-DELETE /api/cluster/nodes/{id}   remove a node that is down (admin); one whose "machine" flotila made also when
+DELETE /api/cluster/nodes/{id}   remove a node that is down (admin); one whose "machine" flotila or an autoscaling group ("group") made also when
                                  drained, and the machine is deleted (409 while volumes are on it; ?force=true)
 GET    /api/cluster/clouds/{name}  what a cloud account has for a new node: provider, network, locations,
                                  location (suggested), types [{name, cores, memory_gb, disk_gb, prices}], ssh_keys (admin)

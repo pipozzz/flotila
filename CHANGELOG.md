@@ -31,6 +31,11 @@ an app can take the add-ons that only it uses with it.
 
 ### Changed
 
+- The size of a Redis or Valkey is where one looks for it: the data limit
+  (`maxmemory`) and what happens when it is reached stand right under the memory
+  in the form, not in a folded group, and the add-on's page shows both under
+  *Size* with a link to change them. The form also says that a volume has no size
+  to set.
 - The Uptime Kuma template installs version 2 (`2.0.0`), with ping monitors that
   work and 512 MB of memory. An app made from the template before is offered the
   update and keeps its monitors, sign-in and history: the first start of version 2
@@ -39,6 +44,11 @@ an app can take the add-ons that only it uses with it.
 
 ### Fixed
 
+- A server that an autoscaling group made can be removed by hand: drain the
+  node, then **Remove and delete its server…** in its menu on the Cluster page
+  or `flotila nodes remove NODE`. Until now only the group itself could delete
+  it, so the servers of a group that was turned off stayed and kept costing
+  money.
 - Opening and saving an app's form broke a command that holds quotes, such as
   the multi-line start scripts of templates (Sure, among others): it was cut
   apart at the quotes and the app stopped starting. Commands now survive the

@@ -5718,7 +5718,7 @@ const cluster = {
     mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
     mkNode(2, { edge: true }),
     mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
-    mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
+    mkNode(4, { name: 'workers-a3f9c1', machine: { name: 'workers-a3f9c1', cloud: 'production', provider: 'hetzner', id: '58212301', type: 'cax31', location: '', group: 'workers' }, pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
     mkNode(6, { name: 'gpu-l4-1', pool: 'default', server: false, cpu: 15800, memory_mb: 63000, cpu_used: 1000, memory_used_mb: 8192, allocs: 1,
       devices: [{ vendor: 'nvidia', type: 'gpu', model: 'NVIDIA L4', count: 2, healthy: 2, used: 1 }] }),
     mkNode(5, { name: 'nbg1-old', status: 'down', agent: undefined, cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
