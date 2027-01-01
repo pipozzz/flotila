@@ -219,6 +219,9 @@ func (s *Store) PutRawSpec(v *api.Variable, spec string) error {
 func (s *Store) AppPaths() ([]string, error) { return s.paths(appPrefix) }
 func (s *Store) DBPaths() ([]string, error)  { return s.paths(dbPrefix) }
 
+func (s *Store) ProjectPaths() ([]string, error)          { return s.paths(projectPrefix) }
+func (s *Store) TemplateRegistryPaths() ([]string, error) { return s.paths(templateRegistryPrefix) }
+
 func (s *Store) paths(prefix string) ([]string, error) {
 	metas, _, err := s.c.Variables().PrefixList(prefix, nil)
 	if err != nil {

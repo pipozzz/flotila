@@ -30,6 +30,62 @@ const (
 // Registries are an admin's: private networks allowed (netguard).
 var templateHTTP = netguard.Private.Client(20 * time.Second)
 
+// The official registry (github.com/pipozzz/flotila-templates): the built-in
+// templates and many more, its index signed by its CI. The UI adds the same
+// one (web/src/lib/registries.js, compared by a test).
+const (
+	officialRegistryName = "official"
+	officialRegistryURL  = "https://github.com/pipozzz/flotila-templates"
+	officialRegistryRef  = "main"
+	officialRegistryKey  = "qhGru9XXLsTEfC0nfHoO2oM6Dyjyk4pvogNY3nQ5iTc="
+	// registryRetry: a failed refresh is tried again after this long (or
+	// after refresh_hours when that is sooner).
+	registryRetry = time.Hour
+)
+
+// isOfficialRegistry: the official repository, under any name or ref.
+func isOfficialRegistry(r *store.TemplateRegistry) bool {
+	u := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(r.URL), "/"), ".git"))
+	u = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+	return strings.TrimPrefix(u, "www.") == strings.TrimPrefix(officialRegistryURL, "https://")
+}
+
+// seedOfficialRegistry gives a cluster that was just installed the official
+// registry; the background loop fetches it. Called only for data that never
+// had a schema version, so an upgrade neither adds it nor brings a removed
+// one back. What bootstrap.sh stores before the first start (the apps
+// domain, join keys) does not make a cluster an old one; users, projects,
+// apps and add-ons do.
+func (s *Server) seedOfficialRegistry() error {
+	if s.dev {
+		return nil
+	}
+	has, err := s.store.HasUsers()
+	if err != nil || has {
+		return err
+	}
+	for _, list := range []func() ([]string, error){s.store.ProjectPaths, s.store.AppPaths, s.store.DBPaths, s.store.TemplateRegistryPaths} {
+		if l, err := list(); err != nil || len(l) > 0 {
+			return err
+		}
+	}
+	slog.Info("template registries: new cluster, adding the official one", "url", officialRegistryURL)
+	return s.store.PutTemplateRegistry(&store.TemplateRegistry{Name: officialRegistryName, URL: officialRegistryURL, Ref: officialRegistryRef,
+		PublicKey: officialRegistryKey, RefreshHours: defaultRegistryRefreshHours})
+}
+
+// registryDue: whether the background loop refreshes it now.
+func registryDue(r *store.TemplateRegistry, now time.Time) bool {
+	if r.RefreshHours <= 0 {
+		return false
+	}
+	every := time.Duration(r.RefreshHours) * time.Hour
+	if r.Error != "" {
+		every = min(every, registryRetry)
+	}
+	return now.Sub(r.CheckedAt) >= every
+}
+
 var registryRefreshMu sync.Mutex // one refresh at a time on this replica
 
 type tplRegistryBody struct {
@@ -118,13 +174,27 @@ func (s *Server) putTemplateRegistry(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteTemplateRegistry(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if _, err := s.store.GetTemplateRegistry(name); err != nil {
+	reg, err := s.store.GetTemplateRegistry(name)
+	if err != nil {
 		httpErr(w, 404, err)
 		return
 	}
 	if err := s.store.DeleteTemplateRegistry(name); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if isOfficialRegistry(reg) {
+		// The admin decided: the setup checklist does not ask for it again.
+		mark := store.SetupMark{At: time.Now().UTC(), By: who(r).Name}
+		if _, err := s.store.UpdateSetup(func(st *store.Setup) error {
+			if st.Skipped == nil {
+				st.Skipped = map[string]store.SetupMark{}
+			}
+			st.Skipped["templates"] = mark
+			return nil
+		}); err != nil {
+			slog.Warn("template registry removed: setup step", "err", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -244,6 +314,8 @@ func (s *Server) refreshTemplateRegistry(ctx context.Context, reg *store.Templat
 // TemplateRegistries runs on every replica; the lease holder refreshes the
 // registries whose refresh_hours have passed since their last attempt.
 func (s *Server) TemplateRegistries(ctx context.Context, every time.Duration) {
+	// At the start too: a new cluster's gallery fills right away.
+	s.loopRun("template-registries", func() { s.templateRegistriesOnce(ctx, time.Now().UTC()) })
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -269,7 +341,7 @@ func (s *Server) templateRegistriesOnce(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, r := range regs {
-		if r.RefreshHours > 0 && now.Sub(r.CheckedAt) >= time.Duration(r.RefreshHours)*time.Hour {
+		if registryDue(r, now) {
 			s.refreshTemplateRegistry(ctx, r)
 		}
 	}

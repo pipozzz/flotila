@@ -13,16 +13,28 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- Nothing. Existing clusters do not get the official template registry by
+  upgrading: the setup checklist offers it as a new step, which can be skipped.
+
 ### Added
 
 - **Never blocked** on Edge → CrowdSec: addresses and ranges CrowdSec leaves
   alone, with *Add my address*; saving lifts their bans (#1022).
+- A new cluster has the
+  [official template registry](https://flotila.dev/guide/templates#the-official-registry)
+  from the start: over 200 templates more than the built-in ones, fetched from
+  GitHub once a day with the signature checked. Removing it stops the requests,
+  and an upgrade does not bring it back (#1055).
 
 ### Changed
 
 - CrowdSec no longer bans an address for a few 403 or 404 answers on admin
   pages (`http-admin-interface-probing`): setting up an app's own admin page
   did that. The Local API and the agents restart once after the upgrade.
+- A failed refresh of a template registry is tried again after an hour instead
+  of a whole `refresh_hours`.
 
 ## [0.119.0] - 2027-01-01
 

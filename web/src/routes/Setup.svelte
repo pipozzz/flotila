@@ -28,6 +28,7 @@
   import { setup, loadSetup, patchSetup } from '../lib/setup.svelte.js'
   import { sys, loadSystem } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { OFFICIAL } from '../lib/registries.js'
   import { tick } from 'svelte'
 
   let { step = undefined } = $props()
@@ -53,7 +54,21 @@
     notifications: 'Where failed deploys, failed backups and alerts are sent, so problems do not wait for someone to look.',
     registry: 'Where images built from git repositories and local directories are pushed. Apps from ready-made images do not need it.',
     apps_domain: 'A domain of the cluster, such as apps.example.com: every web app without a domain of its own gets a name under it, with a certificate, and needs no DNS work. One wildcard DNS record points at the edge.',
+    templates: 'flotila has a few templates built in. The official registry adds over 200 more (databases, analytics, chat, automation) and updates them between releases. flotila downloads it from GitHub once a day and checks its signature; nothing about the cluster is sent.',
     first_app: 'A ready-made app from a template (Ghost, Uptime Kuma, n8n and more, with their database) or any Docker image. Apps live in a project\'s environments (production, staging); flotila creates the project with it.',
+  }
+
+  // The official template registry: added as the Templates page would.
+  let tplBusy = $state(false)
+  async function addOfficial() {
+    tplBusy = true
+    try {
+      const { name, ...body } = OFFICIAL
+      const r = await api.putTemplateRegistry(name, body)
+      if (r.error) toast(`Added, but not fetched yet: ${r.error}`, 'bad')
+      else toast(`${r.templates} templates added`)
+      await loadSetup()
+    } catch (e) { toast(e.message, 'bad') } finally { tplBusy = false }
   }
 
   function open(id) { go(href.setup(id === current ? '' : id)) }
@@ -354,6 +369,12 @@
 
               {:else if s.id === 'apps_domain'}
                 <AppsDomain embedded onsaved={loadSetup} />
+
+              {:else if s.id === 'templates'}
+                <div class="mt-3 flex flex-wrap gap-2">
+                  {#if s.state !== 'done'}<button type="button" class="btn-primary h-9" disabled={tplBusy} onclick={addOfficial}><Icon name="shield" class="size-3.5" />{tplBusy ? 'Fetching…' : 'Add the official registry'}</button>{/if}
+                  <a class="btn-outline h-9" href={href.templates()}>Templates</a>
+                </div>
 
               {:else if s.id === 'first_app'}
                 {#if s.state === 'done'}

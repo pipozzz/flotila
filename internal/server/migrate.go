@@ -131,6 +131,11 @@ func (s *Server) runMigrations(sc *store.Schema, takeover bool) error {
 		sc.Backup = name
 		slog.Info("schema: backup", "name", name, "records", n)
 	}
+	if from == 0 {
+		if err := s.seedOfficialRegistry(); err != nil {
+			return fmt.Errorf("schema: official template registry: %w", err)
+		}
+	}
 	for _, m := range migrations[sc.Version:] {
 		slog.Info("schema: migrating", "to", m.to, "step", m.name)
 		if err := m.run(s); err != nil {

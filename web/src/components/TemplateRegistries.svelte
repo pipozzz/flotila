@@ -13,6 +13,7 @@
   import { ago } from '../lib/format.js'
   import { nameError } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { OFFICIAL } from '../lib/registries.js'
 
   let { onchange = () => {} } = $props()
 
@@ -38,9 +39,6 @@
 
   const short = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
 
-  // The official registry: the built-in templates and new ones between
-  // releases, signed by flotila's CI (github.com/pipozzz/flotila-templates).
-  const OFFICIAL = { name: 'official', url: 'https://github.com/pipozzz/flotila-templates', ref: 'main', public_key: 'qhGru9XXLsTEfC0nfHoO2oM6Dyjyk4pvogNY3nQ5iTc=', refresh_hours: 24 }
   const hasOfficial = $derived((regs ?? []).some((r) => r.name === OFFICIAL.name || short(r.url) === short(OFFICIAL.url)))
   function openOfficial() { ed = { isNew: true, ...OFFICIAL }; tried = false; open = true }
   function openNew() { ed = { isNew: true, name: '', url: '', ref: '', public_key: '', refresh_hours: 24 }; tried = false; open = true }

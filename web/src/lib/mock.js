@@ -1,6 +1,7 @@
 // Demo fixtures, shaped exactly like the real responses (see docs/reference/api.md).
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
 import { isDemo } from './demo.js'
+import { OFFICIAL } from './registries.js'
 import { toYAML } from "./yaml.js"
 import { allows, validLicenseID } from "./licenses.js"
 import { strength } from "./password.js"
@@ -4241,7 +4242,7 @@ function templateRegistriesMock(method, p, body) {
   const m = p.match(/^\/api\/template-registries\/([^/]+)(\/refresh)?$/) ?? fail(404, 'not found')
   const name = decodeURIComponent(m[1])
   const i = templateRegistries.findIndex((r) => r.name === name)
-  if (method === 'DELETE') { if (i < 0) fail(404, 'no such registry'); templateRegistries.splice(i, 1); return null }
+  if (method === 'DELETE') { if (i < 0) fail(404, 'no such registry'); if (templateRegistries[i].name === 'official') setupRec.skipped.templates = { at: new Date().toISOString(), by: me.name }; templateRegistries.splice(i, 1); return null }
   if (m[2]) {
     if (i < 0) fail(404, 'no such registry')
     Object.assign(templateRegistries[i], { checked_at: new Date().toISOString(), refreshed_at: new Date().toISOString(), error: undefined })
@@ -4253,6 +4254,7 @@ function templateRegistriesMock(method, p, body) {
   // A demo cannot fetch: a new registry reports what a real one would.
   const r = { name, url: body.url, ref: body.ref || undefined, public_key: body.public_key || undefined, refresh_hours: body.refresh_hours ?? 24,
     checked_at: new Date().toISOString(), templates: 0, error: 'GET ' + body.url.replace(/\/$/, '') + '/index.json: 404 Not Found (the demo has no network)' }
+  if (r.url === OFFICIAL.url) Object.assign(r, { templates: 2, error: undefined, signed: true, refreshed_at: r.checked_at })
   if (i >= 0) templateRegistries[i] = { ...templateRegistries[i], ...r, error: templateRegistries[i].url === r.url ? undefined : r.error, templates: templateRegistries[i].url === r.url ? templateRegistries[i].templates : 0 }
   else templateRegistries.push(r)
   return structuredClone(templateRegistries.find((x) => x.name === name))
@@ -10171,7 +10173,7 @@ function setupMock(method, p, body) {
   // "project" (a first project) of earlier releases became first_app.
   const alias = (id) => (id === 'project' ? 'first_app' : id)
   if (method === 'PATCH') {
-    const ids = ['admin', 'first_app', 'backups', 'notifications', 'registry', 'apps_domain']
+    const ids = ['admin', 'first_app', 'backups', 'notifications', 'registry', 'apps_domain', 'templates']
     if (!body?.steps && body?.dismissed === undefined) fail(422, 'nothing to change: {"steps": {"backups": "skipped"}} or {"dismissed": true}')
     for (const [raw, state] of Object.entries(body.steps ?? {})) {
       const id = alias(raw)
@@ -10190,9 +10192,10 @@ function setupMock(method, p, body) {
     backups: [!!backupRepo.configured, backupRepo.configured ? backupRepo.repository : 'no repository: scheduled backups fail'],
     notifications: [channels.length > 0, channels.length ? channels.map((c) => c.name).sort().join(', ') : 'no channel: failures and alerts reach nobody'],
     registry: [!!(regMock.address || regMock.domain), regMock.address || regMock.domain || 'none: apps run images only (no git or local builds)'],
+    templates: [templateRegistries.some((r) => r.name === 'official'), templateRegistries.some((r) => r.name === 'official') ? '2 templates' : 'only the built-in ones'],
     apps_domain: [!!appsDomainMock, appsDomainMock ? '*.' + appsDomainMock.domain : 'none: every web app needs its own domain and DNS record'],
   }
-  const titles = { admin: ['Admin account', 'start'], first_app: ['Deploy your first app', 'start'], backups: ['Backup repository', 'production'], notifications: ['Notification channel', 'production'], registry: ['Build registry', 'production'], apps_domain: ['Apps domain', 'production'] }
+  const titles = { admin: ['Admin account', 'start'], first_app: ['Deploy your first app', 'start'], backups: ['Backup repository', 'production'], notifications: ['Notification channel', 'production'], registry: ['Build registry', 'production'], apps_domain: ['Apps domain', 'production'], templates: ['Official templates', 'production'] }
   const steps = Object.entries(titles).map(([id, [title, group]]) => {
     const [done, detail] = facts[id]
     const skipped = setupRec.skipped[id]
@@ -10204,13 +10207,13 @@ function setupMock(method, p, body) {
 
 // ---- ?mock&fresh: a cluster just installed ----
 // No projects, apps, databases, autoscaling groups, cloud accounts,
-// approvals, access requests, custom templates or template registries,
+// approvals, access requests, custom templates,
 // rollouts, watches, uptime checks, status pages, on-call, invites,
 // teams and the like (the pages' empty states), and no optional
 // part set up: the sidebar shows the "No projects yet"
 // state and leaves out Logs, Traces, Approvals, Access and Autoscaling
 // (the command palette still lists them). Plain ?mock is a cluster with everything set up.
-if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys, customTemplates, templateRegistries,
+if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys, customTemplates,
   rollouts, watches, checksMock, statusPagesMock, oncallSchedules, oncallPolicies, oncallIncidents, inboundEndpoints, silences,
   invites, teams, auditSinks, logDrains, nodeMaint, ssoProviders, gitConns, secretStores, githubApps, registries, envScheds]) list.splice(0)
 // Nobody has an account: the login opens on the install token and the

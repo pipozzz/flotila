@@ -332,7 +332,7 @@ shown as `upstream` (`flotila/template-upstream/<registry>`, logos through
 `GET /api/template-logos/{registry}/{template}` from memory,
 `templates/upstream.go`, `server/templatelogos.go`), refs `registry:name`, a registry template
 replaces a built-in one of the same name; `templates/registry.go`,
-`server/templateregistries.go`, `flotila templates index|keygen`; `#/templates?deploy=<ref>` opens Use… for a template, linked from the official registry's website pipozzz.github.io/flotila-templates); `flotila.yaml`
+`server/templateregistries.go`, `flotila templates index|keygen`; a new cluster gets the official one (`seedOfficialRegistry` in `runMigrations` from schema 0 without users, projects, apps, add-ons; upgrades never add it, setup step `templates`, `lib/registries.js`); `#/templates?deploy=<ref>` opens Use… for a template, linked from the official registry's website pipozzz.github.io/flotila-templates); `flotila.yaml`
 export/plan/apply (GitOps: a project follows the file in a repository
 of a GitHub/GitLab/Gitea connection or a URL, planned on push and every
 interval, applied in mode apply as `gitops:<project>`, drift reported,
