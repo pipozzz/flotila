@@ -2652,6 +2652,15 @@ function sharedRepo() {
   const [, endpoint, bucket] = (backupRepo.repository ?? '').match(/^s3:(https:\/\/[^/]+)\/([^/]+)/) ?? []
   return bucket ? { endpoint, bucket } : { reason: 'the cluster has no backup repository yet (System page)' }
 }
+// What a cloud account has for a machine flotila makes (storagecloud.go).
+function cloudOffer(name, minGB) {
+  const a = clouds.find((c) => c.name === name) ?? fail(404, 'no such cloud account')
+  if (a.provider === 'digitalocean') return { provider: 'digitalocean', network: 'cluster-fra1', location: 'fra1', locations: [{ name: 'fra1', title: 'Frankfurt 1', nodes: 3 }], ssh_keys: doOptions.ssh_keys.map((k) => k.name),
+    types: doOptions.sizes.filter((t) => t.vcpus >= 2 && t.memory >= minGB && t.regions.includes('fra1')).map((t) => ({ name: t.slug, cores: t.vcpus, memory_gb: t.memory, disk_gb: t.disk, prices: { fra1: t.price_monthly }, currency: 'USD' })) }
+  return { provider: 'hetzner', network: 'cluster', location: 'nbg1', ssh_keys: cloudOptions.ssh_keys.map((k) => k.name),
+    locations: [{ name: 'nbg1', title: 'Nuremberg', nodes: 3 }, { name: 'fsn1', title: 'Falkenstein' }, { name: 'hel1', title: 'Helsinki' }],
+    types: cloudOptions.server_types.filter((t) => t.memory >= minGB).map((t) => ({ name: t.name, cores: t.cores, memory_gb: t.memory, disk_gb: t.disk, prices: t.monthly_prices, currency: 'EUR' })).sort((x, y) => x.prices.nbg1 - y.prices.nbg1) }
+}
 function sharedStorageMock(method, p, body, query) {
   if (me.role !== 'admin') fail(403, 'forbidden')
   const part = p.split('?')[0].split('/').slice(3), force = p.includes('force=true')
@@ -2662,12 +2671,7 @@ function sharedStorageMock(method, p, body, query) {
   if (!shared) { if (method === 'GET') return { configured: false, repository: sharedRepo() }; fail(404, 'shared storage is not set up') }
   const age = (h) => Date.now() - h.since, up = shared.hosts.filter((h) => age(h) > 12000)
   if (part[0] === 'clouds') {
-    const a = clouds.find((c) => c.name === part[1]) ?? fail(404, 'no such cloud account')
-    if (a.provider === 'digitalocean') return { provider: 'digitalocean', network: 'cluster-fra1', location: 'fra1', locations: [{ name: 'fra1', title: 'Frankfurt 1', nodes: 3 }], ssh_keys: doOptions.ssh_keys.map((k) => k.name),
-      types: doOptions.sizes.filter((t) => t.vcpus >= 2 && t.memory >= 4 && t.regions.includes('fra1')).map((t) => ({ name: t.slug, cores: t.vcpus, memory_gb: t.memory, disk_gb: t.disk, prices: { fra1: t.price_monthly }, currency: 'USD' })) }
-    return { provider: 'hetzner', network: 'cluster', location: 'nbg1', ssh_keys: cloudOptions.ssh_keys.map((k) => k.name),
-      locations: [{ name: 'nbg1', title: 'Nuremberg', nodes: 3 }, { name: 'fsn1', title: 'Falkenstein' }, { name: 'hel1', title: 'Helsinki' }],
-      types: cloudOptions.server_types.map((t) => ({ name: t.name, cores: t.cores, memory_gb: t.memory, disk_gb: t.disk, prices: t.monthly_prices, currency: 'EUR' })).sort((x, y) => x.prices.nbg1 - y.prices.nbg1) }
+    return cloudOffer(part[1], 4)
   }
   if (part[2] === 'primary') {
     const h = up.find((h) => h.name === part[1]) ?? fail(409, `${part[1]} is not a standby that has every change`)
@@ -5683,6 +5687,13 @@ const mkNode = (i, o) => ({ id: `node-${i}`, name: `fsn1-${i}`, address: `10.0.0
   status: 'ready', eligible: true, server: i <= 3, edge: false, nomad_version: '2.1.1', consul_version: '2.1.1', docker_version: '29.1.3', docker_healthy: true,
   os: 'debian 12', arch: 'amd64', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9,
   agent: { version: '1', mode: i === 1 ? 'init' : 'join', state: 'idle' }, ...o })
+// A machine made in a cloud account joins after a while.
+function tickMachines() {
+  for (const m of cluster.machines ?? []) if (Date.now() - Date.parse(m.at) > 12000) {
+    cluster.machines = cluster.machines.filter((x) => x !== m)
+    cluster.nodes.push(mkNode(20 + cluster.nodes.length, { name: m.name, pool: m.pool, edge: m.edge, server: false, cpu: 7200, memory_mb: 3800, cpu_used: 0, memory_used_mb: 0, allocs: 2, machine: m }))
+  }
+}
 const cluster = {
   nodes: [
     mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
@@ -6283,7 +6294,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
   }
-  if (p === '/api/cluster') { tickUpgrade(); tickNodeMaint(); return structuredClone(cluster) }
+  if (p === '/api/cluster') { tickUpgrade(); tickNodeMaint(); tickMachines(); return structuredClone(cluster) }
   if (p === '/api/cluster/capacity') return capacityMock()
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/fit$/)) && method === 'POST') return fitMock(body)
   if (p === '/api/cluster/maintenance') { tickNodeMaint(); return structuredClone(nodeMaint).sort((a, b) => a.start.localeCompare(b.start)) }
@@ -6492,6 +6503,13 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/cluster/upgrade/cancel') { if (upgrade?.state !== 'running') fail(409, 'no upgrade is running'); upgrade.cancel = true; return upgrade }
   if (p === '/api/cluster/upgrade/resume') { upgrade.state = 'running'; upgrade.steps.forEach((x) => { if (x.state === 'failed') x.state = 'pending' }); return upgrade }
+  if ((m = p.match(/^\/api\/cluster\/clouds\/([^/]+)$/))) return cloudOffer(decodeURIComponent(m[1]), 2)
+  if (p === '/api/cluster/nodes' && method === 'POST') {
+    const mc = { name: `flotila-node-${Math.random().toString(16).slice(2, 8).padEnd(6, '0')}`, cloud: body.cloud, provider: clouds.find((c) => c.name === body.cloud)?.provider, id: '58212401', type: body.type, location: body.location, pool: body.pool || 'default', edge: body.edge, by: 'peter', at: new Date().toISOString(), late: false }
+    ;(cluster.machines ??= []).push(mc)
+    return mc
+  }
+  if ((m = p.match(/^\/api\/cluster\/machines\/([^/]+)$/))) { cluster.machines = (cluster.machines ?? []).filter((x) => x.name !== decodeURIComponent(m[1])); return null }
   if (p === '/api/cluster/join') {
     const q = (v) => `'${v}'`
     const args = ['--join 10.0.0.11', `--join-token ${q('eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJmbG90aWxhLWpvaW4i….c2lnbmF0dXJl')}`, `--pin ${q('sha256//q1V9w3dkKx0z7mE8n3pXcY4bT2aR6uLsHfJgN5oPiQk=')}`, `--intro-token ${q('eyJhbGciOiJSUzI1NiIsImtpZCI6Im…')}`, '--client']
@@ -6506,7 +6524,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (m[2] === '/drain' && method === 'POST') { n.drain = { deadline: new Date(Date.now() + (body.deadline_seconds || 1) * 1000).toISOString(), started: new Date().toISOString() }; n.eligible = false; return { node: n.name, status: 'draining' } }
     if (m[2] === '/drain') { n.drain = undefined; n.eligible = true; return { node: n.name, status: 'eligible' } }
     if (m[2] === '/eligibility') { n.eligible = body.eligible; return { node: n.name, eligible: n.eligible } }
-    if (n.status !== 'down') fail(409, `node ${n.name} is ${n.status}: drain it, shut the machine down, then remove it once it is down`)
+    if (n.status !== 'down' && !n.machine) fail(409, `node ${n.name} is ${n.status}: drain it, shut the machine down, then remove it once it is down`)
     cluster.nodes.splice(i, 1); return null
   }
   if (p === '/api/git/connections') return structuredClone(gitConns)

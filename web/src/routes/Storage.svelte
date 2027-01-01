@@ -15,7 +15,7 @@
   import Choice from '../components/form/Choice.svelte'
   import VolumeMoveDialog from '../components/VolumeMoveDialog.svelte'
   import CloudAccountModal from '../components/CloudAccountModal.svelte'
-  import StorageServerCloud from '../components/StorageServerCloud.svelte'
+  import CloudMachine from '../components/CloudMachine.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { fromLocalInput, toLocalInput } from '../lib/oncall.js'
@@ -509,7 +509,7 @@
           <button type="button" class="btn-outline mt-3" onclick={connect}><Icon name="plus" class="size-3.5" />Add a cloud account</button>
         </div>
       {:else}
-        <StorageServerCloud {accounts} disabled={adding} bind:pick bind:price={pickPrice} />
+        <CloudMachine {accounts} load={api.storageCloud} near="Near the nodes: every write waits for the database." disabled={adding} bind:pick bind:price={pickPrice} />
         {#if !servers.length}<label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={both} disabled={adding} /><span>Create both servers<span class="block text-[12px] text-muted">The second has every change and takes over when the first is lost. At Hetzner they run on different physical machines.</span></span></label>{/if}
         {#if addError}<p role="alert" class="text-[12.5px] text-bad">{addError}</p>{/if}
       {/if}

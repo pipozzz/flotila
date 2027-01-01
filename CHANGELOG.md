@@ -13,6 +13,35 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.113.0] - 2027-01-01
+
+**Add node** can make the machine: flotila creates the server in your cloud
+account and it joins the cluster by itself.
+
+### Breaking / action needed
+
+- None.
+
+### Added
+
+- **Cluster → Add node → More capacity → Create it for me**: choose the
+  location and size at Hetzner or DigitalOcean and see the price. Removing the
+  node later deletes the server, too. *My own machine* still prints the
+  command. Also `flotila nodes add` and `flotila nodes remove`.
+
+### Changed
+
+- The Cluster page's node list fits a laptop's screen: its buttons are no longer
+  cut off.
+- Removing a node asks for your password again when you signed in long ago.
+- A cloud account cannot be removed while a node runs on a server flotila made
+  in it.
+
+### Fixed
+
+- The reserved CPU and memory of a node, the capacity check and autoscaling
+  counted init tasks that had ended: a node could show more than 100%.
+
 ## [0.112.1] - 2027-01-01
 
 Changing the primary of shared storage no longer fails a write, and deleted

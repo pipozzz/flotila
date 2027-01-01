@@ -1,14 +1,13 @@
 <script>
-  // Which machine flotila makes for a database server of shared storage:
-  // account, location and size. Network, image and SSH keys follow from the
-  // account (GET /api/shared-storage/clouds/{name}).
+  // Which machine flotila makes: a node of the cluster or a database server of
+  // shared storage. Account, location and size; network, image and SSH keys
+  // follow from the account (load: what it offers).
   import Field from './form/Field.svelte'
   import Icon from './Icon.svelte'
-  import { api } from '../lib/api.js'
   import { providers } from '../lib/autoscaling.js'
   import { plural } from '../lib/plural.js'
 
-  let { accounts, disabled = false, pick = $bindable(null), price = $bindable('') } = $props()
+  let { accounts, load, near = '', disabled = false, pick = $bindable(null), price = $bindable('') } = $props()
   // svelte-ignore state_referenced_locally (the first one is only where it starts)
   let cloud = $state(accounts[0]?.name ?? '')
   let offer = $state(null)
@@ -19,7 +18,7 @@
   $effect(() => {
     const name = cloud
     offer = null; error = ''
-    api.storageCloud(name)
+    load(name)
       .then((o) => { if (name === cloud) { offer = o; location = o.location } })
       .catch((e) => { if (name === cloud) error = e.message })
   })
@@ -47,7 +46,7 @@
   <p role="status" class="inline-flex items-center gap-1.5 text-[13px] text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Asking {providers[provider]?.name ?? provider}…</p>
 {:else}
   <div class="grid gap-4">
-    <Field label="Location" id="sc-lo" hint="Near the nodes: every write waits for the database.">
+    <Field label="Location" id="sc-lo" hint={near}>
       <select id="sc-lo" class="input" bind:value={location} {disabled}>
         {#each offer.locations as l (l.name)}<option value={l.name}>{l.title} ({l.name}){l.nodes ? ` · ${plural(l.nodes, 'cluster server')}` : ''}</option>{/each}
       </select>

@@ -1177,7 +1177,12 @@ export const api = {
   drainNode: (id, deadline) => req('POST', `/api/cluster/nodes/${enc(id)}/drain`, { deadline_seconds: deadline }),
   undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),
   nodeEligibility: (id, eligible) => req('PUT', `/api/cluster/nodes/${enc(id)}/eligibility`, { eligible }),
-  removeNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}`),
+  // force: with the machine flotila made for it, although volumes are on it.
+  removeNode: (id, force) => req('DELETE', `/api/cluster/nodes/${enc(id)}${force ? '?force=true' : ''}`),
+  // A client node in a cloud account: {cloud, location, type, pool, edge} → its machine {name, ...}.
+  nodeCloud: (name) => req('GET', `/api/cluster/clouds/${enc(name)}`),
+  createNode: (body) => req('POST', '/api/cluster/nodes', body),
+  removeMachine: (name) => req('DELETE', `/api/cluster/machines/${enc(name)}`), // one that never joined
   // A node's meta: { meta, entries: [{ key, value, source: config|api, overrides, removed, reserved }] };
   // change: { set: {k: v}, unset: [k], confirm } (confirm: reserved flotila_*/connect.* keys).
   nodeMeta: (id) => req('GET', `/api/cluster/nodes/${enc(id)}/meta`),

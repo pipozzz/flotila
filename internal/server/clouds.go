@@ -173,6 +173,17 @@ func (s *Server) deleteCloud(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	ms, err := s.store.ListMachines()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	for _, m := range ms {
+		if m.Cloud == c.Name {
+			httpErr(w, 409, fmt.Errorf("node %s runs on a server of this account: remove the node first", m.Name))
+			return
+		}
+	}
 	if err := s.store.DeleteCloud(c.Name); err != nil {
 		httpErr(w, 500, err)
 		return

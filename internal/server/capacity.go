@@ -142,7 +142,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 			continue
 		}
 		c := capAlloc{ID: a.ID, Node: a.NodeID, Group: a.TaskGroup, DiskMB: a.AllocatedResources.Shared.DiskMB, Namespace: a.Namespace, JobID: a.JobID}
-		for _, t := range a.AllocatedResources.Tasks {
+		for _, t := range heldTasks(a) {
 			if t == nil {
 				continue
 			}
@@ -744,4 +744,16 @@ func (s *Server) checkCapacity(ctx context.Context) healthCheck {
 	c.Finding = fmt.Sprintf("%d pool(s) have %.0f%% or more of their CPU or memory reserved: new deploys may not be placed", len(full), capacityLowPct)
 	c.Hint = "Add a node to the pool (Cluster page) or an autoscaling group for it, or lower the reservations (right-sizing)."
 	return c
+}
+
+// heldTasks are an allocation's tasks that hold resources: one that has ended
+// (an init task) gave them back to the allocation, as Nomad counts it.
+func heldTasks(a *api.AllocationListStub) []*api.AllocatedTaskResources {
+	var out []*api.AllocatedTaskResources
+	for name, t := range a.AllocatedResources.Tasks {
+		if st := a.TaskStates[name]; t != nil && (st == nil || st.State != "dead") {
+			out = append(out, t)
+		}
+	}
+	return out
 }

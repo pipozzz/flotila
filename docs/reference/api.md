@@ -449,7 +449,13 @@ POST   /api/cluster/join         {"pool","edge"} → {"command","expires","legac
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
-DELETE /api/cluster/nodes/{id}   remove a node that is down (admin)
+DELETE /api/cluster/nodes/{id}   remove a node that is down (admin); one whose "machine" flotila made also when
+                                 drained, and the machine is deleted (409 while volumes are on it; ?force=true)
+GET    /api/cluster/clouds/{name}  what a cloud account has for a new node: provider, network, locations,
+                                 location (suggested), types [{name, cores, memory_gb, disk_gb, prices}], ssh_keys (admin)
+POST   /api/cluster/nodes        {"cloud","location","type","pool","edge"} → the machine {"name", ...}: make a client
+                                 node in a cloud account (admin); until it joins it is in "machines" of GET /api/cluster
+DELETE /api/cluster/machines/{name}  give up on one that never joined and delete its server (admin)
 GET    /api/cluster/nodes/{id}/meta  the node's meta: node_id, node, meta (merged), entries
                                  [{key, value, source (config|api), overrides (the config's
                                  value an API value replaces), removed (a config key hidden

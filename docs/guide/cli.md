@@ -1022,7 +1022,14 @@ Runs [bootstrap.sh](/guide/install) on each fresh server over SSH; see
 ```sh
 flotila nodes         # state, roles, pool, reserved CPU and memory, Nomad's version (admin)
 flotila nodes -json
+flotila nodes add                                 # the command that joins your own machine
+flotila nodes add -cloud hetzner                  # sizes and prices in a cloud account
+flotila nodes add -cloud hetzner -type cpx22      # make a server there; it joins by itself
+flotila nodes remove flotila-node-3fa91c          # drained: with the server flotila made for it
 ```
+
+`-pool` and `-edge` choose the node pool and run the edge on the new node. See
+[Add a node](/guide/cluster#add-a-node).
 
 ## Node maintenance
 
