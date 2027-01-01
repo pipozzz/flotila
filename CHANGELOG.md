@@ -13,6 +13,21 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.115.0] - 2027-01-01
+
+The databases that apps have for themselves inside one add-on are now in the
+Console and Schema tabs and in restore drills.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Added
+
+- The Console and Schema tabs of a Postgres, MySQL or MariaDB add-on show the
+  databases its apps have for themselves: pick one from the list. `flotila addon
+  query` and `schema` take `-database NAME`, the API and MCP tools `database`.
+
 ### Fixed
 
 - A restore drill without a check of its own counts the tables of every database

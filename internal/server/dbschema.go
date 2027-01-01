@@ -159,7 +159,12 @@ func (s *Server) schemaDB(w http.ResponseWriter, r *http.Request) (*app.Database
 	}
 	switch d.Kind {
 	case "postgres", "mysql", "mariadb":
-		return d, al
+		in, code, err := s.inDatabase(r.Context(), d, al, r.URL.Query().Get("database"))
+		if err != nil {
+			httpErr(w, code, err)
+			return nil, nil
+		}
+		return in, al
 	}
 	httpErr(w, 422, fmt.Errorf("the schema browser is for postgres, mysql and mariadb, not %s", d.Kind))
 	return nil, nil

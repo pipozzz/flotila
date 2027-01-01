@@ -439,7 +439,7 @@ var mcpTools = []*mcpTool{
 	{Name: "addon_schema", Title: "Add-on schema", ReadOnly: true, Role: auth.Deployer,
 		Description: "A postgres, mysql or mariadb database's schema from its catalogs. Without table: the schemas and a page of tables and views (row estimates, sizes), filtered by schema and a name substring. With table: its columns, indexes, foreign keys (both ways), checks and a view's definition.",
 		Props: map[string]any{"addon": pStr("add-on ID: <project>--<environment>--<name> (list_addons shows them)"),
-			"table": pStr("one table or view to describe"), "schema": pStr("postgres schema (default for table: public)"),
+			"database": pStr("a database inside the add-on (default: the main one)"), "table": pStr("one table or view to describe"), "schema": pStr("postgres schema (default for table: public)"),
 			"q": pStr("only tables whose name contains this"), "limit": pInt("tables per page, 1-1000 (default 200)"), "offset": pInt("tables to skip")},
 		Required: []string{"addon"},
 		Run: func(c *mcpCall, a mcpArgs) (any, error) {
@@ -450,6 +450,9 @@ var mcpTools = []*mcpTool{
 			q := url.Values{}
 			if v := a.str("schema"); v != "" {
 				q.Set("schema", v)
+			}
+			if v := a.str("database"); v != "" {
+				q.Set("database", v)
 			}
 			if t := a.str("table"); t != "" {
 				q.Set("name", t)
@@ -465,7 +468,7 @@ var mcpTools = []*mcpTool{
 	{Name: "addon_explain", Title: "Explain a query", ReadOnly: true, Role: auth.Deployer,
 		Description: "The plan of one SQL statement in a postgres, mysql or mariadb database as a tree (node type, table, index, estimated rows and cost; with mode analyze also actual rows and time), the most expensive nodes marked hot, and hints (sequential scans of large tables, estimates far off, filesorts, temporary tables). analyze (postgres, mariadb) runs the statement as the read-only console role in a transaction that is rolled back; it refuses statements that write.",
 		Props: map[string]any{"addon": pStr("add-on ID: <project>--<environment>--<name> (list_addons shows them)"),
-			"sql": pStr("one statement, without EXPLAIN"), "mode": pStr("plan (default) or analyze")},
+			"database": pStr("a database inside the add-on (default: the main one)"), "sql": pStr("one statement, without EXPLAIN"), "mode": pStr("plan (default) or analyze")},
 		Required: []string{"addon", "sql"},
 		Run: func(c *mcpCall, a mcpArgs) (any, error) {
 			if err := a.need("addon", "sql"); err != nil {
@@ -475,7 +478,7 @@ var mcpTools = []*mcpTool{
 			if mode == "" {
 				mode = "plan"
 			}
-			v, err := c.api("POST", "/api/addons/"+url.PathEscape(a.str("addon"))+"/query", map[string]any{"sql": a.str("sql"), "explain": mode})
+			v, err := c.api("POST", "/api/addons/"+url.PathEscape(a.str("addon"))+"/query", map[string]any{"sql": a.str("sql"), "explain": mode, "database": a.str("database")})
 			if m, ok := v.(map[string]any); ok {
 				delete(m, "raw") // the tree has it all; keep the answer short
 			}
@@ -484,8 +487,9 @@ var mcpTools = []*mcpTool{
 	{Name: "addon_saved_query", Title: "Run a saved query", Role: auth.Deployer,
 		Description: "Saved and built-in queries of a postgres, mysql, mariadb, redis or valkey database's SQL console (largest tables, blocking locks, slow queries, replication status, index usage, and the ones users saved). Without name: the list with each query's parameters. With name (or ID): runs it through the console with params bound as typed literals; read-only queries run as the read-only role, ones that write need the project's admin.",
 		Props: map[string]any{"addon": pStr("add-on ID: <project>--<environment>--<name> (list_addons shows them)"),
-			"name":   pStr("the saved query's name or ID; leave out to list them"),
-			"params": map[string]any{"type": "object", "description": "parameter values by name (strings, numbers or booleans); defaults fill the rest", "additionalProperties": true}},
+			"database": pStr("a database inside the add-on (default: the main one)"),
+			"name":     pStr("the saved query's name or ID; leave out to list them"),
+			"params":   map[string]any{"type": "object", "description": "parameter values by name (strings, numbers or booleans); defaults fill the rest", "additionalProperties": true}},
 		Required: []string{"addon"},
 		Run: func(c *mcpCall, a mcpArgs) (any, error) {
 			if err := a.need("addon"); err != nil {
@@ -496,7 +500,7 @@ var mcpTools = []*mcpTool{
 			if name == "" {
 				return c.api("GET", base+"/queries", nil)
 			}
-			body := map[string]any{"saved": name}
+			body := map[string]any{"saved": name, "database": a.str("database")}
 			if p, ok := a["params"].(map[string]any); ok && len(p) > 0 {
 				body["params"] = p
 			}

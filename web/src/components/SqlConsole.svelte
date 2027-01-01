@@ -10,6 +10,7 @@
   // project's shared ones and the built-in library; one runs through the
   // same route with "saved" and its typed parameters (SaveQuery saves).
   import Icon from './Icon.svelte'
+  import DatabasePicker from './DatabasePicker.svelte'
   import ExplainPlan from './ExplainPlan.svelte'
   import SessionGate from './SessionGate.svelte'
   import SaveQuery from './SaveQuery.svelte'
@@ -24,6 +25,8 @@
   const redis = $derived(redisLike(kind))
   // EXPLAIN ANALYZE: postgres and mariadb (mysql's prints only text).
   const analyzable = $derived(kind === 'postgres' || kind === 'mariadb')
+  let database = $state(null) // one inside the add-on; '': the main one
+  const inDb = $derived(database ? { database } : {})
   let sql = $state('')
   let write = $state(false)
   // Writes may need a reason or an approval (the project's terminal policy).
@@ -64,7 +67,7 @@
     try {
       const params = {}
       for (const p of q.params ?? []) if (values[p.name] !== '' && values[p.name] != null) params[p.name] = String(values[p.name])
-      res = await api.dbQuery(id, { saved: q.id, params }, q.write ? reason.trim() : '')
+      res = await api.dbQuery(id, { saved: q.id, params, ...inDb }, q.write ? reason.trim() : '')
     } catch (e) {
       res = null
       error = e.message
@@ -96,7 +99,7 @@
     busy = explain || 'run'
     error = ''
     try {
-      res = await api.dbQuery(id, explain ? { sql: q, write, explain } : { sql: q, write }, write ? reason.trim() : '')
+      res = await api.dbQuery(id, { sql: q, write, ...(explain && { explain }), ...inDb }, write ? reason.trim() : '')
       history = [q, ...history.filter((h) => h !== q)].slice(0, 10)
     } catch (e) {
       res = null
@@ -148,6 +151,7 @@
 <section class="card min-w-0 overflow-hidden" aria-labelledby="h-console">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
     <h2 id="h-console" class="text-[14px] font-semibold">{redis ? (kind === 'valkey' ? 'Valkey console' : 'Redis console') : 'SQL console'}</h2>
+    <DatabasePicker {id} {kind} field="sql-db" bind:value={database} />
     <span class="text-[12px] text-faint">Runs in the primary; at most 1000 rows, 30 s. Every query is in the audit log.</span>
     {#if can.admin(id)}
       <label class="ml-auto flex items-center gap-2 text-[12.5px]">

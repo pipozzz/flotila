@@ -421,9 +421,9 @@ export const api = {
   redisKeyAction: (id, body) => req('POST', `/api/addons/${enc(id)}/insights/key`, body),
   // Schema browser: schemas and a page of tables (filter by schema and a
   // name substring), and one table's columns, indexes and foreign keys.
-  dbSchema: (id, { schema = '', q = '', limit = 200, offset = 0 } = {}) =>
-    req('GET', `/api/addons/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset })}`),
-  dbSchemaTable: (id, schema, name) => req('GET', `/api/addons/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
+  dbSchema: (id, { schema = '', q = '', limit = 200, offset = 0, database = '' } = {}) =>
+    req('GET', `/api/addons/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset, ...(database && { database }) })}`),
+  dbSchemaTable: (id, schema, name, database = '') => req('GET', `/api/addons/${enc(id)}/schema/table?${new URLSearchParams({ schema, name, ...(database && { database }) })}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body, reason) => req('POST', `/api/addons/${enc(id)}/query`, body, { reason }),
   // Saved queries: own, the project's shared ones and the built-in library.

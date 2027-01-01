@@ -560,22 +560,23 @@ flotila addon exec shop/production/main -- df -h`,
 			},
 			"schema": {
 				line:  "tables, or one table's columns and keys",
-				usage: "DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]",
+				usage: "DB [TABLE] [-database NAME] [-schema S] [-q TEXT] [-limit N] [-json]",
 				about: `Tables and views with row estimates and sizes (postgres, mysql, mariadb), or the
 columns, indexes and foreign keys of TABLE or schema.table.`,
 				examples: `flotila addon schema shop/production/main -q order
 flotila addon schema shop/production/main orders`,
-				flags: "schema= q= limit= json", args: []string{"addon"},
+				flags: "database= schema= q= limit= json", args: []string{"addon"},
 			},
 			"query": {
 				line:  "run SQL, a saved query, or show a plan",
-				usage: "DB SQL|- [-write] [-explain plan|analyze] [-json | -csv]\nDB -saved NAME [-p name=value]... [-json | -csv]\nDB -list",
+				usage: "DB SQL|- [-database NAME] [-write] [-explain plan|analyze] [-json | -csv]\nDB -saved NAME [-p name=value]... [-json | -csv]\nDB -list",
 				about: `Read-only unless -write (admins). -explain prints the plan as a tree with hints;
 analyze runs the statement and rolls it back. -saved runs a saved or built-in
-query (largest tables, blocking locks, slow queries...); -list lists them.`,
+query (largest tables, blocking locks, slow queries...); -list lists them.
+-database NAME: one inside the add-on that an app has for itself.`,
 				examples: `flotila addon query shop/production/main "select count(*) from orders"
 flotila addon query shop/production/main -list`,
-				flags: "write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"addon"},
+				flags: "database= write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"addon"},
 			},
 			"backup": {
 				line:     "run the backup now",

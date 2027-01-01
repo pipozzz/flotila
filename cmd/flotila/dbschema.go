@@ -18,6 +18,7 @@ func cmdDBSchema(args []string) error {
 	schema := fs.String("schema", "", "postgres schema (default: all; for a table: public)")
 	q := fs.String("q", "", "only tables whose name contains this")
 	limit := fs.Int("limit", 200, "tables to list (1-1000)")
+	database := fs.String("database", "", "a database inside the add-on (default: the main one)")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -45,6 +46,9 @@ func cmdDBSchema(args []string) error {
 		return err
 	}
 	v := url.Values{}
+	if *database != "" {
+		v.Set("database", *database)
+	}
 	if *schema != "" {
 		v.Set("schema", *schema)
 	}

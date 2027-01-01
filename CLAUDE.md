@@ -237,7 +237,8 @@ folded in; `GET .../schema/table`: columns, indexes, foreign keys both
 ways, checks, a view's definition; postgres, mysql, mariadb, one catalog
 exec as the superuser, names only as checked literals; Schema tab,
 `flotila addon schema`, MCP `addon_schema`; `server/dbschema.go`,
-`SchemaBrowser.svelte`);
+`SchemaBrowser.svelte`; the console and the schema browser take `database`, one
+inside the add-on, `inDatabase` in `server/innerdbs.go`, `DatabasePicker.svelte`);
 temporary database credentials (`POST /api/addons/{id}/temp-credentials`: a user
 `tmp_<who>_<hex>` readonly or readwrite for 15 min-1 day, password once, dropped with its
 sessions by a loop under a lease or on revoke, access policy `credentials` needs an

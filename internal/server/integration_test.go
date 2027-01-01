@@ -28057,6 +28057,24 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				}
 			}
 
+			// The console and the schema browser inside one of them.
+			q := func(database, sql string) map[string]any {
+				return map[string]any{"database": database, "sql": sql}
+			}
+			if v := root.must(200, "POST", "/api/addons/"+db+"/query", q("blog", "SELECT count(*) AS n FROM posts")); fmt.Sprint(get(v, "rows")) != "[[2]]" {
+				t.Fatalf("%s: console in blog: %v", kind, v)
+			}
+			root.must(422, "POST", "/api/addons/"+db+"/query", q("blog", "INSERT INTO posts VALUES (9)"))
+			root.must(422, "POST", "/api/addons/"+db+"/query", q(main, "SELECT count(*) FROM posts"))
+			root.must(404, "POST", "/api/addons/"+db+"/query", q("nowhere", "SELECT 1"))
+			root.must(422, "GET", "/api/addons/"+db+"/schema?database=mysql", nil)
+			if v := root.must(200, "GET", "/api/addons/"+db+"/schema?database=crm_1", nil); get(v, "total") != 1.0 {
+				t.Fatalf("%s: schema of crm_1: %v", kind, v)
+			}
+			if v := root.must(200, "GET", "/api/addons/"+db+"/schema/table?database=crm_1&name=posts", nil); len(get(v, "columns").([]any)) != 1 {
+				t.Fatalf("%s: posts of crm_1: %v", kind, v)
+			}
+
 			// The backup's dump script and the restore script as rendered.
 			rec, err := s.store.GetDB(db)
 			if err != nil {

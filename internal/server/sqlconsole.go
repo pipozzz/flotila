@@ -48,6 +48,8 @@ type queryReq struct {
 	// run with its own write flag and Params bound as typed literals.
 	Saved  string         `json:"saved,omitempty"`
 	Params map[string]any `json:"params,omitempty"`
+	// Database: one inside the add-on instead of the main one (innerdbs.go).
+	Database string `json:"database,omitempty"`
 	// pinModes: a saved query's text with bound parameters, run with the
 	// parsers' default modes (sqlparams.go).
 	pinModes bool
@@ -123,6 +125,20 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		if r, ok = s.gateSession(w, r, "a write from the SQL console"); !ok {
 			return
 		}
+	}
+	if req.Database != "" && req.Database != d.Name {
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+		in, code, err := s.inDatabase(r.Context(), d, al, req.Database)
+		if err != nil {
+			httpErr(w, code, err)
+			return
+		}
+		d = in
+		mode += ", database " + req.Database
 	}
 	if saved != "" {
 		mode += ", saved " + strconv.Quote(saved)
@@ -377,7 +393,7 @@ func (s *Server) mysqlConsoleUser(ctx context.Context, d *app.Database, al *api.
 	pw := store.NewPassword()
 	db := app.EngineDB(d.Kind, d.Name)
 	setup := fmt.Sprintf("CREATE USER IF NOT EXISTS '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; ALTER USER '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; GRANT SELECT, SHOW VIEW ON `%[3]s`.* TO '%[1]s'@'localhost'",
-		consoleRole, pw, db)
+		consoleRole, pw, myGrantName(db))
 	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, myCharset, "-uroot", "-e", setup}); err != nil {
 		return "", "", fmt.Errorf("read-only user: %w", err)
 	}

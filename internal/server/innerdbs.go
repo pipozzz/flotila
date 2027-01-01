@@ -356,6 +356,33 @@ func (s *Server) innerAddon(w http.ResponseWriter, r *http.Request) (*app.Databa
 	return d, al
 }
 
+// inDatabase is the add-on as seen from one of the databases inside it
+// (the console and the schema browser take "database"): the record with that
+// database's name. An empty name or the main one is the add-on itself.
+func (s *Server) inDatabase(ctx context.Context, d *app.Database, al *api.Allocation, name string) (*app.Database, int, error) {
+	if name == "" || name == d.Name {
+		return d, 0, nil
+	}
+	if err := app.ValidInnerDB(d.Kind, d.Name, name); err != nil {
+		return nil, 422, err
+	}
+	out, err := "", error(nil)
+	if d.Kind == "postgres" {
+		out, err = s.psql(ctx, d, al, "SELECT 1 FROM pg_database WHERE datname = '"+name+"'")
+	} else {
+		out, err = s.myRoot(ctx, d, al, 15*time.Second, "SELECT 1 FROM information_schema.schemata WHERE schema_name = '"+name+"'")
+	}
+	if err != nil {
+		return nil, 502, err
+	}
+	if strings.TrimSpace(out) != "1" {
+		return nil, 404, fmt.Errorf("no database %s in %s", name, d.ID)
+	}
+	in := *d
+	in.Name = name
+	return &in, 0, nil
+}
+
 // getInnerDBs: GET /api/addons/{name}/databases.
 func (s *Server) getInnerDBs(w http.ResponseWriter, r *http.Request) {
 	d, al := s.innerAddon(w, r)

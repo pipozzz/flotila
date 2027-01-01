@@ -1140,23 +1140,31 @@ function schemaMockTables(d) {
   if (!pg) for (const x of t) x.engine = x.kind === 'view' ? '' : 'InnoDB'
   return t
 }
+// A database inside the add-on: a small one of its own.
+function innerMockTables(d, name) {
+  if (!name || name === d.name) return schemaMockTables(d)
+  const col = (name, type, primary) => ({ name, type, nullable: !primary, default: null, ...(primary && { primary }) })
+  return ['posts', 'comments', 'authors'].map((t, i) => ({ schema: d.kind === 'postgres' ? 'public' : name, name: t, kind: 'table', rows: 140 * (i + 1), bytes: 9e5 / (i + 1),
+    columns: [col('id', 'bigint', true), col(t === 'authors' ? 'name' : 'body', 'text')],
+    indexes: [{ name: `${t}_pkey`, columns: ['id'], unique: true, primary: true, method: 'btree', bytes: 32768 }], foreign_keys: [], checks: [] }))
+}
 function mockSchema(id, q) {
   const d = dbs.find((x) => x.id === id) ?? fail(404, 'not found')
   if (!['postgres', 'mysql', 'mariadb'].includes(d.kind)) fail(422, `the schema browser is for postgres, mysql and mariadb, not ${d.kind}`)
-  const all = schemaMockTables(d)
+  const all = innerMockTables(d, q.get('database'))
   const schema = q.get('schema') ?? '', text = (q.get('q') ?? '').toLowerCase()
   const limit = +(q.get('limit') ?? 200), offset = +(q.get('offset') ?? 0)
   const hit = all.filter((t) => (!schema || t.schema === schema) && t.name.toLowerCase().includes(text)).sort((a, b) => a.schema.localeCompare(b.schema) || a.name.localeCompare(b.name))
   const counts = {}
   for (const t of all) { const c = (counts[t.schema] ??= { name: t.schema, tables: 0, views: 0 }); if (t.kind.includes('view')) c.views++; else c.tables++ }
   const page = hit.slice(offset, offset + limit).map(({ schema, name, kind, rows, bytes, engine, comment }) => ({ schema, name, kind, rows, bytes, ...(engine ? { engine } : {}), ...(comment ? { comment } : {}) }))
-  return { kind: d.kind, database: d.name, schemas: Object.values(counts).sort((a, b) => a.name.localeCompare(b.name)),
+  return { kind: d.kind, database: q.get('database') || d.name, schemas: Object.values(counts).sort((a, b) => a.name.localeCompare(b.name)),
     tables: page, total: hit.length, offset, limit, truncated: offset + page.length < hit.length, ...(schema ? { schema } : {}), ...(text ? { q: text } : {}) }
 }
 function mockSchemaTable(id, q) {
   const d = dbs.find((x) => x.id === id) ?? fail(404, 'not found')
-  const all = schemaMockTables(d)
-  const schema = q.get('schema') || (d.kind === 'postgres' ? 'public' : d.name), name = q.get('name') ?? ''
+  const all = innerMockTables(d, q.get('database'))
+  const schema = q.get('schema') || (d.kind === 'postgres' ? 'public' : q.get('database') || d.name), name = q.get('name') ?? ''
   const t = all.find((x) => x.schema === schema && x.name === name) ?? fail(404, `no table or view "${name}"`)
   const referenced_by = all.flatMap((o) => o.foreign_keys.filter((f) => f.ref_schema === t.schema && f.ref_table === t.name).map((f) => ({ ...f, schema: o.schema, table: o.name })))
   return structuredClone({ ...t, columns: t.columns.map((c, i) => ({ position: i + 1, ...c })), referenced_by })

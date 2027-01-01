@@ -8,12 +8,14 @@
   import ErrorState from './ErrorState.svelte'
   import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
+  import DatabasePicker from './DatabasePicker.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { bytes } from '../lib/format.js'
 
   let { id, kind } = $props()
   const pg = $derived(kind === 'postgres')
+  let database = $state(null) // '': the main one
   let schema = $state('')
   let q = $state('')
   let list = $state(null) // the overview with every page loaded so far
@@ -23,16 +25,20 @@
   let table = $state(null)
   let tableErr = $state(null)
   let tableLoading = $state(false)
+  // Another database: nothing of the one before fits.
+  $effect(() => { database; untrack(() => { schema = ''; list = null; sel = null; table = null }) })
 
   const num = (n) => (n ?? 0).toLocaleString('en')
   const rows = (n) => (n < 0 ? '—' : `~${num(n)}`)
   const size = (b) => (b > 0 ? bytes(b) : '—')
 
   async function load(more = false) {
+    const db = database
     loading = true
     error = ''
     try {
-      const r = await api.dbSchema(id, { schema, q: q.trim(), offset: more ? list.tables.length : 0 })
+      const r = await api.dbSchema(id, { schema, q: q.trim(), offset: more ? list.tables.length : 0, database: db })
+      if (db !== database) return
       list = more ? { ...r, tables: [...list.tables, ...r.tables] } : r
     } catch (e) {
       error = e
@@ -43,6 +49,7 @@
   $effect(() => {
     schema; q
     clearTimeout(timer)
+    if (database === null) return
     timer = setTimeout(() => load(), untrack(() => list) ? 300 : 0)
     return () => clearTimeout(timer)
   })
@@ -51,7 +58,7 @@
     sel = { schema: s, name }
     tableLoading = true
     tableErr = null
-    try { table = await api.dbSchemaTable(id, s, name) } catch (e) { table = null; tableErr = e } finally { tableLoading = false }
+    try { table = await api.dbSchemaTable(id, s, name, database) } catch (e) { table = null; tableErr = e } finally { tableLoading = false }
   }
   const isSel = (t) => sel?.schema === t.schema && sel?.name === t.name
   const qualified = (s, n) => (pg && (s !== 'public' || (list?.schemas?.length ?? 0) > 1) ? `${s}.${n}` : n)
@@ -66,6 +73,7 @@
       <h2 id="h-schema" class="text-[14px] font-semibold">Tables</h2>
       <p class="text-[12px] text-muted">From the database's catalogs; rows are the planner's estimate.</p>
       <div class="mt-3 flex flex-wrap items-center gap-2">
+        <DatabasePicker {id} {kind} field="sc-db" bind:value={database} />
         {#if pg && list?.schemas?.length}
           <label class="sr-only" for="sc-schema">Schema</label>
           <select id="sc-schema" class="input h-8 w-auto py-0 text-[12.5px]" bind:value={schema}>
