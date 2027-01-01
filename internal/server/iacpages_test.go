@@ -95,7 +95,7 @@ webhooks:
 		envs + "{}\nwebhooks: {audit: {url: https://203.0.113.9/hook, secret: aaaaaaaaaaaaaaaaaa}}\n": "secret",
 		envs + "{}\nwebhooks: {audit: {url: 'ftp://x'}}\n":                                            "url",
 		envs + `{schedule: {pause: ["x"], resume: ["0 7 * * *"]}}`:                                    "cron",
-		envs + sched + "\nprotected: [{environment: staging}]\n":                                             "protected",
+		envs + sched + "\nprotected: [{environment: staging}]\n":                                      "protected",
 	} {
 		if code, _, body := do("POST", "/api/plan", file); code < 400 || !strings.Contains(body, want) {
 			t.Errorf("%s: %d %s, want %q", file, code, body, want)

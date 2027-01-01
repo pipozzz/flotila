@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.106.0] - 2027-01-01
+
+Status pages, webhooks and environment schedules live in `flotila.yaml` too,
+and a deleted project leaves nothing behind.
+
+### Breaking / action needed
+
+- Nothing. Projects deleted before this release may have left uptime checks
+  and alert rules: `flotila checks` and `flotila alerts rules` list them.
+
 ### Added
 
 - **Status pages, webhooks and environment schedules in `flotila.yaml`**:
@@ -20,6 +30,13 @@ the full text with links to the docs.
   planned, applied and pruned like uptime checks.
 - **`flotila rollouts` and `flotila watches`**: how far a rollout is, pause,
   resume or abort it; look for new image tags now.
+
+### Fixed
+
+- **Deleting a project left things behind**: its uptime checks kept running,
+  and its status pages, alert rules, alert endpoints, on-call policies and
+  schedules, image watches, CI trust rules and secret stores stayed, also for
+  a later project of the same name. They go with the project now.
 
 ## [0.105.0] - 2027-01-01
 

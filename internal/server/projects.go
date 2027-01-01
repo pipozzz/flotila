@@ -691,6 +691,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if err := s.deleteProjectWatching(name); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	if err := s.store.DeleteDomainClaims(name); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -734,6 +738,112 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		s.syncLogExclusionsAfter(gone.Logs, nil) // its exclusion filters leave the collector's config
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteProjectWatching removes what watches a deleted project or lets
+// something into it: status pages, uptime checks, its own alert rules,
+// alert endpoints, on-call policies and schedules, image watches, CI trust
+// rules and secret stores. A later project of the same name must not find
+// them.
+func (s *Server) deleteProjectWatching(name string) error {
+	pages, err := s.store.ListStatusPages()
+	if err != nil {
+		return err
+	}
+	for _, p := range pages {
+		if p.Project == name {
+			if err := s.removeStatusPage(p); err != nil {
+				return err
+			}
+		}
+	}
+	checks, err := s.store.ListChecks()
+	if err != nil {
+		return err
+	}
+	for _, c := range checks {
+		if c.Project == name {
+			if err := s.store.DeleteCheck(c.ID); err != nil {
+				return err
+			}
+		}
+	}
+	rules, err := s.store.ListAlertRules()
+	if err != nil {
+		return err
+	}
+	for _, x := range rules {
+		if x.Project == name {
+			err = s.store.DeleteAlertRule(x.Name)
+		} else if strings.HasPrefix(x.Escalation, name+app.Sep) { // a rule for every project paging its policy
+			x.Escalation = ""
+			err = s.store.PutAlertRule(x)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	ends, err := s.store.AlertEndpoints(name)
+	if err != nil {
+		return err
+	}
+	for _, e := range ends {
+		if err := s.store.DeleteAlertEndpoint(e); err != nil {
+			return err
+		}
+	}
+	policies, err := s.store.ListPolicies()
+	if err != nil {
+		return err
+	}
+	for _, p := range policies {
+		if p.Project == name {
+			if err := s.store.DeletePolicy(p.ID); err != nil {
+				return err
+			}
+		}
+	}
+	schedules, err := s.store.ListSchedules()
+	if err != nil {
+		return err
+	}
+	for _, sc := range schedules {
+		if sc.Project == name {
+			if err := s.store.DeleteSchedule(sc.ID); err != nil {
+				return err
+			}
+		}
+	}
+	watches, err := s.store.ListWatches()
+	if err != nil {
+		return err
+	}
+	for _, wt := range watches {
+		if wt.Selector.Project == name {
+			if err := s.store.DeleteWatch(wt.Name); err != nil {
+				return err
+			}
+		}
+	}
+	trust, err := s.store.ListCITrust(name)
+	if err != nil {
+		return err
+	}
+	for _, t := range trust {
+		if err := s.store.DeleteCITrust(name, t.Name); err != nil {
+			return err
+		}
+	}
+	stores, err := s.store.ListSecretStores(name)
+	if err != nil {
+		return err
+	}
+	for _, st := range stores {
+		if err := s.store.DeleteSecretStore(name, st.Name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type cloneResult struct {
