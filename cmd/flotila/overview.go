@@ -76,6 +76,7 @@ type cliDeploy struct {
 	Commit  string      `json:"commit"`
 	By      string      `json:"by"`
 	Current bool        `json:"current"`
+	Failed  bool        `json:"failed"`
 	Changes []cliChange `json:"changes"`
 }
 
@@ -116,6 +117,8 @@ func printDeploys(w io.Writer, ds []cliDeploy, loc *time.Location) error {
 		seq := fmt.Sprintf("#%d", d.Seq)
 		if d.Current {
 			seq += " (current)"
+		} else if d.Failed {
+			seq += " (failed)"
 		}
 		var paths []string
 		for i, ch := range d.Changes {

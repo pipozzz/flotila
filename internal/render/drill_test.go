@@ -177,3 +177,19 @@ func TestServiceBackups(t *testing.T) {
 		t.Fatalf("rabbitmq drill: %v\n%s", drill.Env, s)
 	}
 }
+
+// The default check looks into the databases of single apps, too; one of
+// the owner's runs once.
+func TestDrillInnerDatabases(t *testing.T) {
+	script := func(kind, check string) string {
+		return taskNamed(t, DrillJob(drillDB(kind, check)).TaskGroups[0].Tasks, "drill").Config["args"].([]string)[0]
+	}
+	for _, kind := range []string{"postgres", "mysql", "mariadb"} {
+		if s := script(kind, ""); !strings.Contains(s, `all="$all, $db: $out"`) || strings.Count(s, `"$CHECK")`) != 2 {
+			t.Errorf("%s:\n%s", kind, s)
+		}
+		if s := script(kind, "SELECT 1"); strings.Contains(s, "$all") || strings.Count(s, `"$CHECK")`) != 1 {
+			t.Errorf("%s, own check:\n%s", kind, s)
+		}
+	}
+}

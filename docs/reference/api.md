@@ -1840,7 +1840,7 @@ GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its serv
                                  never values; see [Stale secrets](/guide/env#stale-secrets)
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds
-                                 and background work),"current","changes" (against the one
+                                 and background work),"current" (the one that runs),"failed","changes" (against the one
                                  before: [{path,kind: added|removed|changed,from,to}]; env.*
                                  without values)}; see [Deploy history](/guide/concepts#deploy-history)
 GET    /api/apps/{id}/undo     whether the last change can be undone: {"available","code" (why not:

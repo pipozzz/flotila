@@ -46,10 +46,10 @@ func TestPrintDeploys(t *testing.T) {
 	ds := unjson[[]cliDeploy](t, `[
 		{"seq":2,"time":"2026-12-27T10:00:00Z","job_version":7,"image":"shop:2","commit":"0123456789","by":"ada\u001b]0;x","current":true,
 		 "changes":[{"path":"image","kind":"changed"},{"path":"env.A","kind":"added"},{"path":"env.B","kind":"added"},{"path":"env.C","kind":"added"},{"path":"env.D","kind":"added"}]},
-		{"seq":1,"time":"2026-12-26T10:00:00Z","image":"shop:1","current":false,"changes":null}]`)
+		{"seq":1,"time":"2026-12-26T10:00:00Z","image":"shop:1","current":false,"failed":true,"changes":null}]`)
 	var b bytes.Buffer
 	printDeploys(&b, ds, time.UTC)
-	wants(t, b.String(), "#2 (current)", "2026-12-27 10:00", "0123456 ", "image, env.A, env.B, and 2 more", "#1 ")
+	wants(t, b.String(), "#2 (current)", "2026-12-27 10:00", "0123456 ", "image, env.A, env.B, and 2 more", "#1 (failed)")
 	b.Reset()
 	printDeploys(&b, nil, time.UTC)
 	wants(t, b.String(), "(no deploys recorded)")

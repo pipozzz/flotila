@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/store"
@@ -214,8 +215,43 @@ func specChanges(old, new json.RawMessage) []specChange {
 // deployView is a deploy as the API shows it.
 type deployView struct {
 	*store.Deploy
-	Current bool         `json:"current"`
+	Current bool         `json:"current"` // the one that runs
+	Failed  bool         `json:"failed,omitempty"`
 	Changes []specChange `json:"changes"` // against the deploy before (nil: the first)
+}
+
+// currentDeploy is the index of the deploy that runs (-1: none) and those of
+// the failed ones. Nomad puts the last stable version back as a new version
+// when a deploy fails; the failed deployment itself is only known for an hour
+// or so, a version's stable mark as long as the version.
+func currentDeploy(rs []*store.Deploy, versions []*api.Job, deps []*api.Deployment) (current int, failed []int) {
+	current = -1
+	var latest uint64
+	stable := map[uint64]bool{} // no entry: not known any more
+	for _, v := range versions {
+		if v.Version != nil {
+			stable[*v.Version] = v.Stable != nil && *v.Stable
+			latest = max(latest, *v.Version)
+		}
+	}
+	recorded := map[uint64]bool{}
+	for i := len(rs) - 1; i >= 0; i-- {
+		v := rs[i].JobVersion
+		if len(versions) == 0 || v > latest || recorded[v] { // of a job before this one
+			break
+		}
+		recorded[v] = true
+		ok, known := stable[v]
+		reverted := known && !ok && stable[v+1] && !recorded[v+1]
+		if reverted || slices.ContainsFunc(deps, func(d *api.Deployment) bool {
+			return d.JobVersion == v && d.Status == api.DeploymentStatusFailed
+		}) {
+			failed = append(failed, i)
+		} else if current < 0 {
+			current = i
+		}
+	}
+	return current, failed
 }
 
 // listDeploys: GET /api/apps/{name}/deploys, newest first.
@@ -229,10 +265,12 @@ func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	cur := s.jobVersion(a.ID)
+	versions, _, _, _ := s.nomad.Jobs().Versions(a.ID, false, nil) // newest first
+	deps, _, _ := s.nomad.Jobs().Deployments(a.ID, false, nil)
+	current, failed := currentDeploy(rs, versions, deps)
 	out := []deployView{}
 	for i := len(rs) - 1; i >= 0; i-- {
-		v := deployView{Deploy: rs[i], Current: i == len(rs)-1 && rs[i].JobVersion <= cur}
+		v := deployView{Deploy: rs[i], Current: i == current, Failed: slices.Contains(failed, i)}
 		if i > 0 {
 			v.Changes = specChanges(rs[i-1].Spec, rs[i].Spec)
 		}
