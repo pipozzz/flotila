@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -39,6 +40,9 @@ func readMsg(c io.Reader) (byte, string, error) {
 	return h[0], string(b), err
 }
 
+// standby: fakePG says it is one.
+var standby atomic.Bool
+
 // fakePG answers a statement with ReadyForQuery ("T" after begin and inside a
 // transaction), and says nothing to one with "hang" in it.
 func fakePG(t *testing.T, conf *tls.Config) (addr string, seen chan string) {
@@ -64,6 +68,11 @@ func fakePG(t *testing.T, conf *tls.Config) (addr string, seen chan string) {
 					return
 				}
 				io.ReadFull(s, make([]byte, binary.BigEndian.Uint32(h)-4))
+				if standby.Load() {
+					s.Write(pgMsg('S', "in_hot_standby\x00on\x00"))
+				} else {
+					s.Write(pgMsg('S', "in_hot_standby\x00off\x00"))
+				}
 				s.Write(pgMsg('Z', "I"))
 				st := "I"
 				for {
@@ -78,6 +87,9 @@ func fakePG(t *testing.T, conf *tls.Config) (addr string, seen chan string) {
 						continue
 					case strings.Contains(q, "shutdown"):
 						s.Write(pgMsg('E', "SFATAL\x00VFATAL\x00C57P01\x00Mterminating connection\x00\x00"))
+						continue
+					case strings.Contains(q, "readonly"):
+						s.Write(pgMsg('E', "SERROR\x00VERROR\x00C25006\x00Mcannot execute INSERT in a read-only transaction\x00\x00"))
 						continue
 					case q == "begin":
 						st = "T"
@@ -112,6 +124,8 @@ func TestProxyRetry(t *testing.T) {
 		{name: "commit under way", done: []string{"begin", "insert 1"}, last: "commit hang", retry: false},
 		{name: "server shutting down", done: []string{"begin"}, last: "insert shutdown", retry: true},
 		{name: "server shutting down at a commit", done: []string{"begin"}, last: "commit shutdown", retry: false},
+		{name: "a standby since a moment ago", done: []string{"begin"}, last: "select readonly for update", retry: true},
+		{name: "a write on its own to a standby", last: "insert readonly", retry: true},
 		{name: "write on its own", last: "insert hang", retry: false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -129,6 +143,9 @@ func TestProxyRetry(t *testing.T) {
 			defer m.Close()
 			m.SetDeadline(time.Now().Add(10 * time.Second))
 			m.Write([]byte{0, 0, 0, 8, 0, 3, 0, 0})
+			if k, _, err := readMsg(m); k != 'S' {
+				t.Fatal(k, err)
+			}
 			if k, _, err := readMsg(m); k != 'Z' {
 				t.Fatal(k, err)
 			}
@@ -145,7 +162,9 @@ func TestProxyRetry(t *testing.T) {
 			}
 			p.mu.Lock()
 			for conn := range p.conns {
-				conn.Close()
+				if !strings.Contains(c.last, "readonly") { // that one answers
+					conn.Close()
+				}
 			}
 			p.mu.Unlock()
 			if c.after != "" {
@@ -188,6 +207,7 @@ func TestProxyDrain(t *testing.T) {
 	m.SetDeadline(time.Now().Add(10 * time.Second))
 	m.Write([]byte{0, 0, 0, 8, 0, 3, 0, 0})
 	readMsg(m)
+	readMsg(m)
 	say := func(q string) (byte, string) {
 		m.Write(pgMsg('Q', q+"\x00"))
 		k, b, _ := readMsg(m)
@@ -207,5 +227,29 @@ func TestProxyDrain(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A server that became a standby a moment ago is never read from: it may not
+// have the latest, and cannot write.
+func TestProxyStandby(t *testing.T) {
+	standby.Store(true)
+	defer standby.Store(false)
+	authority := newCA()
+	addr, _ := fakePG(t, authority.server("127.0.0.1"))
+	p := NewPrimary([]string{"127.0.0.1"}, authority.pem)
+	_, p.PGPort, _ = net.SplitHostPort(addr)
+	p.cur = "127.0.0.1"
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	go p.Serve(t.Context(), l)
+	m, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	m.SetDeadline(time.Now().Add(10 * time.Second))
+	m.Write([]byte{0, 0, 0, 8, 0, 3, 0, 0})
+	if k, b, err := readMsg(m); k != 'E' || !strings.Contains(b, "bad connection") {
+		t.Fatalf("%c %q %v", k, b, err)
 	}
 }

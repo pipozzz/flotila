@@ -313,10 +313,20 @@ func (s *proxySession) answers(from *bufio.Reader, to net.Conn) bool {
 		if size < 5 {
 			return false
 		}
-		if h[0] == 'E' {
-			// The server is shutting down or not up yet (57P01-57P03): the
-			// same as a connection that ends, which follows.
-			if m, _ := from.Peek(int(min(size, 32<<10))); bytes.Contains(m, []byte("\x00C57P0")) && s.repeatable() {
+		if h[0] == 'E' || h[0] == 'S' {
+			m, _ := from.Peek(int(min(size, 32<<10)))
+			switch {
+			case h[0] == 'S' && bytes.HasPrefix(m[min(5, len(m)):], []byte("in_hot_standby\x00on\x00")),
+				h[0] == 'E' && bytes.Contains(m, []byte("\x00C25006\x00")):
+				// The primary of a moment ago is a standby now and p.look has
+				// not seen it yet. Nothing was written here, whatever it was.
+				s.mu.Lock()
+				s.unsafe = false
+				s.mu.Unlock()
+				return s.repeatable() && w.Flush() == nil
+			case h[0] == 'E' && bytes.Contains(m, []byte("\x00C57P0")) && s.repeatable():
+				// The server is shutting down or not up yet (57P01-57P03):
+				// the same as a connection that ends, which follows.
 				return w.Flush() == nil
 			}
 		}
