@@ -224,6 +224,11 @@ func (s *Server) checkKeptImages(page string, b *store.StatusBranding, keep map[
 	return nil
 }
 
+// defaultLook: a checked branding that changes nothing.
+func defaultLook(b *store.StatusBranding) bool {
+	return b.Logo == nil && b.Favicon == nil && b.Accent == "" && b.Theme == "auto" && len(b.Links) == 0 && b.Footer == ""
+}
+
 // dropUnusedImages removes the uploads the page no longer shows.
 func (s *Server) dropUnusedImages(p *store.StatusPage) {
 	for _, kind := range brandKinds {

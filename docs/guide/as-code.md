@@ -130,6 +130,27 @@ environments:
   alerts:
     shop-slow: {kind: latency_high, threshold: 800, for_seconds: 300}
   ```
+- `status_pages` are the project's [status pages](/guide/uptime) by name
+  (deployers) and `webhooks` its [outgoing webhooks](/guide/events) (admins),
+  listed and pruned like checks. A page's components name checks of the
+  project, also ones the same file adds. Incidents, subscribers and a page's
+  password stay out of the file, and so does a webhook's signing secret: a new
+  webhook gets one, which *Rotate* shows.
+- `schedule` of an environment
+  [pauses and resumes it](/guide/pausing) (admins; left out: kept; `{}`
+  removes it).
+
+  ```yaml
+  status_pages:
+    shop:
+      title: Shop status
+      components: [{name: Website, check: web}]
+  webhooks:
+    audit: {url: https://hooks.example.com/flotila, events: [deploy_failed]}
+  environments:
+    staging:
+      schedule: {pause: ["0 20 * * 1-5"], resume: ["0 7 * * 1-5"], time_zone: Europe/Bratislava}
+  ```
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

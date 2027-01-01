@@ -13,6 +13,12 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Status pages, webhooks and environment schedules in `flotila.yaml`**:
+  `status_pages`, `webhooks` and an environment's `schedule`, exported,
+  planned, applied and pruned like uptime checks.
+
 ## [0.105.0] - 2027-01-01
 
 What watches a project now lives in `flotila.yaml`, and the CLI manages

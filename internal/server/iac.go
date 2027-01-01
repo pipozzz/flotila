@@ -210,6 +210,12 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		if len(ad) > 0 {
 			env["apps"] = ad
 		}
+		if rec, err := s.store.GetEnvSchedule(name, e); err == nil {
+			env["schedule"] = norm(&rec.Schedule)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			httpErr(w, 500, err)
+			return
+		}
 		envs[e] = env
 	}
 	doc["environments"] = envs
@@ -220,6 +226,10 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		doc["dashboards"] = ds
 	}
 	if err := s.exportWatching(r, name, doc); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if err := s.exportPages(r, name, doc); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
@@ -244,7 +254,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // projectDoc is a project's own settings as the file has them (no
-// environments, env groups, dashboards, checks or alerts).
+// environments, env groups, dashboards or other named lists).
 func projectDoc(p *app.Project) map[string]any {
 	doc := map[string]any{"project": p.Name}
 	if p.Description != "" {
@@ -1106,6 +1116,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	if err := s.planWatching(pl, d, old != nil, admin, prune); err != nil {
 		return nil, err
 	}
+	if err := s.planPages(pl, d, old, admin, prune); err != nil {
+		return nil, err
+	}
 
 	// Prune: apps and databases in the file's environments that the file
 	// does not name. Databases keep their data (no purge).
@@ -1482,8 +1495,8 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			e = s.internalDashboard(r, http.MethodDelete, pl.Project, c.ID, nil)
 		case c.Kind == "dashboard":
 			e = s.internalDashboard(r, http.MethodPut, pl.Project, c.ID, c.body)
-		case c.Kind == "check" || c.Kind == "alert":
-			e = s.applyWatching(r, c)
+		case watchRoutes[c.Kind].path != "":
+			e = s.applyWatching(r, pl.Project, c)
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
 		case c.Kind == "addon" && c.Action == "delete":

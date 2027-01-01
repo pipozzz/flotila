@@ -129,7 +129,7 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if bb := b.Branding; bb != nil && bb.Logo == nil && bb.Favicon == nil && bb.Accent == "" && bb.Theme == "auto" && len(bb.Links) == 0 && bb.Footer == "" {
+	if bb := b.Branding; bb != nil && defaultLook(bb) {
 		b.Branding = nil // the default look
 	}
 	for range 5 {

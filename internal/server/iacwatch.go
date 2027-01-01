@@ -220,16 +220,29 @@ func (s *Server) planRule(x *store.AlertRule, exists bool) error {
 	return nil
 }
 
-// applyWatching applies a planned change of a check or an alert rule
+// watchRoute is the path of a kind's record: {project} and {id} are the
+// plan's project and the change's ID, both also path values by name.
+type watchRoute struct {
+	path, id string
+	put, del func(*Server, http.ResponseWriter, *http.Request)
+}
+
+var watchRoutes = map[string]watchRoute{
+	"check":       {"/api/checks/{id}", "id", (*Server).putCheck, (*Server).deleteCheck},
+	"alert":       {"/api/alerts/rules/{id}", "name", (*Server).putAlertRule, (*Server).deleteAlertRule},
+	"status_page": {"/api/status-pages/{id}", "name", (*Server).putStatusPage, (*Server).deleteStatusPage},
+	"webhook":     {"/api/projects/{project}/webhooks/{id}", "hook", (*Server).putWebhook, (*Server).deleteWebhook},
+	"schedule":    {"/api/projects/{project}/environments/{id}/schedule", "env", (*Server).putEnvSchedule, (*Server).deleteEnvSchedule},
+}
+
+// applyWatching applies a planned change of one of watchRoutes' kinds
 // through its handler, as the caller.
-func (s *Server) applyWatching(r *http.Request, c *change) string {
-	path, key, put, del := "/api/checks/", "id", s.putCheck, s.deleteCheck
-	if c.Kind == "alert" {
-		path, key, put, del = "/api/alerts/rules/", "name", s.putAlertRule, s.deleteAlertRule
-	}
-	method, h, body := http.MethodPut, put, []byte{}
+func (s *Server) applyWatching(r *http.Request, project string, c *change) string {
+	rt := watchRoutes[c.Kind]
+	path := strings.NewReplacer("{project}", url.PathEscape(project), "{id}", url.PathEscape(c.ID)).Replace(rt.path)
+	method, h, body := http.MethodPut, rt.put, []byte{}
 	if c.Action == "delete" {
-		method, h = http.MethodDelete, del
+		method, h = http.MethodDelete, rt.del
 	} else {
 		b, err := json.Marshal(c.body)
 		if err != nil {
@@ -237,10 +250,11 @@ func (s *Server) applyWatching(r *http.Request, c *change) string {
 		}
 		body = b
 	}
-	req := httptest.NewRequestWithContext(withInternal(context.WithoutCancel(r.Context())), method, path+url.PathEscape(c.ID), bytes.NewReader(body))
-	req.SetPathValue(key, c.ID)
+	req := httptest.NewRequestWithContext(withInternal(context.WithoutCancel(r.Context())), method, path, bytes.NewReader(body))
+	req.SetPathValue("project", project)
+	req.SetPathValue(rt.id, c.ID)
 	rec := httptest.NewRecorder()
-	h(rec, req)
+	h(s, rec, req)
 	if rec.Code < 300 {
 		return ""
 	}
