@@ -18,7 +18,7 @@ func TestSpanDuration(t *testing.T) {
 // What is neither a rule nor a firing alert, or is on several, is refused
 // before anything is sent (c is nil).
 func TestSilenceAlertRefuses(t *testing.T) {
-	l := cliAlerts{Firing: []cliAlert{{Key: "memory_high/a", Name: "shop--prod--web"}, {Key: "error_rate/a", Name: "shop--prod--web"}}}
+	l := cliAlerts{Firing: []cliAlert{{Key: "memory_high/a", Name: "shop--prod--web"}, {Key: "error_rate/a", Name: "app shop--prod--web"}}}
 	for what, want := range map[string]string{"nope": "neither", "shop/prod/web": "error_rate/a"} {
 		if err := silenceAlert(nil, l, what, "1h", "", false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", what, err)

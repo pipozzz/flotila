@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,10 +25,14 @@ import (
 // ack and resolve), costs and metrics. Each prints what an existing
 // endpoint answers as a table, or as JSON with -json.
 
+// ansiColor is a colour sequence, as apps print them in their logs.
+var ansiColor = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
 // plain makes text from users, logs or other systems safe to print on one
 // line: no control characters (escape sequences) or invisible formatting
 // characters (text direction), line breaks as spaces.
 func plain(s string) string {
+	s = ansiColor.ReplaceAllString(s, "")
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\r' || r == '\t':
@@ -380,7 +385,8 @@ func silenceAlert(c *client, l cliAlerts, what, span, reason string, asJSON bool
 	} else {
 		var keys []string
 		for _, a := range append(l.Firing, l.Pending...) {
-			if a.Key == what || a.Name != "" && slashed(a.Name) == slashed(what) {
+			name := slashed(a.Name) // "app shop/production/web", "node n1"
+			if a.Key == what || name != "" && (name == slashed(what) || strings.HasSuffix(name, " "+slashed(what))) {
 				keys = append(keys, a.Key)
 			}
 		}
