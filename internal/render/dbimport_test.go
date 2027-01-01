@@ -12,7 +12,7 @@ import (
 func TestImportJob(t *testing.T) {
 	for _, kind := range app.ImportKinds {
 		d := &app.Database{ID: "shop--staging--main", Name: "main", Kind: kind, MemoryMB: 1024}
-		j, err := ImportJob(d, "i1")
+		j, err := ImportJob(d, "i1", "")
 		if err != nil {
 			t.Fatal(kind, err)
 		}
@@ -56,7 +56,14 @@ func TestImportJob(t *testing.T) {
 			t.Fatalf("%s: redis %s", kind, fetch)
 		}
 	}
-	if _, err := ImportJob(&app.Database{ID: "x", Kind: "clickhouse"}, "i"); err == nil {
+	j, err := ImportJob(&app.Database{ID: "shop--staging--main", Name: "main", Kind: "postgres"}, "i2", "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if load := j.TaskGroups[0].Tasks[1].Config["args"].([]string)[0]; !strings.Contains(load, "-d blog --clean") || strings.Contains(load, "-d main ") {
+		t.Fatalf("into an inner database: %s", load)
+	}
+	if _, err := ImportJob(&app.Database{ID: "x", Kind: "clickhouse"}, "i", ""); err == nil {
 		t.Fatal("clickhouse imported")
 	}
 }

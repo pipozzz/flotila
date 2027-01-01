@@ -626,15 +626,16 @@ flotila addon users create shop/production/main metabase -role readonly -schema 
 			},
 			"restore": {
 				line:  "restore a backup, whole or chosen tables (admins)",
-				usage: "DB SNAPSHOT|latest -table T[,T] [-original [-replace]] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -all [-yes] [-skip-backup] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -list",
+				usage: "DB SNAPSHOT|latest -table T[,T] [-original [-replace]] [-database NAME] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -all [-yes] [-skip-backup] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -list [-database NAME]",
 				about: `The tables arrive as <table>_restored_<time> next to the others, or under their
 own names with -original (-replace: their rows, backed up first). -list prints
 the snapshot's tables. -all replaces the whole database with the backup, after
-backing up the current data.`,
+backing up the current data. -database: one inside the add-on that an app has
+for itself.`,
 				examples: `flotila addon restore shop/production/main latest -list
 flotila addon restore shop/production/main latest -table orders
 flotila addon restore shop/staging/main latest -all`,
-				flags: "table= all skip-backup yes list original replace from= copy nowait json", args: []string{"addon"},
+				flags: "table= all skip-backup yes list original replace database= from= copy nowait json", args: []string{"addon"},
 			},
 			"refresh": {
 				line:     "fill DB from its refresh source's backup (admins)",
@@ -654,10 +655,10 @@ flotila addon move shop/production/main -node db-2`,
 			},
 			"import": {
 				line:     "fill DB from an external database (admins)",
-				usage:    "DB [URL|-] [-skip-backup] [-nowait]\nDB -status\nDB -cancel",
-				about:    "The URL comes from the argument, stdin (-) or FLOTILA_IMPORT_URL.",
+				usage:    "DB [URL|-] [-database NAME] [-skip-backup] [-nowait]\nDB -status\nDB -cancel",
+				about:    "The URL comes from the argument, stdin (-) or FLOTILA_IMPORT_URL.\n-database: one inside the add-on that an app has for itself.",
 				examples: "flotila addon import shop/production/main -",
-				flags:    "skip-backup nowait status cancel json", args: []string{"addon"},
+				flags:    "database= skip-backup nowait status cancel json", args: []string{"addon"},
 			},
 		}},
 	"init": {

@@ -31,7 +31,9 @@ Connections, long transactions and replication lag raise alerts through
 
 ## Query insights
 
-A Postgres database's **Insights** tab shows what it spends its time on:
+A Postgres database's **Insights** tab shows what it spends its time on (choose
+the **Database** when apps have [their own](/guide/database-users#a-database-per-app)
+inside the add-on):
 
 - **Queries**: the slowest (mean time), the most frequent (calls) and the
   ones that take the most time in total, from

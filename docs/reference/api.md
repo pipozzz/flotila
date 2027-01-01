@@ -2858,10 +2858,13 @@ POST   /api/addons/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the
                                  pre-restore backup tagged pre-restore--<db>); "from": a
                                  snapshot of another database of the same kind → {"name",
                                  "restore_id","snapshot","target","replace","tables":[{"table",
-                                 "as"}],"pre_restore_tag"}; 422 for names not in the snapshot
+                                 "as"}],"pre_restore_tag"}; 422 for names not in the snapshot;
+                                 "database": the one inside the add-on they belong to
+                                 (default the main one; 404 when it is not there)
                                  (see [Restoring single tables](/guide/database-backups#restoring-single-tables))
 GET    /api/addons/{id}/restore   last restore: status + logs (+ "tables" of a table restore)
-GET    /api/addons/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>: the tables the
+GET    /api/addons/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>, ?database=
+                                 (one inside the add-on; default the main one): the tables the
                                  snapshot's dump holds, read by a short job and cached
                                  → {"snapshot" (full ID),"kind","tables"} (admin; postgres
                                  schema.table; 404 for a snapshot that is not the database's)
@@ -2911,7 +2914,9 @@ GET    /api/addons/{id}/import    imports from an external database: {"supported
                                  replaced),"started","finished","seconds"}]}, the last 10,
                                  newest first
 POST   /api/addons/{id}/import    fill the database from an external one (admin): {"url",
-                                 "skip_backup"} → 202 {"addon","running"}; postgres, mysql,
+                                 "skip_backup","database" (postgres, mysql, mariadb: one
+                                 inside the add-on; default the main one)}
+                                 → 202 {"addon","running"}; postgres, mysql,
                                  mariadb, mongodb, redis, valkey; 422 for a bad URL (never
                                  quoted back) or kind, 409 while an import, restore or
                                  refresh runs
@@ -3024,6 +3029,8 @@ GET    /api/addons/{id}/insights  postgres (deployer): {"enabled","statements" (
                                  application,client,state,query,started,query_start,
                                  state_change,wait}],"stats_since"}}; 409 when not running;
                                  see [Query insights](/guide/database-insights#query-insights);
+                                 postgres, mysql, mariadb: ?database= one inside the add-on
+                                 (default the main one);
                                  redis, valkey: {"kind":"redis"|"valkey","data":{"version","uptime_s","role",
                                  "memory":{used,peak,rss,fragmentation,maxmemory,policy},
                                  "stats":{ops_per_sec,commands,hits,misses,hit_rate (null
@@ -3097,7 +3104,8 @@ POST   /api/addons/{id}/insights/reset   start the query statistics over (deploy
                                  TRUNCATE the statement digests (409 without
                                  performance_schema); mongodb: empty every database's
                                  system.profile (409 without profile); rabbitmq, qdrant, redpanda: 422
-GET    /api/addons/{id}/insights/indexes/advice   postgres (deployer): missing index
+GET    /api/addons/{id}/insights/indexes/advice   postgres (deployer; ?database=
+                                 one inside the add-on): missing index
                                  suggestions from the plans (EXPLAIN, generic plan on 16+,
                                  never ANALYZE, read-only) of the 15 heaviest statements →
                                  {"kind","statements" (pg_stat_statements loaded),
@@ -3110,7 +3118,7 @@ GET    /api/addons/{id}/insights/indexes/advice   postgres (deployer): missing i
                                  409 when not running; see
                                  [Index advice](/guide/database-insights#index-advice)
 POST   /api/addons/{id}/insights/indexes/advice/create   postgres (admin, scope addons):
-                                 {schema,table,columns} of a suggestion → runs the
+                                 {schema,table,columns,database?} of a suggestion → runs the
                                  server's own CREATE INDEX CONCURRENTLY IF NOT EXISTS
                                  for them as the superuser (never SQL from the client):
                                  table (or materialized view) and columns checked in the

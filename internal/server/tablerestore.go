@@ -67,9 +67,13 @@ func (s *Server) cacheTables(name string, e tablesEntry) {
 
 // snapshotTables returns the snapshot's full ID and the tables its dump
 // holds; from is the database whose backups it is (d or another of the
-// same kind), repo "" or "copy". code is the HTTP status for err.
-func (s *Server) snapshotTables(d *app.Database, from, snap, repo string) (string, []string, int, error) {
+// same kind), repo "" or "copy", database one inside the add-on or "".
+// code is the HTTP status for err.
+func (s *Server) snapshotTables(d *app.Database, from, snap, repo, database string) (string, []string, int, error) {
 	key := repo + "/" + from + "/" + snap
+	if database != "" {
+		key += "/" + database
+	}
 	for _, e := range s.tablesCache(d.ID) {
 		if e.Key == key {
 			return e.Snapshot, e.Tables, 200, nil
@@ -102,7 +106,7 @@ func (s *Server) snapshotTables(d *app.Database, from, snap, repo string) (strin
 		return "", nil, 500, err
 	}
 	req := newBuildID()
-	if _, _, err := s.nomad.Jobs().Register(render.TablesJob(d, req, sn.ID), sysW); err != nil {
+	if _, _, err := s.nomad.Jobs().Register(render.TablesJob(d, req, sn.ID, database), sysW); err != nil {
 		return "", nil, 502, err
 	}
 	al, err := s.waitOneShot(id, "flotila.req", req, 5*time.Minute)
@@ -114,6 +118,9 @@ func (s *Server) snapshotTables(d *app.Database, from, snap, repo string) (strin
 		msg, _ := s.allocLogs(al, "fetch", "stderr")
 		if m, _ := s.allocLogs(al, "list", "stderr"); strings.TrimSpace(m) != "" {
 			msg = m
+		}
+		if database != "" && strings.Contains(msg, "not found in snapshot") {
+			return "", nil, 404, fmt.Errorf("the backup holds no database %s", database)
 		}
 		return "", nil, 502, fmt.Errorf("reading the backup's tables: %s", lastLines(msg, 5))
 	}
@@ -151,7 +158,7 @@ func (s *Server) tablesFrom(w http.ResponseWriter, r *http.Request, d *app.Datab
 }
 
 // getBackupTables: GET /api/addons/{name}/backups/{snapshot}/tables
-// [?repo=copy][&from=<db>], the tables a snapshot's dump holds.
+// [?repo=copy][&from=<db>][&database=<one inside>], the tables a snapshot's dump holds.
 func (s *Server) getBackupTables(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -175,12 +182,26 @@ func (s *Server) getBackupTables(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	full, tables, code, err := s.snapshotTables(d, from, snap, repo)
+	database, err := innerName(d, r.URL.Query().Get("database"))
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	full, tables, code, err := s.snapshotTables(d, from, snap, repo, database)
 	if err != nil {
 		httpErr(w, code, err)
 		return
 	}
 	writeJSON(w, map[string]any{"snapshot": full, "kind": d.Kind, "tables": tables})
+}
+
+// innerName is the name of a database inside d a request asks for; "" for
+// its main one.
+func innerName(d *app.Database, name string) (string, error) {
+	if name == "" || name == d.Name {
+		return "", nil
+	}
+	return name, app.ValidInnerDB(d.Kind, d.Name, name)
 }
 
 // restoreTables is POST /api/addons/{name}/restore with tables: they land
@@ -231,7 +252,22 @@ func (s *Server) restoreTables(w http.ResponseWriter, r *http.Request, d *app.Da
 		httpErr(w, 409, fmt.Errorf("database %s is not running and healthy yet; restore once it is", d.ID))
 		return
 	}
-	full, avail, code, err := s.snapshotTables(d, from, body.Snapshot, body.Repo)
+	database, err := innerName(d, body.Database)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if database != "" { // it must be there: only an app's link makes one
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+		if s.askedDatabase(w, r, d, al, database) == nil {
+			return
+		}
+	}
+	full, avail, code, err := s.snapshotTables(d, from, body.Snapshot, body.Repo, database)
 	if err != nil {
 		httpErr(w, code, err)
 		return
@@ -260,17 +296,23 @@ func (s *Server) restoreTables(w http.ResponseWriter, r *http.Request, d *app.Da
 		as = append(as, t.Table+" as "+t.As)
 	}
 	note := "tables " + strings.Join(as, ", ") + " from " + full[:min(8, len(full))]
+	if database != "" {
+		note += " in the database " + database
+	}
 	if body.Replace {
 		note += "; rows replaced"
 	}
 	addAuditNote(r, note)
-	tr := render.TableRestore{Tables: targets, Target: target, Replace: body.Replace}
+	tr := render.TableRestore{Tables: targets, Target: target, Replace: body.Replace, Database: database}
 	id, code, err := s.beginRestore(d.ID, full, secrets, func(id string) *api.Job { return render.TableRestoreJob(d, id, full, tr) })
 	if err != nil {
 		httpErr(w, code, err)
 		return
 	}
 	out := map[string]any{"name": d.ID, "restore_id": id, "snapshot": full, "target": target, "replace": body.Replace, "tables": targets}
+	if database != "" {
+		out["database"] = database
+	}
 	if body.Replace {
 		out["pre_restore_tag"] = render.PreRestoreTag(d.ID)
 	}

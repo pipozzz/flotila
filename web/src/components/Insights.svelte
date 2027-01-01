@@ -15,7 +15,7 @@
 
   // enabled: the database's insights setting (the statistics need a restart
   // after turning it on, until then statements is false).
-  let { id, enabled = false } = $props()
+  let { id, enabled = false, database = '' } = $props()
   let v = $state(null)
   let error = $state(null)
   let view = $state('slowest')
@@ -23,7 +23,7 @@
   let open = $state(false)
   let busy = $state(false)
 
-  const load = () => api.dbInsights(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
+  const load = () => api.dbInsights(id, database).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 10000)

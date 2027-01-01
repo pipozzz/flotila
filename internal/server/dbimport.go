@@ -49,6 +49,8 @@ type importReq struct {
 	URL string `json:"url"`
 	// SkipBackup: no backup of the database before the import.
 	SkipBackup bool `json:"skip_backup"`
+	// Database: fill this one inside the add-on; "": its main one.
+	Database string `json:"database"`
 }
 
 // importView is GET /api/addons/{name}/import.
@@ -106,6 +108,21 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	database := ""
+	if body.Database != "" && body.Database != d.Name {
+		if database, err = innerName(d, body.Database); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+		if s.askedDatabase(w, r, d, al, database) == nil {
+			return
+		}
+	}
 	// The import job runs on a node: a literal loopback, link-local or
 	// metadata address or a cluster port is refused here (names resolve
 	// there; netguard, docs/guide/hardening.md#outbound-requests).
@@ -136,7 +153,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	run := &store.ImportRun{ID: maintID(), Source: src.Redacted(), By: who(r).Name, Status: "waiting", Started: now}
+	run := &store.ImportRun{ID: maintID(), Source: src.Redacted(), Database: database, By: who(r).Name, Status: "waiting", Started: now}
 	_, err = s.store.UpdateImports(d.ID, func(m *store.DBImports) error {
 		if m.Running != nil {
 			return errImportRunning
@@ -407,7 +424,7 @@ func (s *Server) importStep(d *app.Database, run *store.ImportRun, now time.Time
 			run.Reason = "waiting for the database to be healthy"
 			return "", ""
 		}
-		job, err := render.ImportJob(d, run.ID)
+		job, err := render.ImportJob(d, run.ID, run.Database)
 		if err != nil {
 			return "failed", err.Error()
 		}

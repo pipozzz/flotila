@@ -212,11 +212,12 @@ refresh and a major upgrade load every one and make those that are missing;
 a database made after the backup stays as it is. Afterwards the users of the
 linked apps get their rights again.
 
-Three things take the main database only: restoring [single
-tables](#restoring-single-tables), masked copies ([masked
-dumps](#masked-dumps), clones and refreshes with `mask`, previews of a
-database with masking rules), because the rules are written for its tables,
-and [imports](#importing-an-external-database).
+[Single tables](#restoring-single-tables) are restored in, and
+[imports](#importing-an-external-database) go into, the database you choose
+(`-database blog`, `"database": "blog"`); without one it is the main one.
+Masked copies ([masked dumps](#masked-dumps), clones and refreshes with
+`mask`, previews of a database with masking rules) hold the main database
+only, because the rules are written for its tables.
 
 ## Restoring single tables
 

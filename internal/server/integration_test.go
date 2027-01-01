@@ -16434,7 +16434,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			render.TableRestoreJob(d, "r1", "abcd1234", render.TableRestore{Tables: app.TableTargets("postgres", []string{"public.users"}, app.TablesRename, "1"), Target: app.TablesRename}),
 			render.TableRestoreJob(d, "r2", "abcd1234", render.TableRestore{Tables: app.TableTargets("postgres", []string{"public.users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
 			render.TableRestoreJob(my, "r3", "abcd1234", render.TableRestore{Tables: app.TableTargets("mariadb", []string{"users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
-			render.TablesJob(d, "q1", "abcd1234"),
+			render.TablesJob(d, "q1", "abcd1234", ""),
 			render.RestoreJob(d, "r4", "abcd1234", false, true),
 			render.RestoreJob(&app.Database{ID: p + "--prod--s3", Name: "s3", Kind: "s3", Version: "v2.1.0"}, "r5", "abcd1234", false, true),
 			render.RestoreJob(&app.Database{ID: p + "--prod--kv", Name: "kv", Kind: "valkey", Version: "8"}, "r6", "abcd1234", false, true),
@@ -28075,6 +28075,23 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("%s: posts of crm_1: %v", kind, v)
 			}
 
+			// Insights of one of them.
+			if v := fmt.Sprint(get(root.must(200, "GET", "/api/addons/"+db+"/insights?database=crm_1", nil), "data", "tables")); !strings.Contains(v, "name:posts") {
+				t.Fatalf("%s: insights of crm_1: %s", kind, v)
+			}
+			if v := fmt.Sprint(get(root.must(200, "GET", "/api/addons/"+db+"/insights", nil), "data", "tables")); strings.Contains(v, "name:posts") {
+				t.Fatalf("%s: insights of the main database: %s", kind, v)
+			}
+			root.must(404, "GET", "/api/addons/"+db+"/insights?database=nowhere", nil)
+			if kind == "postgres" {
+				root.must(200, "GET", "/api/addons/"+db+"/insights/indexes/advice?database=crm_1", nil)
+				res := root.must(200, "POST", "/api/addons/"+db+"/insights/indexes/advice/create", map[string]any{"database": "crm_1", "schema": "public", "table": "posts", "columns": []string{"id"}})
+				if get(res, "status") != "created" {
+					t.Fatalf("index in crm_1: %v", res)
+				}
+			}
+			root.must(404, "POST", "/api/addons/"+db+"/import", map[string]any{"database": "nowhere", "url": map[bool]string{true: "postgres", false: "mysql"}[kind == "postgres"] + "://u:p@old.example.com/x"})
+
 			// A temporary credential reaches only the database it is for.
 			temp := func(body map[string]any) (string, func(database, q string) error) {
 				t.Helper()
@@ -28146,6 +28163,33 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 					t.Fatalf("%s after the restore: %v", kind, err)
 				}
 			}
+
+			// Single tables, and an import, into one of them.
+			ext := map[bool]string{true: ".pgc", false: ".sql"}[kind == "postgres"]
+			if out, err := groupExecErr(nc, db, "db", kind, "sh", "-c", "cd /alloc/data && cp db--blog"+ext+" backup"+ext+" && cp db--blog"+ext+" dump"+ext+" && : > src.tsv"); err != nil {
+				t.Fatalf("%s: %v: %s", kind, err, out)
+			}
+			rows := func(table, want string) {
+				t.Helper()
+				if v := root.must(200, "POST", "/api/addons/"+db+"/query", q("blog", "SELECT count(*) AS n FROM "+table)); fmt.Sprint(get(v, "rows")) != "[["+want+"]]" {
+					t.Fatalf("%s: %s in blog: %v", kind, table, v)
+				}
+			}
+			posts := "posts"
+			if kind == "postgres" {
+				posts = "public.posts"
+			}
+			sh(render.TablesJob(rec, "q1", "abcd1234", "blog"), "list")
+			sh(render.TableRestoreJob(rec, "r2", "abcd1234", render.TableRestore{Database: "blog", Target: app.TablesRename, Tables: app.TableTargets(kind, []string{posts}, app.TablesRename, "1")}), "restore")
+			rows("posts_restored_1", "2")
+			ok(blog, "blog", "DELETE FROM posts")
+			imp, err := render.ImportJob(rec, "i1", "blog")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh(imp, "restore")
+			rows("posts", "2")
+			root.must(422, "POST", "/api/addons/"+db+"/query", q(main, "SELECT count(*) FROM posts")) // not into the main one
 
 			// Deleting: refused while linked, then with its data.
 			root.must(422, "DELETE", "/api/addons/"+db+"/databases/"+main, nil)

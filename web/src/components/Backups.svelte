@@ -1,5 +1,6 @@
 <script>
   import { plural } from '../lib/plural.js'
+  import DatabasePicker from './DatabasePicker.svelte'
   import ErrorState from './ErrorState.svelte'
   import { untrack } from 'svelte'
   // Backups and restore of one app or database: schedule, snapshots in the
@@ -131,12 +132,13 @@
   let busy = $state(false)
   let keepNow = $state(true) // databases: back up the current data first
   let mask = $state(false) // databases: run the source's masking rules after
-  function ask(s) { pick = s; typed = ''; keepNow = true; mask = fromPeer && hasMasking; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
+  function ask(s) { pick = s; typed = ''; keepNow = true; mask = fromPeer && hasMasking; only = false; database = null; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
 
   // ---- only these tables (postgres, mysql, mariadb) ----
   const tableKinds = ['postgres', 'mysql', 'mariadb']
   const byTable = $derived(o.kind === 'addons' && tableKinds.includes(o.engine))
   let only = $state(false)
+  let database = $state(null) // the one inside the add-on they belong to; '': its main one
   let tables = $state(null) // the snapshot's tables
   let tablesErr = $state(null)
   let tablesBusy = $state(false)
@@ -147,9 +149,19 @@
   async function loadTables() {
     if (tables || tablesBusy) return
     tablesBusy = true; tablesErr = null
-    try { tables = (await api.backupTables(o.id, pick.id, from, repo)).tables } catch (e) { tablesErr = e } finally { tablesBusy = false }
+    const of = database
+    try { tables = (await api.backupTables(o.id, pick.id, from, repo, database)).tables } catch (e) { tablesErr = e } finally { tablesBusy = false }
+    if (of !== database) { tables = null; loadTables() } // another one was chosen meanwhile
   }
-  $effect(() => { if (only && pick) untrack(loadTables) })
+  let listed // the database the tables are of
+  $effect(() => {
+    const d = database
+    if (!only || !pick || d === null) return
+    untrack(() => {
+      if (d !== listed) { listed = d; tables = null; tablesErr = null; chosen = [] }
+      loadTables()
+    })
+  })
   const shownTables = $derived((tables ?? []).filter((t) => !tableQ || t.toLowerCase().includes(tableQ.toLowerCase())))
   function toggleTable(t) { chosen = chosen.includes(t) ? chosen.filter((x) => x !== t) : [...chosen, t] }
   const stampHint = 'restored_<time>'
@@ -158,7 +170,7 @@
     busy = true
     try {
       if (only) {
-        const r = await api.restore(o.kind, o.id, pick.id, '', repo, '', '', { tables: chosen, target, replace: target === 'original' && replace, from })
+        const r = await api.restore(o.kind, o.id, pick.id, '', repo, '', '', { tables: chosen, target, replace: target === 'original' && replace, from, database })
         toast(`Restore of ${plural(r.tables.length, 'table')} started${r.pre_restore_tag ? '; the live tables are backed up first' : ''}`)
         open = false
         await poll()
@@ -317,6 +329,7 @@
         {/if}
         {#if only}
           <div class="grid gap-2 rounded-xl border border-line p-3">
+            <div class="empty:hidden"><DatabasePicker id={o.id} kind={o.engine} field="rs-db" bind:value={database} label /></div>
             {#if tablesBusy}
               <p class="flex items-center gap-2 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Reading the tables in this backup…</p>
             {:else if tablesErr}

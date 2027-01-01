@@ -151,6 +151,9 @@ func (s *Server) getIndexAdvice(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("index advice is for postgres"))
 		return
 	}
+	if d = s.askedDatabase(w, r, d, al, r.URL.Query().Get("database")); d == nil {
+		return
+	}
 	if _, err := s.psql(r.Context(), d, al, postgresConsoleRole, adviceSetup); err != nil {
 		httpErr(w, 502, fmt.Errorf("read-only role: %w", err))
 		return
@@ -186,6 +189,8 @@ type createIndexReq struct {
 	Schema  string   `json:"schema"`
 	Table   string   `json:"table"`
 	Columns []string `json:"columns"`
+	// Database: one inside the add-on; "": its main one.
+	Database string `json:"database"`
 }
 
 type createIndexResult struct {
@@ -331,6 +336,9 @@ func (s *Server) createAdvisedIndex(w http.ResponseWriter, r *http.Request) {
 	al, err := s.primaryAlloc(d)
 	if err != nil {
 		httpErr(w, 409, err)
+		return
+	}
+	if d = s.askedDatabase(w, r, d, al, req.Database); d == nil {
 		return
 	}
 	psqlCmd := func(opts, sql string) []string {

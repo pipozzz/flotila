@@ -14,7 +14,7 @@
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
 
-  let { id } = $props()
+  let { id, database = '' } = $props()
   let v = $state(null)
   let error = $state(null)
   let busy = $state(false)
@@ -26,12 +26,12 @@
 
   async function create(s) {
     made[s.statement] = { busy: true }
-    try { made[s.statement] = await api.dbCreateIndex(id, s, reason.trim()) } catch (e) { made[s.statement] = { error: e.message } }
+    try { made[s.statement] = await api.dbCreateIndex(id, s, reason.trim(), database) } catch (e) { made[s.statement] = { error: e.message } }
   }
 
   async function load() {
     busy = true
-    try { v = await api.dbIndexAdvice(id); error = null } catch (e) { error = e } finally { busy = false }
+    try { v = await api.dbIndexAdvice(id, database); error = null } catch (e) { error = e } finally { busy = false }
   }
   $effect(() => { load() })
   const name = (schema, n) => (schema === 'public' ? n : `${schema}.${n}`)

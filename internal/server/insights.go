@@ -132,6 +132,9 @@ func (s *Server) getInsights(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
+	if d = s.askedDatabase(w, r, d, al, r.URL.Query().Get("database")); d == nil {
+		return
+	}
 	switch d.Kind {
 	case "redis", "valkey":
 		s.getRedisInsights(w, r, d, al)

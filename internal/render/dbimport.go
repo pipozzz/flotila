@@ -121,11 +121,13 @@ fi`, out, ImportLine, DumpFile[kind], shellQuote(redisDumpLua), shellQuote(redis
 }
 
 // ImportJob renders the import of d; importID is in its meta
-// (flotila.import) so each import is a new job version.
-func ImportJob(d *app.Database, importID string) (*api.Job, error) {
+// (flotila.import) so each import is a new job version. database names one
+// inside the add-on to fill instead of its main one.
+func ImportJob(d *app.Database, importID, database string) (*api.Job, error) {
 	if !slices.Contains(app.ImportKinds, d.Kind) {
 		return nil, fmt.Errorf("import is for %s, not %s", strings.Join(app.ImportKinds, ", "), d.Kind)
 	}
+	d, _ = inDatabase(d, database)
 	id := ImportJobID(d.ID)
 	job, tg := oneShot(id, map[string]string{"flotila": "import", "flotila.app": d.ID, "flotila.import": importID})
 	sql := importSrcCount(d.Kind) != ""

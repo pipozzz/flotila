@@ -208,7 +208,18 @@ func TestTableRestoreJob(t *testing.T) {
 		t.Fatalf("sh -n: %v %s", err, out)
 	}
 
-	lj := TablesJob(d, "q1", "abcd1234")
+	// One inside the add-on: its own dump file, its own database.
+	j = TableRestoreJob(d, "r4", "abcd1234", TableRestore{Database: "blog", Tables: app.TableTargets("mariadb", []string{"posts"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true})
+	arg := func(i int) string { return j.TaskGroups[0].Tasks[i].Config["args"].([]string)[0] }
+	if *j.ID != RestoreJobID(d.ID) || !strings.Contains(arg(0), "restic dump abcd1234 /alloc/data/db--blog.sql") || !strings.Contains(arg(1), "--default-character-set=utf8mb4 blog") ||
+		!strings.Contains(arg(2), "blog posts > /alloc/data/db--blog.sql") || !strings.Contains(arg(3), "--tag pre-restore--shop--prod--my /alloc/data/db--blog.sql") || d.Name != "my" {
+		t.Fatalf("inner database: %s\n%s\n%s\n%s", arg(0), arg(1), arg(2), arg(3))
+	}
+	if l := TablesJob(d, "q1", "abcd1234", "blog").TaskGroups[0]; !strings.Contains(l.Tasks[0].Config["args"].([]string)[0], "/alloc/data/db--blog.sql") || !strings.Contains(l.Tasks[1].Config["args"].([]string)[0], "/alloc/data/db--blog.sql") {
+		t.Fatalf("tables of an inner database: %+v", l)
+	}
+
+	lj := TablesJob(d, "q1", "abcd1234", "")
 	if *lj.ID != "flotila-backup-tables-shop--prod--my" || lj.Meta["flotila.req"] != "q1" || lj.TaskGroups[0].Tasks[1].Name != "list" {
 		t.Fatalf("tables job %+v", lj)
 	}

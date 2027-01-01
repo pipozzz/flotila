@@ -407,9 +407,10 @@ export const api = {
     if (href !== path) setTimeout(() => URL.revokeObjectURL(href), 30000)
   },
   // Insights (postgres, mysql/mariadb, redis, mongodb): query statistics, tables, indexes, connections.
-  dbInsights: (id) => req('GET', `/api/addons/${enc(id)}/insights`),
-  dbIndexAdvice: (id) => req('GET', `/api/addons/${enc(id)}/insights/indexes/advice`),
-  dbCreateIndex: (id, s, reason) => req('POST', `/api/addons/${enc(id)}/insights/indexes/advice/create`, { schema: s.schema, table: s.table, columns: s.columns }, { reason }),
+  // database: one inside the add-on; '' its main one.
+  dbInsights: (id, database) => req('GET', `/api/addons/${enc(id)}/insights${database ? '?database=' + enc(database) : ''}`),
+  dbIndexAdvice: (id, database) => req('GET', `/api/addons/${enc(id)}/insights/indexes/advice${database ? '?database=' + enc(database) : ''}`),
+  dbCreateIndex: (id, s, reason, database) => req('POST', `/api/addons/${enc(id)}/insights/indexes/advice/create`, { schema: s.schema, table: s.table, columns: s.columns, ...(database ? { database } : {}) }, { reason }),
   resetInsights: (id) => req('POST', `/api/addons/${enc(id)}/insights/reset`),
   // Redis: the biggest keys of a database number, a sample within a time budget.
   redisKeys: (id, db = 0) => req('GET', `/api/addons/${enc(id)}/insights/keys?db=${db}`),
@@ -484,9 +485,9 @@ export const api = {
   // → {rotation, password}: the new password, shown once.
   rotateRepoKey: (repo, password) => req('POST', `/api/backups/repositories/${enc(repo)}/rotate-key`, password ? { password } : {}),
   // only (databases): { tables, target: 'rename'|'original', replace, from } restores just those tables.
-  restore: (kind, id, snapshot, node, repo, service, maskFrom, only, skipBackup) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(skipBackup ? { skip_backup: true } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
+  restore: (kind, id, snapshot, node, repo, service, maskFrom, only, skipBackup) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(skipBackup ? { skip_backup: true } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.database ? { database: only.database } : {}), ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
   // The tables a snapshot's dump holds (postgres schema.table), read by a short job.
-  backupTables: (id, snapshot, from, repo) => req('GET', `/api/addons/${enc(id)}/backups/${enc(snapshot)}/tables${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
+  backupTables: (id, snapshot, from, repo, database) => req('GET', `/api/addons/${enc(id)}/backups/${enc(snapshot)}/tables?${new URLSearchParams({ ...(repo ? { repo } : from && from !== id ? { from } : {}), ...(database ? { database } : {}) })}`),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
   backupNow: (id, kind = 'addons', pin) => req('POST', `/api/${kind}/${enc(id)}/backups`, pin ? { pin: true, note: pin.note || '' } : undefined),
@@ -506,7 +507,7 @@ export const api = {
   runDbRefresh: (id) => req('POST', `/api/addons/${enc(id)}/refresh`, {}),
   // Imports from an external database by URL (admin): runs, start, cancel.
   dbImport: (id) => req('GET', `/api/addons/${enc(id)}/import`),
-  startDbImport: (id, url, skipBackup) => req('POST', `/api/addons/${enc(id)}/import`, { url, skip_backup: !!skipBackup }),
+  startDbImport: (id, url, skipBackup, database) => req('POST', `/api/addons/${enc(id)}/import`, { url, skip_backup: !!skipBackup, ...(database ? { database } : {}) }),
   cancelDbImport: (id) => req('DELETE', `/api/addons/${enc(id)}/import`),
   // Minor version updates (updates): newest tag of the series (check: look
   // in the registry now), runs; start one now (deployer).
