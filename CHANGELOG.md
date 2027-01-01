@@ -42,6 +42,7 @@ is set from the command line too.
 - Opening a preview could take longer than GitHub and GitLab wait, so they
   showed the webhook as failed (GitLab then stops sending). It is answered
   within 7 seconds and the work goes on.
+- The fields of the preview settings no longer overlap.
 
 ## [0.109.0] - 2027-01-01
 

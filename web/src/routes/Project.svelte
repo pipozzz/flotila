@@ -590,7 +590,7 @@
               <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
             </div>
             {#if pvOn}
-              <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
+              <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2">
                 <Field label="Copy of" id="pv-from" hint="Databases start as set below; no backups.">
                   <select id="pv-from" class="input" bind:value={pvFrom}>
                     {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
