@@ -4738,8 +4738,11 @@ function asCodeMock(body) {
     const b = JSON.parse(JSON.stringify(spec))
     for (const st of b.steps ?? []) { if (st.body_secret) delete st.body; for (const h of st.headers ?? []) if (h.secret || /^(authorization|cookie|x-api-key)$/i.test(h.name)) delete h.value }
     const [project, name] = split(id)
-    return { kind, curl: kind === 'check' ? curl(`/api/checks/${id}`, { ...b, project, name }) : curl(`/api/alerts/rules/${id}`, b),
-      notes: [`${kind === 'check' ? 'Uptime checks' : 'Alert rules'} are not part of flotila.yaml, the CLI or the Terraform provider: script them with the API.`] }
+    const of = kind === 'check' ? project : b.project
+    const { project: _p, name: _n, ...entry } = b
+    const list = (key, n) => ({ yaml: file({ ...proj(of), environments: { production: {} }, [key]: { [n]: entry } }), cli: cli(of, [], false) })
+    if (kind === 'check') return { kind, curl: curl(`/api/checks/${id}`, { ...b, project, name }), ...list('checks', name) }
+    return { kind, curl: curl(`/api/alerts/rules/${id}`, b), ...(of ? list('alerts', id) : { notes: ["flotila.yaml holds a project's own rules; the built-in ones and rules for every project are set here or with the API."] }) }
   }
   fail(422, 'kind: app, database, project, env_group, alert_rule or check')
 }

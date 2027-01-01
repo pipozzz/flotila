@@ -24,6 +24,10 @@ package server
 //	        notes: "Runbook: ..."
 //	dashboards:
 //	  overview: {title: Overview, range: 6h, panels: [{kind: app_metric, environment: production, app: blog, chart: requests, x: 0, y: 0, w: 6, h: 4}]}
+//	checks:
+//	  blog: {target: https://blog.example.com, interval_seconds: 60}
+//	alerts:
+//	  blog-slow: {kind: latency_high, threshold: 800, for_seconds: 300, app: blog, environment: production}
 //
 // The file is the whole truth for what it names: a field left out is empty
 // (not "keep"), except that secrets are never exported, so an env value (of
@@ -66,7 +70,7 @@ type (
 
 // change is one step of a plan.
 type change struct {
-	Kind   string   `json:"kind"`   // project | database | env_group | app | notes | dashboard
+	Kind   string   `json:"kind"`   // project | database | env_group | app | notes | dashboard | check | alert
 	ID     string   `json:"id"`     // project name, database/app ID, or env group (groupID)
 	Action string   `json:"action"` // create | update | delete
 	Fields []string `json:"fields,omitempty"`
@@ -215,6 +219,10 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	} else if len(ds) > 0 {
 		doc["dashboards"] = ds
 	}
+	if err := s.exportWatching(r, name, doc); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	js, err := json.Marshal(doc)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -236,7 +244,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // projectDoc is a project's own settings as the file has them (no
-// environments, env groups or dashboards).
+// environments, env groups, dashboards, checks or alerts).
 func projectDoc(p *app.Project) map[string]any {
 	doc := map[string]any{"project": p.Name}
 	if p.Description != "" {
@@ -1095,6 +1103,10 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		}
 	}
 
+	if err := s.planWatching(pl, d, old != nil, admin, prune); err != nil {
+		return nil, err
+	}
+
 	// Prune: apps and databases in the file's environments that the file
 	// does not name. Databases keep their data (no purge).
 	var gone []string
@@ -1470,6 +1482,8 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			e = s.internalDashboard(r, http.MethodDelete, pl.Project, c.ID, nil)
 		case c.Kind == "dashboard":
 			e = s.internalDashboard(r, http.MethodPut, pl.Project, c.ID, c.body)
+		case c.Kind == "check" || c.Kind == "alert":
+			e = s.applyWatching(r, c)
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
 		case c.Kind == "addon" && c.Action == "delete":

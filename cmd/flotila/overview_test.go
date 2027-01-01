@@ -34,7 +34,7 @@ func wants(t *testing.T, out string, ss ...string) {
 }
 
 func TestPlain(t *testing.T) {
-	if got := plain("a\x1b[31mb\nc‮\u009b\x07​ž"); got != "a[31mb cž" {
+	if got := plain("a\x1b[31mb\nc‮\u009b\x07​ž"); got != "ab cž" {
 		t.Fatalf("%q", got)
 	}
 	if cell(" \x1b ") != "-" {

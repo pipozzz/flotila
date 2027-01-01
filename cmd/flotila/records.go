@@ -153,6 +153,8 @@ func settingsOf(doc map[string]any) map[string]any {
 	delete(m, "environments")
 	delete(m, "env_groups")
 	delete(m, "dashboards")
+	delete(m, "checks")
+	delete(m, "alerts")
 	return m
 }
 

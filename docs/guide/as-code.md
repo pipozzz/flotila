@@ -115,6 +115,21 @@ environments:
   the apps; `-prune` removes the dashboards a listed set leaves out. A
   panel written without an `id` gets `p1`, `p2`, … by its place in the
   list.
+- `checks` are the project's [uptime checks](/guide/uptime) by name
+  (deployers) and `alerts` its own [alert
+  rules](/guide/notifications#rules) by rule name (admins of the project),
+  with the fields their API takes. Left out: kept; `-prune` removes what a
+  listed set leaves out. Secret headers and bodies of a check are exported
+  empty, which keeps the stored value. A rule's name is unique in the
+  cluster; the built-in rules and rules for every project stay on the Alerts
+  page.
+
+  ```yaml
+  checks:
+    web: {target: https://shop.example.com, interval_seconds: 60}
+  alerts:
+    shop-slow: {kind: latency_high, threshold: 800, for_seconds: 300}
+  ```
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose
