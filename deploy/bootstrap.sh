@@ -2,6 +2,11 @@
 # flotila bootstrap: a bare Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (amd64,
 # arm64) -> Docker + Nomad + Consul (+ flotila on the first node).
 #
+#   curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh
+#
+# asks for what it needs (everything can be skipped). With any flag it asks
+# nothing:
+#
 #   curl -fsSL https://flotila.dev/bootstrap.sh \
 #     | sudo sh -s -- --domain admin.example.com --email ops@example.com
 #
@@ -38,9 +43,15 @@ ACME_STAGING_CA=https://acme-staging-v02.api.letsencrypt.org/directory
 usage() {
 	cat <<'EOF'
 Usage: bootstrap.sh [flags]
+Without flags, on a new server and a terminal, it asks for the domain, the
+contact address and the backups.
 
 First node (Nomad + Consul server, flotila, edge):
-  --domain HOST          admin UI host, routed by the edge (TLS via Let's Encrypt)
+  --domain HOST          admin UI host, routed by the edge (TLS via Let's Encrypt).
+                         A new cluster without one gets a temporary name made
+                         from its public address, flotila.<address>.sslip.io,
+                         and the apps domain apps.<address>.sslip.io; "off":
+                         no public name, the UI only through an SSH tunnel
   --single-node          one server without a private network: Nomad, Consul
                          and task ports on a dummy interface (10.250.0.1);
                          the default when the host has no private address
@@ -200,6 +211,7 @@ O_NOEDGE='' O_BINDS='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' 
 O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW='' O_APPS_DOMAIN=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 O_SNAPKEY='' O_SNAPRCPT=''
+NARGS=$#
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -844,10 +856,12 @@ cp_addr() {
 	a=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq -r '.[0].Service | "\(.Address):\(.Port)"' 2>/dev/null) || a=''
 	case $a in *:[0-9]*) printf '%s' "$a" ;; *) return 1 ;; esac
 }
-fapi_with() {
+fapi_with() { # TOKEN-FILE PATH [curl args]
 	a=$(cp_addr) || return 1
-	printf 'header = "Authorization: Bearer %s"\nheader = "X-Flotila-Break-Glass: bootstrap.sh on %s"\n' "$(cat "$1")" "$(hostname)" |
-		curl -sf --max-time 60 -K - "http://$a$2"
+	f=$1 u=$2
+	shift 2
+	printf 'header = "Authorization: Bearer %s"\nheader = "X-Flotila-Break-Glass: bootstrap.sh on %s"\n' "$(cat "$f")" "$(hostname)" |
+		curl -sf --max-time 60 -K - "$@" "http://$a$u"
 }
 
 # rotate_token: a new root token. The job's variable first (its template
@@ -911,6 +925,101 @@ if [ -n "$ROTATE_ONLY" ]; then
 	rotate_token
 	exit 0
 fi
+
+# --- a new cluster without flags: ask -------------------------------------------
+# public_ip: the source address of the default route, when it is public.
+public_ip() {
+	a=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+	[ -z "$a" ] || is_private "$a" || printf '%s' "$a"
+}
+
+# temp_name ADDRESS: <address>.sslip.io, a public DNS service that answers any
+# name under it with that address: a cluster works before it has a domain.
+temp_name() { printf '%s.sslip.io' "$(printf '%s' "$1" | tr . -)"; }
+
+# ask VAR QUESTION REGEX EXAMPLE: one line from the terminal (fd 3) into VAR,
+# asked again until it matches; Enter leaves VAR empty.
+ask() {
+	while :; do
+		printf '%s ' "$2" >&4
+		ans=''
+		IFS= read -r ans <&3 || :
+		ans=$(printf '%s' "$ans" | tr -d '[:space:][:cntrl:]')
+		[ -n "$ans" ] || break
+		! printf '%s\n' "$ans" | grep -Eqx "$3" || break
+		printf '  not valid, e.g. %s (Enter skips)\n' "$4" >&4
+	done
+	eval "$1=\$ans"
+}
+
+# ask_secret VAR QUESTION: the same without showing what is typed.
+ask_secret() {
+	trap 'stty echo <&3 2>/dev/null; exit 130' INT TERM
+	stty -echo <&3 2>/dev/null || :
+	ask "$1" "$2" '.+' 'the key as your provider shows it'
+	stty echo <&3 2>/dev/null || :
+	trap - INT TERM
+	echo >&4
+}
+
+# questions PUBLIC_IP: sets O_DOMAIN, O_EMAIL, O_APPS_DOMAIN and the backup
+# settings. Every answer can be skipped and set later.
+questions() {
+	tmp=''
+	[ -z "$1" ] || tmp=flotila.$(temp_name "$1")
+	{
+		echo
+		echo "flotila: a new cluster on this server. Enter skips a question;"
+		echo "everything can be changed later."
+		echo
+		echo "Domain of the admin UI, e.g. admin.example.com${1:+ (DNS: an A record to $1)}"
+		if [ -n "$tmp" ]; then
+			echo "  Without one: $tmp, to try flotila out"
+		else
+			echo "  Without one: no public name, the UI only through an SSH tunnel"
+		fi
+	} >&4
+	ask O_DOMAIN "  Domain:" '([A-Za-z0-9-]+\.)+[A-Za-z]{2,63}' admin.example.com
+	if [ -n "$O_DOMAIN" ]; then
+		{
+			echo
+			echo "A domain for apps, e.g. apps.example.com: each app gets a name under it"
+			echo "  (DNS: an A record *.apps.example.com${1:+ to $1})"
+		} >&4
+		ask O_APPS_DOMAIN "  Apps domain:" '(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}' apps.example.com
+		O_APPS_DOMAIN=$(printf '%s' "${O_APPS_DOMAIN#\*.}" | tr '[:upper:]' '[:lower:]')
+	fi
+	{
+		echo
+		echo "E-mail for notices about certificates (Let's Encrypt)"
+	} >&4
+	ask O_EMAIL "  E-mail:" '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' you@example.com
+	[ -z "${RESTIC_REPOSITORY:-}" ] || return 0
+	{
+		echo
+		echo "An S3 bucket for backups, best at another provider than this server"
+	} >&4
+	ask O_BREPO "  Bucket (https://HOST/BUCKET):" '(s3:)?https?://[A-Za-z0-9.:-]+/[A-Za-z0-9][A-Za-z0-9._/-]*' https://s3.eu-central-1.amazonaws.com/my-bucket
+	[ -n "$O_BREPO" ] || return 0
+	O_BREPO=s3:${O_BREPO#s3:}
+	ask O_BKEY "  Access key ID:" '[A-Za-z0-9+/=._-]{1,256}' AKIA...
+	AWS_SECRET_ACCESS_KEY=''
+	[ -z "$O_BKEY" ] || ask_secret AWS_SECRET_ACCESS_KEY "  Secret key (not shown):"
+	if [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+		echo "  No key: backups stay off, set them on the System page." >&4
+		O_BREPO='' O_BKEY=''
+	fi
+}
+
+if [ "$NARGS" = 0 ] && [ -n "$FRESH" ] && [ -t 1 ] && (: <>/dev/tty) 2>/dev/null; then
+	exec 3</dev/tty 4>/dev/tty
+	questions "$(public_ip)"
+	exec 3<&- 4>&-
+	echo
+fi
+# --domain off: no public name.
+NO_DOMAIN=''
+[ "$O_DOMAIN" != off ] || NO_DOMAIN=1 O_DOMAIN='' DOMAIN=''
 
 # --- mode --------------------------------------------------------------------
 if [ -n "$O_JOIN" ]; then
@@ -1002,9 +1111,12 @@ detect_ip
 # Edge DNS lists edge nodes by this address: --public-ip, else the source
 # address of the default route when it is public (NAT: pass --public-ip).
 [ -z "$O_PUBLIC_IP" ] || PUBLIC_IP=$O_PUBLIC_IP
-if [ -z "$PUBLIC_IP" ]; then
-	PUBLIC_IP=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-	[ -z "$PUBLIC_IP" ] || ! is_private "$PUBLIC_IP" || PUBLIC_IP=''
+[ -n "$PUBLIC_IP" ] || PUBLIC_IP=$(public_ip)
+# A new cluster without a domain: a temporary name of its public address.
+if [ "$MODE" = init ] && [ -n "$FRESH" ] && [ -z "$DOMAIN$NO_DOMAIN$O_RESTORE" ] && [ "$EDGE" = true ] && [ -n "$PUBLIC_IP" ]; then
+	DOMAIN=flotila.$(temp_name "$PUBLIC_IP")
+	[ -n "$O_APPS_DOMAIN" ] || O_APPS_DOMAIN=apps.$(temp_name "$PUBLIC_IP")
+	log "no --domain: the temporary name $DOMAIN (--domain off: no public name)"
 fi
 if [ "$SINGLE" = 1 ]; then
 	log "single node: Nomad and Consul on $PRIV ($IFACE, reachable from this host only)${PUBLIC_IP:+, public address $PUBLIC_IP}"
@@ -3096,7 +3208,10 @@ if [ "$O_APPS_DOMAIN" = off ]; then
 	log "apps domain: off"
 elif [ -n "$O_APPS_DOMAIN" ]; then
 	nomad var put -force flotila/apps-domain domain="$O_APPS_DOMAIN" >/dev/null || die "could not write the apps domain"
-	log "apps domain: $O_APPS_DOMAIN (create the DNS record *.$O_APPS_DOMAIN -> the edge nodes' public addresses)"
+	case $O_APPS_DOMAIN in
+	*.sslip.io) log "apps domain: $O_APPS_DOMAIN" ;;
+	*) log "apps domain: $O_APPS_DOMAIN (create the DNS record *.$O_APPS_DOMAIN -> the edge nodes' public addresses)" ;;
+	esac
 fi
 
 flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq length)" -gt 0 ]; }
@@ -3125,15 +3240,24 @@ fi
 # Where to go, how to sign in, the platform health checks (what flotila
 # doctor prints) and what is still to set up.
 pub=$PUBLIC_IP
-[ -n "$pub" ] || { pub=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$pub" ] || ! is_private "$pub" || pub=''; }
+[ -n "$pub" ] || pub=$(public_ip)
 api_addr=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq -r '.[0].Service | "\(.Address):\(.Port)"' 2>/dev/null) || api_addr=''
 case $api_addr in *:[0-9]*) ;; *) api_addr='' ;; esac
-fapi() { # PATH: flotila's API with the install token
+fapi() { # PATH [curl args]: flotila's API with the install token
 	[ -n "$api_addr" ] || return 1
-	fapi_with "$ETC/flotila-token" "$1"
+	fapi_with "$ETC/flotila-token" "$@"
 }
 health=$(fapi '/api/health/checks?refresh=true') || health=''
 channels=$(fapi /api/notifications | jq '.channels | length' 2>/dev/null) || channels=''
+
+# Nobody has an account yet: a link that makes the first admin, once. Each
+# run makes a new one and the one before stops working.
+no_users=$(fapi /api/login/hint | jq -r .no_users 2>/dev/null) || no_users=''
+signin=''
+if [ "$no_users" = true ]; then
+	signin=$(fapi /api/invites -H 'Content-Type: application/json' -d '{"role":"admin","first":true,"expires_in":"24h"}' |
+		jq -r '.token // empty' 2>/dev/null) || signin=''
+fi
 
 echo
 echo "flotila is installed (Nomad $(nomad version | sed -n '1s/Nomad v//p'), Consul $(consul version | sed -n '1s/Consul v//p'))$([ "$SINGLE" = 1 ] && echo ' on one server')."
@@ -3146,7 +3270,10 @@ if [ -n "$DOMAIN" ]; then
 	elif [ -n "$pub" ] && ! printf ' %s ' "$ips" | grep -q " $pub "; then
 		echo "            DNS: $DOMAIN -> ${ips% }, this server is $pub (fine behind a CDN or NAT)"
 	fi
-	echo "            (the certificate comes from Let's Encrypt within a minute of DNS pointing here)"
+	case $DOMAIN in
+	*.sslip.io) echo "            (a temporary name; your own: run this again with --domain admin.example.com)" ;;
+	*) echo "            (the certificate comes from Let's Encrypt within a minute of DNS pointing here)" ;;
+	esac
 	allow=$(nomad var get -item ADMIN_ALLOW nomad/jobs/flotila-edge 2>/dev/null) || allow=''
 	[ -z "$allow" ] || echo "            only from: $allow (--admin-allow; off undoes it)"
 else
@@ -3154,7 +3281,13 @@ else
 	echo "            ssh -L 8080:${api_addr:-<flotila address>} root@${pub:-<this server>}   then http://localhost:8080"
 	echo "            (or run this again with --domain admin.example.com --email you@example.com)"
 fi
-if [ "$(fapi /api/login/hint | jq -r .no_users 2>/dev/null)" = false ]; then
+if [ -n "$signin" ]; then
+	base=http://localhost:8080
+	[ -z "$DOMAIN" ] || base=https://$DOMAIN
+	echo "  Sign in   make your admin account with this link (works once, for 24 hours;"
+	echo "            whoever opens it first is the admin):"
+	echo "            $base/invite/$signin"
+elif [ "$no_users" = false ]; then
 	echo "  Sign in   with your account (the install token: sudo cat $ETC/flotila-token)"
 else
 	echo "  Sign in   with the install token: sudo cat $ETC/flotila-token"

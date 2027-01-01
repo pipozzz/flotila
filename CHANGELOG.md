@@ -13,6 +13,28 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.104.0] - 2027-01-01
+
+A new cluster without reading the manual: bootstrap.sh asks for what it
+needs, works without a domain and ends with a link that makes your account.
+
+### Breaking / action needed
+
+- A **new** cluster set up without `--domain` is no longer hidden: it gets a
+  temporary public name made from its address. Pass `--domain off` to keep
+  the admin UI off the internet. Existing clusters do not change.
+
+### Added
+
+- **bootstrap.sh asks** for the domain, the apps domain, an e-mail address
+  and a backup bucket when it runs on a new server without flags. Enter
+  skips a question; with any flag it asks nothing, as before.
+- **Without a domain** a new cluster answers at
+  `flotila.<address>.sslip.io` over HTTPS, with an apps domain beside it.
+  `--domain` replaces it later.
+- **A sign-in link** at the end of bootstrap.sh makes the first admin
+  account: it works once, for 24 hours, and only while nobody has an account.
+
 ## [0.103.0] - 2026-12-31
 
 The UI on a phone, every project setting in `flotila.yaml`, and flotila from

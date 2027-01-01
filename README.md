@@ -74,22 +74,22 @@ The full tour: [flotila.dev](https://flotila.dev/).
 ## Quick start
 
 A fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (amd64 or arm64, 4 GB
-of memory and 20 GB of disk or more) with ports 80 and 443 open and DNS
-for the UI's domain pointing at it:
+of memory and 20 GB of disk or more) with ports 80 and 443 open:
 
 ```sh
-curl -fsSL https://flotila.dev/bootstrap.sh \
-  | sudo sh -s -- --domain admin.example.com --email ops@example.com
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh
 ```
 
-A preflight checks memory, disk, ports, DNS, outbound access and the
+It asks for a domain, an e-mail address and a bucket for backups; each can
+be skipped, and without a domain the cluster gets a temporary name. In a
+script, pass flags instead (`| sudo sh -s -- --domain admin.example.com
+--email ops@example.com`) and it asks nothing. A preflight checks memory, disk, ports, DNS, outbound access and the
 clock before anything is installed. Then it installs Docker, Nomad and
 Consul (pinned versions, ACLs, mTLS between agents, a host firewall) and
-flotila's latest release, and ends with a summary: the URL, how to sign
-in, and what is left to set up. Open `https://admin.example.com` and sign
-in with the install token (`sudo cat /etc/flotila/flotila-token`): the
-Setup page creates your own admin account with two-factor sign-in, then
-offers the backup repository, a notification channel and a first project.
+flotila's latest release, and ends with a summary: what is left to set up
+and a link that makes your admin account. The Setup page then offers
+two-factor sign-in, a first app, the backup repository and a notification
+channel.
 
 The CLI, on your own machine (Linux, macOS):
 

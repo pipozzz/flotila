@@ -110,7 +110,9 @@ reads it to offer a Postgres database.)
 
 SSH into the server. If you have a bucket, put its secret key in a file
 first (so it stays out of your shell history and the process list), then
-run one command:
+run one command (or run it without flags, `curl -fsSL
+https://flotila.dev/bootstrap.sh | sudo sh`, and it asks for the same
+things):
 
 ```sh
 printf '%s\n' '<S3 secret key>' | sudo tee /root/s3.secret >/dev/null
@@ -177,8 +179,9 @@ flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
 
   Open      https://admin.example.com
             (the certificate comes from Let's Encrypt within a minute of DNS pointing here)
-  Sign in   with the install token: sudo cat /etc/flotila/flotila-token
-            the Setup page then creates your admin account (with two-factor sign-in)
+  Sign in   make your admin account with this link (works once, for 24 hours;
+            whoever opens it first is the admin):
+            https://admin.example.com/invite/Zk3…
   CLI       flotila login https://admin.example.com
 
 Health (flotila doctor):
@@ -222,23 +225,21 @@ changes what differs.
 
 ## 3. Sign in and make yourself an admin
 
-Open `https://admin.example.com`. The first request can take a few seconds
+Open the link from the summary. The first request can take a few seconds
 while the edge gets its certificate.
 
-1. While nobody has an account, the sign-in page opens on the **install
-   token** ("No users yet"). Paste it (`sudo cat /etc/flotila/flotila-token`
-   on the server) and **Sign in and set up**. You land on the **Setup**
-   page.
-2. **Admin account**: a username and a password (at least 10 characters).
-   **Create the admin account and sign in** creates it and signs you in
-   with it: the install token is dropped from the browser, and everything
-   you do is recorded under your name in the audit log. Keep the install
-   token in a safe place: it is the cluster's master key.
-3. Still in that step, add a second factor: an authenticator app (scan the
+1. Pick a username and a password (at least 10 characters) and **Create
+   account**. You are signed in with it, and everything you do is recorded
+   under your name in the audit log. The link works once, for 24 hours;
+   running bootstrap.sh again prints a new one.
+2. You land on the **Setup** page. In its first step, add a second factor: an authenticator app (scan the
    QR code, keep the recovery codes) or a passkey. An admin account
    without one is the most common way a platform gets taken over.
 
-Once your admin account works, consider limiting the install token to
+Without the link, the sign-in page of a new cluster takes the **install
+token** (`sudo cat /etc/flotila/flotila-token` on the server), and the
+Setup page makes the account. Keep that token in a safe place: it is the
+cluster's master key. Once your admin account works, consider limiting it to
 emergencies (**Users** → **Hardening** → *Break-glass only*): see
 [Hardening](/guide/hardening#the-root-token).
 

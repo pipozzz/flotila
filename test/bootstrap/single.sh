@@ -96,7 +96,7 @@ check "mode in node.env" "$(docker exec $N sh -c '. /etc/flotila/node.env; echo 
 check "flotila0" "$(docker exec $N ip -o -4 addr show dev flotila0 | awk '{print $4}')" 10.250.0.1/32
 check "reserved block" "$(docker exec $N grep -c 'reserved {' /etc/nomad.d/nomad.hcl)" 1
 check "summary: URL" "$(has 'Open      https://admin.bs.localhost')" yes
-check "summary: sign in" "$(has 'sudo cat /etc/flotila/flotila-token')" yes
+check "summary: sign in" "$(has 'https://admin.bs.localhost/invite/')" yes
 check "summary: health" "$(has 'Health (flotila doctor):')" yes
 check "summary: raft expected" "$(has '(expected with one server)')" yes
 check "summary: backups missing" "$(has '!!  NO BACKUPS  !!')" yes

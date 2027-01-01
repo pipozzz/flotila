@@ -5255,6 +5255,8 @@ function invitesMock(method, p, body) {
     invites.splice(i, 1); return null
   }
   const inviteOf = (tok) => {
+    // A fresh cluster: the link bootstrap.sh printed.
+    if (!users.length) return { role: 'admin', first: true, by: 'root', expires: daysAhead(1) }
     const inv = inviteTokens[tok] ? invites.find((x) => x.id === inviteTokens[tok]) : invites.find((x) => new Date(x.expires) > Date.now())
     if (!inv) fail(404, 'this invite does not exist, was used or has expired')
     return inv
@@ -5262,7 +5264,7 @@ function invitesMock(method, p, body) {
   if ((m = p.match(/^\/api\/invites\/([^/]+)$/)) && method === 'GET') {
     const inv = inviteOf(decodeURIComponent(m[1]))
     const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
-    return { role: inv.role, projects: inv.projects ?? [], bindings: inv.bindings ?? [], teams: inv.teams ?? [], email: inv.email ?? '', by: inv.by, expires: inv.expires,
+    return { role: inv.role, projects: inv.projects ?? [], bindings: inv.bindings ?? [], teams: inv.teams ?? [], email: inv.email ?? '', by: inv.by, first: !!inv.first, expires: inv.expires,
       require_2fa: !!inv.require_2fa, password_min_length: passwordPolicy.min_length, sso: ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind })),
       ...(inv.require_2fa ? { totp: { secret, url: `otpauth://totp/flotila:new%20user?secret=${secret}&issuer=flotila`, setup: 'demo' } } : {}) }
   }
@@ -5272,7 +5274,7 @@ function invitesMock(method, p, body) {
     if (users.some((u) => u.name === body.username)) fail(409, `the username ${body.username} is taken; pick another`)
     mockPassword(body.password, [body.username, inv.email])
     if (inv.require_2fa && !/^\d{6}$/.test(body.totp_code ?? '')) fail(422, 'that code does not match; check the time on your phone and try the next one')
-    invites.splice(invites.indexOf(inv), 1)
+    if (!inv.first) invites.splice(invites.indexOf(inv), 1)
     users.push({ name: body.username, role: inv.role, has_password: true, tokens: 0, created: new Date().toISOString(), projects: inv.projects ?? [], totp: !!inv.require_2fa, sso: {}, bindings: inv.bindings ?? [] })
     for (const t of teams) if (inv.teams?.includes(t.name)) t.members.push(body.username)
     signedIn = true; renameMe(body.username)

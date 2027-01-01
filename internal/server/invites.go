@@ -60,6 +60,7 @@ type inviteRequest struct {
 	Email      string         `json:"email"`
 	ExpiresIn  string         `json:"expires_in"` // 7d (default), 1h-30d
 	Require2FA bool           `json:"require_2fa"`
+	First      bool           `json:"first"` // bootstrap.sh: the first admin account
 }
 
 // checkInvite validates and normalizes a request against the inviter's
@@ -164,12 +165,29 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if b.First {
+		if inv.Role != auth.Admin || !id.everywhere() {
+			httpErr(w, 422, errors.New("first: only an admin of every project invites the first admin"))
+			return
+		}
+		has, err := s.store.HasUsers()
+		if err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		if has {
+			httpErr(w, 409, errors.New("first: somebody has an account already"))
+			return
+		}
+		inv.First = true
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	pending := 0
 	for _, x := range all {
-		if x.Expired(now) {
+		// A new first-admin link replaces the one before.
+		if x.Expired(now) || (b.First && x.First) {
 			if err := s.store.DeleteInvite(x); err != nil {
-				slog.Warn("invites: expired one not removed", "id", x.ID, "err", err)
+				slog.Warn("invites: old one not removed", "id", x.ID, "err", err)
 			}
 			continue
 		}
@@ -328,13 +346,26 @@ func (s *Server) openInvite(w http.ResponseWriter, r *http.Request, token string
 			return nil
 		}
 	}
-	if inv == nil || inv.Expired(time.Now()) {
+	if s.inviteDead(inv) {
 		s.logins.failed("ip:" + ip)
 		slog.Warn("invite refused", "ip", ip)
 		httpErr(w, 404, errNoInvite)
 		return nil
 	}
 	return inv
+}
+
+// inviteDead: unknown, expired, or a first-admin link after somebody made
+// an account another way (also when that cannot be read).
+func (s *Server) inviteDead(inv *store.Invite) bool {
+	if inv == nil || inv.Expired(time.Now()) {
+		return true
+	}
+	if !inv.First {
+		return false
+	}
+	has, err := s.store.HasUsers()
+	return err != nil || has
 }
 
 // inviteTOTP binds a TOTP secret handed out with an invite's details to
@@ -358,7 +389,7 @@ func (s *Server) getInvite(w http.ResponseWriter, r *http.Request) {
 		bs = []auth.Binding{}
 	}
 	out := map[string]any{"role": inv.Role, "projects": orEmpty(inv.Projects), "bindings": bs, "teams": orEmpty(inv.Teams),
-		"email": inv.Email, "by": inv.By, "expires": inv.Expires, "require_2fa": inv.Require2FA,
+		"email": inv.Email, "by": inv.By, "expires": inv.Expires, "require_2fa": inv.Require2FA, "first": inv.First,
 		"password_min_length": s.passwordPolicy().MinLength}
 	sso := []map[string]string{}
 	if ps, err := s.store.ListSSO(); err == nil {
@@ -545,7 +576,7 @@ func (s *Server) acceptInviteSSO(r *http.Request, p *store.SSOProvider, id *ssoI
 	if err != nil {
 		return nil, err
 	}
-	if inv == nil || inv.Expired(time.Now()) {
+	if s.inviteDead(inv) {
 		return nil, errNoInvite
 	}
 	us, err := s.store.ListUsers()

@@ -581,10 +581,12 @@ GET    /api/invites              pending and expired invites [{"id","role","proj
 POST   /api/invites              {"role","projects","bindings","teams","email","expires_in":"7d",
                                  "require_2fa"} → {"invite","token","url","emailed"}: the link,
                                  shown once; emailed: the channel it was mailed through ("" =
-                                 none); never above the caller's own roles (admin)
+                                 none); never above the caller's own roles (admin). "first": true (what
+                                 bootstrap.sh prints): the cluster's first admin account; replaces
+                                 the link before, 409 and worthless once anyone has an account
 DELETE /api/invites/{id}         revoke an invite (admin)
 GET    /api/invites/{token}      what the invite gives (no auth): {"role","projects","bindings",
-                                 "teams","email","by","expires","require_2fa","password_min_length","sso":[…],
+                                 "teams","email","by","first","expires","require_2fa","password_min_length","sso":[…],
                                  "totp":{"secret","url","setup"}} (totp with require_2fa);
                                  404 when used, revoked, expired or unknown
 POST   /api/invites/{token}/accept  {"username","password","totp_setup","totp_code"} (no auth)
