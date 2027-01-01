@@ -10495,7 +10495,8 @@ function deleteImpactMock(kind, id, env, url) {
     const pr = projects.find((x) => x.name === id)
     Object.assign(out, { kind: 'project', id, contents: pr.environments.flatMap((e) => contentsOf(id, e)).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'addon', id: x })) })
     if (out.contents.length) out.refused = `project is not empty: ${out.contents.length} app(s) and database(s) (delete its environments or them first)`
-    out.destroyed.push("the project's settings, environments, env groups and trash", 'its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges')
+    out.destroyed.push("the project's settings, environments, env groups and trash", 'its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges',
+      'its uptime checks, status pages, alert rules, on-call setup, image watches, CI trust rules and secret stores')
   }
   out.confirm = out.dependents.length > 0
   return out

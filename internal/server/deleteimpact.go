@@ -528,7 +528,8 @@ func (s *Server) projectImpact(w http.ResponseWriter, r *http.Request, name stri
 			countKind(d.Contents, "app"), countKind(d.Contents, "addon"))
 	}
 	d.Destroyed = append(d.Destroyed, "the project's settings, environments, env groups and trash",
-		"its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges")
+		"its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges",
+		"its uptime checks, status pages, alert rules, on-call setup, image watches, CI trust rules and secret stores")
 	if g, err := s.store.GetGitOps(name); err == nil && g.Config.Mode == "apply" {
 		d.dep("gitops", name, "the project follows "+cmpTitle(g.Config.URL, g.Config.Repo)+": the link goes with it")
 	}

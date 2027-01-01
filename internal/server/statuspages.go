@@ -129,7 +129,7 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if bb := b.Branding; bb != nil && bb.Logo == nil && bb.Favicon == nil && bb.Accent == "" && bb.Theme == "auto" && len(bb.Links) == 0 && bb.Footer == "" {
+	if bb := b.Branding; bb != nil && defaultLook(bb) {
 		b.Branding = nil // the default look
 	}
 	for range 5 {
@@ -270,9 +270,17 @@ func (s *Server) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	if err := s.store.DeleteStatusPage(p.Name); err != nil {
+	if err := s.removeStatusPage(p); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeStatusPage deletes a page with what belongs to it.
+func (s *Server) removeStatusPage(p *store.StatusPage) error {
+	if err := s.store.DeleteStatusPage(p.Name); err != nil {
+		return err
 	}
 	s.store.DeleteStatusPageData(p.Name)
 	p.Branding = nil
@@ -282,7 +290,7 @@ func (s *Server) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
 	if err := s.syncStatusDomains(); err != nil {
 		slog.Warn("status pages: edge domains", "err", err)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // incidentBody opens an incident or adds an update to one.

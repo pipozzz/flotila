@@ -94,12 +94,14 @@
     : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id)
     : c.kind === 'env_group' && fleet.projects.some((p) => p.name === c.id.split('/')[0]) ? href.project(c.id.split('/')[0], 'env', 'env-groups')
     : c.kind === 'dashboard' && plan?.project && c.action !== 'delete' ? href.dashboards(plan.project, c.id)
-    : c.kind === 'check' && c.action !== 'delete' ? href.check(c.id) : ''
+    : c.kind === 'status_page' && c.action !== 'delete' ? href.statusPage(c.id)
+    : c.kind === 'check' && c.action !== 'delete' ? href.check(c.id)
+    : (c.kind === 'schedule' || c.kind === 'webhook') && plan?.project ? href.project(plan.project) : ''
   // env groups are project/name (every environment) or project/environment/name.
-  const shortId = (c) => c.kind === 'project' || c.kind === 'dashboard' || c.kind === 'alert' ? c.id
+  const shortId = (c) => ['project', 'dashboard', 'alert', 'status_page', 'webhook', 'schedule'].includes(c.kind) ? c.id
     : c.kind === 'env_group' ? (c.id.split('/').length === 2 ? `${c.id.split('/')[1]} (all environments)` : c.id.split('/').slice(1).join(' / '))
     : c.id.split('--').slice(1).join(' / ')
-  const kindLabel = (k) => k === 'env_group' ? 'env group' : k === 'addon' ? 'add-on' : k === 'alert' ? 'alert rule' : k
+  const kindLabel = (k) => k === 'env_group' ? 'env group' : k === 'addon' ? 'add-on' : k === 'alert' ? 'alert rule' : k === 'status_page' ? 'status page' : k === 'schedule' ? 'environment schedule' : k
 </script>
 
 <div class="mx-auto max-w-5xl pb-10">

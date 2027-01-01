@@ -1249,6 +1249,10 @@ type ProjectFile struct {
 	// by name (server/iacwatch.go); omitted keeps them, as with dashboards.
 	Checks map[string]map[string]any `json:"checks,omitempty"`
 	Alerts map[string]map[string]any `json:"alerts,omitempty"`
+	// StatusPages and Webhooks (admins only) of the project, by name
+	// (server/iacpages.go); omitted keeps them.
+	StatusPages map[string]map[string]any `json:"status_pages,omitempty"`
+	Webhooks    map[string]map[string]any `json:"webhooks,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`
@@ -1261,6 +1265,9 @@ type EnvironmentFile struct {
 	EnvGroups map[string]EnvGroupFile   `json:"env_groups,omitempty"`
 	Databases map[string]map[string]any `json:"addons,omitempty"`
 	Apps      map[string]map[string]any `json:"apps,omitempty"`
+	// Schedule pauses and resumes the environment (project files only);
+	// omitted keeps it, {} removes it (admins only).
+	Schedule *EnvSchedule `json:"schedule,omitempty"`
 }
 
 // EnvGroupFile is an env group in a ProjectFile. Env values are strings

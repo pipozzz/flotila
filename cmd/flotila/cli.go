@@ -199,8 +199,9 @@ func dispatch(words []string) error {
 		}
 	}
 	say()
-	held := 0
+	held, deploys := 0, false
 	for _, ch := range res.Changes {
+		deploys = deploys || ch.Kind == "app" || ch.Kind == "addon"
 		switch {
 		case ch.Approval != "":
 			held++
@@ -220,7 +221,11 @@ func dispatch(words []string) error {
 		sayf("\n%d change(s) in protected environments wait for an approval (Approvals page, or flotila approvals).\n", held)
 		return exitCode(exitApproval)
 	}
-	say("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
+	done := "\nApplied."
+	if deploys {
+		done += " Deployments roll out now: follow them with flotila status or in the UI."
+	}
+	say(done)
 	return nil
 }
 
