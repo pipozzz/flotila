@@ -15,7 +15,7 @@ import (
 )
 
 // cmdDBConnect: flotila addon connect DB [-rw] [-ttl MIN] [-m REASON]
-// [-print] makes a temporary credential, tunnels the database to a local
+// [-database NAME] [-print] makes a temporary credential, tunnels the database to a local
 // port and opens psql or mysql with it; the credential is revoked when
 // the client exits (-print: shows the connection and waits for Ctrl-C).
 func cmdDBConnect(args []string) error {
@@ -23,6 +23,7 @@ func cmdDBConnect(args []string) error {
 	rw := fs.Bool("rw", false, "a readwrite user (the project's admins); default readonly")
 	ttl := fs.Int("ttl", 60, "minutes the credential lasts (15-1440)")
 	reason := fs.String("m", "", "why (in the event log)")
+	database := fs.String("database", "", "one inside the add-on that an app has for itself; default its main one")
 	printOnly := fs.Bool("print", false, "print the connection and keep the tunnel open instead of starting a client")
 	keep := fs.Bool("keep", false, "do not revoke the credential on exit (it expires by itself)")
 	pos, err := parseInterleaved(fs, args)
@@ -56,7 +57,7 @@ func cmdDBConnect(args []string) error {
 	if *reason != "" && os.Getenv(reasonEnv) == "" {
 		os.Setenv(reasonEnv, *reason) // also the session reason a lockdown asks admins for
 	}
-	if err := c.doJSON("POST", base, map[string]any{"role": role, "ttl_minutes": *ttl, "reason": *reason}, &cred); err != nil {
+	if err := c.doJSON("POST", base, map[string]any{"role": role, "ttl_minutes": *ttl, "reason": *reason, "database": *database}, &cred); err != nil {
 		return err
 	}
 	user, pw := cred.Credential.User, cred.Password

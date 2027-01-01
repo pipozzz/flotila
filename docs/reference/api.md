@@ -2769,9 +2769,10 @@ GET    /api/apps/{id}/profiles/diff  ?service=&type=&left_from=&left_to=&right_f
                                  offset, left total, left self, right offset, right total,
                                  right self, name index]
 GET    /api/addons/{id}/credentials   user, password, database, cluster-internal address and URL
-GET    /api/addons/{id}/temp-credentials   temporary users [{"user","addon","role","by","reason","created",
+GET    /api/addons/{id}/temp-credentials   temporary users [{"user","addon","database","role","by","reason","created",
                                  "expires"}] (deployer; postgres, mysql, mariadb)
-POST   /api/addons/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason"}
+POST   /api/addons/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason",
+                                 "database": one inside the add-on, default the main one}
                                  (deployer; readwrite: the project's admin; 403 without an elevation
                                  when the access policy has "credentials") → {"credential","password",
                                  "connection"}: the password only now

@@ -544,11 +544,11 @@ rules is masked by them unless -unmasked (the project's admins).`,
 			},
 			"connect": {
 				line:  "psql or mysql with a temporary user of your own",
-				usage: "DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]",
-				about: "The user is readonly (-rw for admins), reached through a tunnel and revoked when\nthe client exits.",
+				usage: "DB [-database NAME] [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]",
+				about: "The user is readonly (-rw for admins), reached through a tunnel and revoked when\nthe client exits. -database: one inside the add-on that an app has for itself.",
 				examples: `flotila addon connect shop/production/main
 flotila addon connect shop/production/main -print`,
-				flags: "rw ttl= m= print keep", args: []string{"addon"},
+				flags: "database= rw ttl= m= print keep", args: []string{"addon"},
 			},
 			"exec": {
 				line:  "a shell or a command in its container (admins)",

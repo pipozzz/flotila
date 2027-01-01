@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
+  import DatabasePicker from './DatabasePicker.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -29,6 +30,7 @@
   let main = $state(null)
   let made = $state(null)
   let busy = $state('')
+  let database = $state(null)
   let role = $state('readonly')
   let ttl = $state(60)
   const ttls = [[15, '15 min'], [60, '1 hour'], [240, '4 hours'], [480, '8 hours'], [1440, '1 day']]
@@ -53,7 +55,7 @@
   const curReal = $derived(real.find((f) => f.key === cur?.key))
   const noAddress = $derived(side === 'cluster' && active && !active.address)
   const proxyCmd = $derived(proxyCommand(id, kind, { pool: pooled }))
-  const connectCmd = $derived(`flotila addon connect ${id.replaceAll('--', '/')}`)
+  const connectCmd = $derived(`flotila addon connect ${id.replaceAll('--', '/')}${database ? ` -database ${database}` : ''}`)
 
   async function loadMain() {
     busy = 'main'
@@ -63,7 +65,7 @@
     ev.preventDefault()
     busy = 'temp'
     try {
-      made = await api.createTempCredential(id, { role, ttl_minutes: +ttl })
+      made = await api.createTempCredential(id, { role, ttl_minutes: +ttl, database: database || undefined })
       onmade?.()
     } catch (e) { toast(e.message, 'bad', 6000) } finally { busy = '' }
   }
@@ -106,16 +108,17 @@
     <form class="mt-4 rounded-lg border border-line px-3.5 py-3" onsubmit={createTemp}>
       <p class="text-[13px]">Your own database user for a while, dropped with its sessions when it expires. Its password is shown only in this dialog.</p>
       <div class="mt-2 flex flex-wrap items-end gap-2">
+        <DatabasePicker {id} {kind} bind:value={database} field="conn-db" label />
         <label class="text-[12px] text-muted">Role
-          <select class="input mt-1 h-8 w-36" bind:value={role}>
+          <select class="input mt-1 block h-8 w-36" bind:value={role}>
             <option value="readonly">readonly</option>
             <option value="readwrite" disabled={!can.admin(id)}>readwrite{can.admin(id) ? '' : ' (admins)'}</option>
           </select>
         </label>
         <label class="text-[12px] text-muted">For
-          <select class="input mt-1 h-8 w-28" bind:value={ttl}>{#each ttls as [m, l] (m)}<option value={m}>{l}</option>{/each}</select>
+          <select class="input mt-1 block h-8 w-28" bind:value={ttl}>{#each ttls as [m, l] (m)}<option value={m}>{l}</option>{/each}</select>
         </label>
-        <button type="submit" class="btn-primary h-8 text-[12.5px]" disabled={busy === 'temp'}><Icon name="key" class="size-3.5" />Create a temporary user</button>
+        <button type="submit" class="btn-primary h-8 text-[12.5px]" disabled={busy === 'temp' || database === null}><Icon name="key" class="size-3.5" />Create a temporary user</button>
       </div>
     </form>
   {:else if source === 'main' && !mainCreds}
