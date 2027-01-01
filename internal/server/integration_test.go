@@ -6643,8 +6643,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err := mysql("SELECT count(*) FROM t"); err != nil {
 			t.Fatalf("mariadb readonly select: %v", err)
 		}
-		if err := mysql("INSERT INTO t VALUES (2)"); err == nil {
-			t.Fatal("mariadb readonly could insert")
+		// The row decides, not the exec's exit code alone.
+		insErr := mysql("INSERT INTO t VALUES (2)")
+		if n, err := groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+rootPw(), "mariadb", "-uroot", "my", "-Ne", "SELECT count(*) FROM t"); err != nil || n != "1" {
+			grants, _ := groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+rootPw(), "mariadb", "-uroot", "-Ne", "SHOW GRANTS FOR '"+app.LinkUser(ro)+"'@'%'")
+			t.Fatalf("mariadb readonly insert: %v, rows %q (%v), grants: %s", insErr, n, err, grants)
 		}
 		root.must(204, "DELETE", "/api/apps/"+ro, nil)
 

@@ -2736,7 +2736,10 @@ only from a node Nomad calls down), a 30 s sync under one; health check
 `shared_storage`; the bucket and keys fixed while volumes exist; `managed`:
 flotila makes the CA, certificates and passwords and installs up to 3
 database servers (`POST/DELETE .../servers[/{name}]`, `POST .../backup`)
-with `deploy/storage-server.sh` (install and agent in one; settings from
+with `deploy/storage-server.sh` (updates of their packages one server at a time,
+`POST .../update`, `update_id` per server, `SharedStorage.Update` stepped by
+`nextStorageUpdate`, the primary last after a switch, `server/storageupdate.go`;
+install and agent in one; settings from
 `flotila/cluster/storage/servers/<name>`, reports in
 `flotila/cluster/storage/reports/`, `setup` separates setups, names never
 reused); the node agent's `storage_step` (`AGENT_VERSION=4`) installs JuiceFS

@@ -1142,6 +1142,7 @@ flotila storage                     # state, problems, database servers, volumes
 flotila storage primary storage-2   # before you restart the primary's machine
 flotila storage add 10.0.0.32       # prints the command to run on that machine
 flotila storage remove storage-1
+flotila storage update              # the servers' updates, one server at a time
 flotila storage backup              # the metadata, now
 flotila storage copy                # the files to the backup bucket, now
 ```

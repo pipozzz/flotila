@@ -13,8 +13,23 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.114.0] - 2027-01-01
+
+Shared storage's database servers are updated with one button, one server at a
+time.
+
+### Breaking / action needed
+
+- Nothing.
+
 ### Added
 
+- **Update servers** on the Shared storage page (`flotila storage update`)
+  installs the updates of the database servers' packages and restarts a machine
+  that needs it: a standby first, the primary last, after the updated server took
+  over. The page shows how many updates wait on each server, and how many of them
+  are for security. flotila starts no update by itself
+  ([docs](https://flotila.dev/guide/shared-storage#update-the-servers)).
 - `flotila nodes drain NODE` and `flotila nodes resume NODE`.
 
 ### Changed

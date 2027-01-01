@@ -313,7 +313,7 @@ func (s *Server) sharedSyncOnce(ctx context.Context, now time.Time) error {
 	}
 	s.exportStorage(ctx)
 	s.replaceStorageServer(ctx, rec, c, now)
-	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.SetKeys(ctx, sharedS3(rec)), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c))
+	return errors.Join(s.syncStorageCSI(), s.syncStorageNodes(ctx, rec, c), s.limitSharedVolumes(ctx, c), c.store.SetKeys(ctx, sharedS3(rec)), c.store.FenceLost(ctx), s.syncStorageCopy(ctx, rec, c), s.purgeSharedVolumes(ctx, rec, c), s.updateStorageOnce(ctx, now))
 }
 
 func (s *Server) syncStorageNodes(ctx context.Context, rec *store.SharedStorage, c *sharedConn) error {
@@ -541,6 +541,9 @@ func (s *Server) sharedView(ctx context.Context) (*sharedStorageView, error) {
 		warn("server/"+p.Name, "replacing the lost database server %s failed: %s; flotila tries again an hour later", p.Name, p.Error)
 	} else if p != nil && p.Status == "running" && time.Since(p.At) < storageLostFor {
 		warn("", "the lost database server %s is being replaced", p.Name)
+	}
+	if u := rec.Update; u != nil && u.Status == "failed" && len(rec.Hosts) > 0 {
+		warn("", "the update of the database servers stopped: %s", u.Error)
 	}
 	if v.CAExpires = caExpiry(rec.CA); time.Until(v.CAExpires) < sharedCertWarn {
 		warn("ca", "the database servers' CA expires on %s", v.CAExpires.Format(time.DateOnly))

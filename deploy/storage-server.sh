@@ -76,6 +76,7 @@ valid_doc() { # FILE
 		([.ca, .cert, .key, .nomad_ca, .consul_ca] | all(startswith("-----BEGIN "))) and
 		([.backup_endpoint, .backup_region, .backup_bucket, .backup_path, .backup_access_key, .backup_secret_key, .backup_cipher] |
 			all((. // "") | test("^[A-Za-z0-9+/=._:-]{0,256}$"))) and
+		((.update_id // "") | test("^[0-9TZ]{0,20}$")) and
 		((.restore_from // "") | test("^([0-9a-f]{8})?$")) and
 		((.restore_time // "") | test("^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}[+]00)?$"))' "$1" >/dev/null 2>&1
 }
@@ -349,6 +350,14 @@ User=postgres
 Nice=10
 ExecStart=$LIB/storage-backup
 EOF
+	put /etc/systemd/system/flotila-storage-update.service 0644 root:root <<EOF && systemctl daemon-reload || true
+[Unit]
+Description=flotila shared storage: update the packages of this server
+[Service]
+Type=oneshot
+ExecStart=/bin/sh $SELF upgrade
+TimeoutStartSec=infinity
+EOF
 	put /etc/systemd/system/flotila-patroni.service 0644 root:root <<EOF && systemctl daemon-reload || true
 [Unit]
 Description=flotila shared storage: Postgres under Patroni
@@ -459,6 +468,80 @@ backups() {
 	systemctl start --no-block flotila-storage-backup
 }
 
+# A newer kernel or library waits for a restart of the machine.
+needs_reboot() {
+	[ ! -e /run/reboot-required ] || return 0
+	r=$(uname -r)
+	k=$(printf '%s\n' /boot/vmlinuz-*"-${r##*-}" | grep -v '[*]' | sort -V | tail -n 1)
+	[ -n "$k" ] && [ "$k" != "/boot/vmlinuz-$r" ]
+}
+
+# What could be updated, the held packages too. Consul follows the cluster's.
+UPDATES='' UPDATES_SECURITY='' LOOKED=0 LOOKED_AFTER=''
+look() {
+	[ $(($(date +%s) - LOOKED)) -ge 21600 ] || [ "$LOOKED_AFTER" != "$UPDATED" ] || return 0
+	LOOKED=$(date +%s) LOOKED_AFTER=$UPDATED
+	timeout 120 apt-get -qq update >/dev/null 2>&1 || true
+	if l=$(apt-get -s --ignore-hold --with-new-pkgs upgrade 2>/dev/null); then
+		l=$(printf '%s\n' "$l" | grep '^Inst ' | grep -v '^Inst consul ') || l=''
+		UPDATES=$(printf '%s' "$l" | grep -c .) || true
+		UPDATES_SECURITY=$(printf '%s' "$l" | grep -ci -- '-security') || true
+	fi
+}
+
+# flotila asks for an update with a new update_id, one server at a time and
+# never the primary. A failed one is not tried again until it asks again.
+UPDATED='' UPDATE_TRIED='' UPDATE_NOTE=''
+updates() {
+	id=$(item update_id) UPDATE_NOTE=''
+	UPDATE_TRIED=$(cat $ETC/update-tried 2>/dev/null) || UPDATE_TRIED=''
+	case $(systemctl is-active flotila-storage-update) in active | activating) return 0 ;; esac
+	UPDATED=$(cat $ETC/update-id 2>/dev/null) || UPDATED=''
+	look
+	[ -n "$id" ] && [ "$id" != "$UPDATED" ] || return 0
+	if [ "$id" = "$UPDATE_TRIED" ]; then
+		UPDATE_NOTE=$(journalctl -u flotila-storage-update -o cat -n 30 2>/dev/null | grep -E '^(E:|storage-server:|dpkg: error)' | tail -n 1 | cut -c1-300)
+		UPDATE_NOTE=${UPDATE_NOTE:-it did not finish: journalctl -u flotila-storage-update}
+		return 0
+	fi
+	[ "$ROLE" = replica ] || return 0
+	UPDATE_TRIED=$id
+	echo "$id" >$ETC/update-tried
+	systemctl start --no-block flotila-storage-update
+}
+
+# upgrade runs as flotila-storage-update.service: every package, then a restart
+# of the database, or of the machine when it waits for one.
+upgrade() {
+	id=$(item update_id)
+	standby() { case $(role) in 'replica '*) ;; *) die "this server is not a standby" ;; esac }
+	standby
+	held="postgresql-$PG patroni pgbackrest"
+	export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+	# shellcheck disable=SC2064,SC2086
+	trap "apt-mark hold consul $held >/dev/null" EXIT
+	dpkg --configure -a
+	apt-get -qq -o DPkg::Lock::Timeout=600 update
+	# shellcheck disable=SC2086
+	apt-mark unhold $held >/dev/null
+	apt-get -y -qq -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade
+	c=$(item consul_version)
+	if dpkg --compare-versions "$(pkg consul)" lt "$c"; then
+		apt-get -y -qq -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold --allow-change-held-packages install "consul=$c-1"
+		systemctl restart consul
+	fi
+	standby # a failover may have come between
+	if needs_reboot; then
+		log "updated; restarting the machine"
+		echo "$id" >$ETC/update-id
+		systemctl reboot
+		sleep 600 # the agent does not say updated before the machine is back
+	fi
+	systemctl restart flotila-patroni
+	echo "$id" >$ETC/update-id
+	log "updated"
+}
+
 # CPU use since the last report, in percent. (printf: mawk writes numbers over
 # 2^31 as 3.2e+09, and the counters pass that after some months.)
 CPU_BUSY=0 CPU_ALL=0
@@ -472,6 +555,8 @@ report() {
 	load
 	jq -n --arg state "$1" --arg message "$2" --arg role "$ROLE" --arg postgres "$(pkg postgresql-$PG)" --arg patroni "$(pkg patroni)" \
 		--arg consul "$(pkg consul)" --arg version "$(cat $ETC/version 2>/dev/null)" --arg backup "$BACKUP_LAST" --arg backup_error "$BACKUP_NOTE" \
+		--arg updates "$UPDATES" --arg updates_security "$UPDATES_SECURITY" --arg reboot "$(! needs_reboot || echo true)" \
+		--arg updated "$UPDATED" --arg update_tried "$UPDATE_TRIED" --arg update_error "$UPDATE_NOTE" \
 		--arg disk_free "$(df --output=avail -B1 $DATA | tail -n 1 | tr -d ' ')" --arg disk_size "$(df --output=size -B1 $DATA | tail -n 1 | tr -d ' ')" \
 		--arg cpu "$CPU" --arg memory_free "$(awk '/^MemAvailable/ { printf "%.0f", $2 * 1024 }' /proc/meminfo)" --arg memory_size "$(awk '/^MemTotal/ { printf "%.0f", $2 * 1024 }' /proc/meminfo)" \
 		--arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' >$ETC/report.json
@@ -537,7 +622,8 @@ agent() {
 			grep -E 'ERROR: \[|FATAL: ' | grep -v 'starting up\|not yet accepting' | tail -n 1 | cut -c1-300) ;;
 		esac
 		backups
-		is="$s $BACKUP_LAST $BACKUP_NOTE $NOTE"
+		updates
+		is="$s $BACKUP_LAST $BACKUP_NOTE $NOTE $UPDATES $UPDATED $UPDATE_TRIED $UPDATE_NOTE"
 		now=$(date +%s)
 		if [ "$is" != "$WAS" ] || [ $((now - SENT)) -ge 60 ]; then
 			WAS=$is SENT=$now
@@ -596,6 +682,7 @@ join() {
 	mv $ETC/doc.new $DOC
 	echo "$JOIN" >$ETC/nomad-servers
 	item version >$ETC/version
+	item update_id >$ETC/update-id # its packages are new
 	# Itself: piped into sh there is no file to copy.
 	if [ -f "$0" ] && grep -q '^agent() {' "$0"; then
 		cp "$0" $SELF
@@ -620,6 +707,7 @@ join() {
 case ${1:-} in
 agent) agent ;;
 apply) apply ;;
+upgrade) upgrade ;;
 -h | --help | '') sed -n '2,17s/^# \{0,1\}//p' "$0" 2>/dev/null || true ;;
 *) join "$@" ;;
 esac
