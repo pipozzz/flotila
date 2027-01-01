@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- Changes waiting for approval, and access asked for or granted, go away with
+  their project or environment. They stayed, and a later project of the same
+  name found them.
+- A status page's long address no longer widens the page on a phone.
+
 ## [0.112.0] - 2027-01-01
 
 Shared storage can hand over its primary database server on request and has
