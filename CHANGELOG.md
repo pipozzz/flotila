@@ -15,7 +15,8 @@ the full text with links to the docs.
 
 ## [0.117.0] - 2027-01-01
 
-Deleting an app can take the add-ons that only it uses with it.
+Saving an app's form no longer breaks a command that holds quotes, and deleting
+an app can take the add-ons that only it uses with it.
 
 ### Breaking / action needed
 
@@ -35,6 +36,15 @@ Deleting an app can take the add-ons that only it uses with it.
   update and keeps its monitors, sign-in and history: the first start of version 2
   converts them, which can take long with a lot of history. Back up its volume
   first; there is no way back to version 1 without that backup.
+
+### Fixed
+
+- Opening and saving an app's form broke a command that holds quotes, such as
+  the multi-line start scripts of templates (Sure, among others): it was cut
+  apart at the quotes and the app stopped starting. Commands now survive the
+  form as they are, and one with several lines is edited over several lines.
+  An app broken this way: roll it back on its Deploys tab.
+- *Review changes* no longer scrolls sideways with a long value.
 
 ## [0.116.0] - 2027-01-01
 

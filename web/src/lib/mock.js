@@ -2115,6 +2115,8 @@ function appDetail(id) {
         ...(s.id === 'shop--production--api' && v.port ? { container: { user: '1000:1000', init: true, shm_size_mb: 1024,
           tmpfs: [{ path: '/tmp/chrome', size_mb: 256 }], ulimits: { nofile: '65536:65536' }, extra_hosts: ['ledger.internal:10.20.0.15'],
           read_only: true, cap_drop: ['ALL'], no_new_privileges: true } } : {}),
+        // A start script over several lines, with both kinds of quotes.
+        ...(s.id === 'analytics--production--plausible' ? { command: ['sh', '-c', 'set -e\nusers=$(psql "$DATABASE_URL" -tAc \'select count(*) from users\')\nif [ "$users" = 0 ]; then\n  /entrypoint.sh db createdb\nfi\nexec /entrypoint.sh run'] } : {}),
         // Graceful shutdown: nginx drains on SIGQUIT, the worker finishes its job.
         ...(s.id === 'shop--production--web' ? { shutdown: v.name === 'worker' ? { timeout: '2m' } : { delay: '5s', signal: 'SIGQUIT', timeout: '30s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
