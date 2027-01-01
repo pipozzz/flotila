@@ -2,8 +2,8 @@
 
 Sign in with a user's password (session cookie, used by the UI) or send
 `Authorization: Bearer <token>`: a user's API token (`flt_…`) or
-`FLOTILA_TOKEN`, the install token (full access; use it to create the first
-admin, then keep it as break-glass: [Hardening](/guide/hardening) restricts
+`FLOTILA_TOKEN`, the install token (full access; the first admin account
+comes from the link bootstrap.sh prints, so keep the token as break-glass: [Hardening](/guide/hardening) restricts
 it to emergencies and rotates it).
 
 | Role | Can |

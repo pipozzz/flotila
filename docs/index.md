@@ -150,20 +150,18 @@ More in [Concepts](/guide/concepts) and the [design notes](/reference/design).
 ## Quick start
 
 On a fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (4 GB of memory or
-more) with DNS for `admin.example.com` pointing at it:
+more):
 
 ```sh
-curl -fsSL https://flotila.dev/bootstrap.sh \
-  | sudo sh -s -- --domain admin.example.com --email you@example.com
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh
 ```
 
-It checks the server first (memory, disk, ports, DNS, outbound access,
+It asks for a domain, an e-mail address and a bucket for backups (each can
+be skipped; without a domain you get a temporary name), checks the server first (memory, disk, ports, DNS, outbound access,
 clock), installs Docker, Nomad and Consul with ACLs, mTLS and a firewall,
-and ends with a summary. Then open **https://admin.example.com** and sign
-in with the install token it names (`sudo cat /etc/flotila/flotila-token`):
-the **Setup** page creates your own admin account with two-factor sign-in
-and walks you through backups, alerts and a first project. On your own
-machine:
+and ends with a link that makes your admin account. The **Setup** page then
+walks you through two-factor sign-in, a first app, backups and alerts. On
+your own machine:
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh

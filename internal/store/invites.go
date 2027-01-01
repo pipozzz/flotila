@@ -36,10 +36,13 @@ type Invite struct {
 	// Email: where the link was sent (optional; not checked on accept).
 	Email string `json:"email,omitempty"`
 	// Require2FA: a password acceptance must set up TOTP as well.
-	Require2FA bool      `json:"require_2fa,omitempty"`
-	By         string    `json:"by"`
-	Created    time.Time `json:"created"`
-	Expires    time.Time `json:"expires"`
+	Require2FA bool `json:"require_2fa,omitempty"`
+	// First: bootstrap.sh's link for the first admin account; worthless
+	// once anyone has an account.
+	First   bool      `json:"first,omitempty"`
+	By      string    `json:"by"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
 
 	index uint64 // the variable's ModifyIndex when read
 }

@@ -298,7 +298,9 @@ sources now (otherwise at most every 5 minutes, health checks every 10).
 
 ## First run and the empty Overview
 
-While nobody has an account, the sign-in page opens on the install token;
+bootstrap.sh ends with a link that makes the first admin account and leads
+to the **Setup** page. While nobody has an account, the sign-in page opens
+on the install token;
 signing in with it leads to the **Setup** page: your admin account (with
 an authenticator app or a passkey), the backup repository, a notification
 channel, the build registry and the first project, each with **Skip for

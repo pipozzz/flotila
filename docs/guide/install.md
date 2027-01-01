@@ -15,8 +15,16 @@ survives what, and a pre-launch checklist.
 
 The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server
 (amd64 or arm64, a KVM VPS is fine) with a public IPv4 address and nothing
-else. Point a DNS name at it (an `A` record, e.g. `admin.example.com` →
-the server's address), then:
+else:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh
+```
+
+It asks for four things, and Enter skips each of them: the domain of the
+admin UI (an `A` record pointing at the server), a domain for apps, an
+e-mail address for notices about certificates, and an S3 bucket for
+backups. With any flag it asks nothing, so the same works in a script:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
@@ -36,8 +44,9 @@ whole. At the end it prints a short summary:
 flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
 
   Open      https://admin.example.com
-  Sign in   with the install token: sudo cat /etc/flotila/flotila-token
-            the Setup page then creates your admin account (with two-factor sign-in)
+  Sign in   make your admin account with this link (works once, for 24 hours;
+            whoever opens it first is the admin):
+            https://admin.example.com/invite/Zk3…
   CLI       flotila login https://admin.example.com
 
 Health (flotila doctor):
@@ -55,6 +64,11 @@ Still to set up:
   - Alerts: a notification channel (Notifications page: email, Slack, ...), ...
 ```
 
+The sign-in link makes the first admin account and then stops working; so
+it does after 24 hours, or once anyone has an account. Running bootstrap.sh
+again prints a new one until then. The install token (`sudo cat
+/etc/flotila/flotila-token`) always signs in as well.
+
 Add `--apps-domain apps.example.com` and create the DNS record
 `*.apps.example.com` → the server's address, and every web app gets a
 working URL such as `web-production-shop.apps.example.com` without any
@@ -67,6 +81,26 @@ registry](/guide/builds#the-build-registry) is installed on the server's
 private address (`--no-registry` leaves it out). Backups: set the repository on the **System** page, or run the
 same command again with `--backup-repo …` (see
 [backups](#security-and-details) below); it keeps every other setting.
+
+### Without a domain
+
+A new cluster without `--domain` gets a temporary name made from the
+server's public address, such as `flotila.203-0-113-7.sslip.io`, and the
+apps domain `apps.203-0-113-7.sslip.io`, both with HTTPS and no DNS work.
+[sslip.io](https://sslip.io) is a public DNS service run by others: whoever
+runs it decides where the name points, so use it to try flotila out, not
+for production. Your own domain later:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh \
+  | sudo sh -s -- --domain admin.example.com --apps-domain apps.example.com
+```
+
+Apps keep the addresses they have until you change their domains, and a
+passkey works only under the name it was made for: make a new one after the
+change. `--domain off` gives the admin UI no public name at all (only an
+SSH tunnel reaches it). Behind NAT, with `--no-edge` and with `--restore`
+there is no temporary name.
 
 ### What it needs
 

@@ -11,6 +11,7 @@
   import { strength } from '../lib/password.js'
   import { api, isMock } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
 
   let { token } = $props()
 
@@ -28,7 +29,7 @@
 
   async function load() {
     try { inv = await api.invite(token) } catch (e) {
-      loadErr = e.status === 404 ? 'This invite does not exist, was already used or has expired. Ask whoever sent it for a new one.'
+      loadErr = e.status === 404 ? 'This invite does not exist, was already used or has expired. Ask whoever sent it for a new one; for the first account of a new cluster, run bootstrap.sh again on the server.'
         : e.status === 429 ? 'Too many attempts, try again in a few minutes.' : e.message
     }
   }
@@ -75,7 +76,7 @@
   function done(me) {
     history.replaceState(null, '', location.pathname + location.search + '#/')
     session.me = me
-    location.hash = '#/'
+    location.hash = inv.first ? href.setup('admin') : '#/'
   }
   const ssoHref = (p) => `/api/sso/${encodeURIComponent(p.name)}/login?` + new URLSearchParams({ invite: token, ...(userRe.test(username) ? { username } : {}) })
   async function mockSso(e) {
@@ -104,9 +105,13 @@
       <span class="mt-3 inline-flex items-center gap-1 text-[12.5px] text-muted"><Copy text={codes.join('\n')} label="Copy codes" />Copy</span>
       <button type="button" class="btn-primary mt-6 h-10 w-full text-[14px]" onclick={() => done(pending)}>I saved them</button>
     {:else}
-      <h1 class="text-2xl font-semibold tracking-tight">Join flotila</h1>
+      <h1 class="text-2xl font-semibold tracking-tight">{inv.first ? 'Create your admin account' : 'Join flotila'}</h1>
       <p class="mt-1.5 text-[13.5px] text-muted">
-        <b class="font-medium text-ink">{inv.by}</b> invited you as {roleText[inv.role] ?? inv.role}{inv.projects?.length ? ` in ${inv.projects.join(', ')}` : ''}.
+        {#if inv.first}
+          The first account of this cluster. Next comes the setup: two-factor sign-in, backups, your first app.
+        {:else}
+          <b class="font-medium text-ink">{inv.by}</b> invited you as {roleText[inv.role] ?? inv.role}{inv.projects?.length ? ` in ${inv.projects.join(', ')}` : ''}.
+        {/if}
         The link works once and expires {new Date(inv.expires).toLocaleString()}.
       </p>
       {#if inv.bindings?.length || inv.teams?.length}

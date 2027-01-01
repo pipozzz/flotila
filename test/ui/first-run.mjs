@@ -408,6 +408,14 @@ async function step(name, fn) {
 
 let failed = false
 try {
+  if (!real) await step('The link bootstrap.sh prints opens the first admin account', async () => {
+    await s('Page.navigate', { url: base + '#/invite/' + 'a'.repeat(43) })
+    await see('Create your admin account')
+    await see('The first account of this cluster.')
+    await see('Password again')
+    await s('Page.navigate', { url: 'about:blank' })
+  })
+
   await step('Sign-in screen offers the install token', async () => {
     await s('Page.navigate', { url: base + '#/' })
     await see('Welcome aboard')
