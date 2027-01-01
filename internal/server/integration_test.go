@@ -6643,11 +6643,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err := mysql("SELECT count(*) FROM t"); err != nil {
 			t.Fatalf("mariadb readonly select: %v", err)
 		}
-		// The row decides, not the exec's exit code alone.
-		insErr := mysql("INSERT INTO t VALUES (2)")
-		if n, err := groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+rootPw(), "mariadb", "-uroot", "my", "-Ne", "SELECT count(*) FROM t"); err != nil || n != "1" {
-			grants, _ := groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+rootPw(), "mariadb", "-uroot", "-Ne", "SHOW GRANTS FOR '"+app.LinkUser(ro)+"'@'%'")
-			t.Fatalf("mariadb readonly insert: %v, rows %q (%v), grants: %s", insErr, n, err, grants)
+		if err := mysql("INSERT INTO t VALUES (2)"); err == nil {
+			t.Fatal("mariadb readonly could insert")
 		}
 		root.must(204, "DELETE", "/api/apps/"+ro, nil)
 
@@ -28406,7 +28403,12 @@ func groupExecErr(nc *api.Client, job, group, task string, cmd ...string) (strin
 		var out, errb bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		code, err := nc.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
+		// Nomad's exec now and then answers 0 for a command it never ran
+		// (execfull.go).
+		run := func(ctx context.Context, cmd []string, in io.Reader, out, errOut io.Writer) (int, error) {
+			return nc.Allocations().Exec(ctx, al, task, false, cmd, in, out, errOut, make(chan api.TerminalSize), nil)
+		}
+		code, err := execWhole(ctx, run, cmd, nil, &out, &errb)
 		if err == nil && code != 0 {
 			err = fmt.Errorf("exit %d: %s", code, errb.String())
 		}
