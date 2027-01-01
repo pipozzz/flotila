@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -274,21 +275,66 @@ type cliAlert struct {
 	Silenced bool      `json:"silenced"`
 }
 
-type cliAlerts struct {
-	Firing  []cliAlert `json:"firing"`
-	Pending []cliAlert `json:"pending"`
+type cliAlertRule struct {
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	Threshold   float64  `json:"threshold"`
+	For         int      `json:"for_seconds"`
+	Disabled    bool     `json:"disabled"`
+	Project     string   `json:"project"`
+	Environment string   `json:"environment"`
+	App         string   `json:"app"`
+	Channels    []string `json:"channels"`
+	Escalation  string   `json:"escalation"`
 }
 
-// cmdAlerts: flotila alerts [-json], the firing alerts (cluster admins).
+type cliSilence struct {
+	ID     string    `json:"id"`
+	Rule   string    `json:"rule"`
+	Key    string    `json:"key"`
+	Until  time.Time `json:"until"`
+	By     string    `json:"by"`
+	Reason string    `json:"reason"`
+}
+
+type cliAlerts struct {
+	Rules    []cliAlertRule `json:"rules"`
+	Firing   []cliAlert     `json:"firing"`
+	Pending  []cliAlert     `json:"pending"`
+	Silences []cliSilence   `json:"silences"`
+}
+
+// cmdAlerts: flotila alerts [-json], the firing alerts; rules lists the
+// rules; silence RULE|ALERT and unsilence ID (cluster admins).
 func cmdAlerts(args []string) error {
 	fs := flag.NewFlagSet("alerts", flag.ContinueOnError)
+	span := fs.String("for", "1h", "silence: for how long, e.g. 30m, 2h, 7d")
+	reason := fs.String("reason", "", "silence: why")
 	asJSON := jsonFlag(fs)
-	if err := parseNoArgs(fs, args); err != nil {
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
 		return err
+	}
+	sub := ""
+	if len(pos) > 0 {
+		sub = pos[0]
+	}
+	if want, ok := map[string]int{"": 0, "rules": 1, "silence": 2, "unsilence": 2}[sub]; !ok || len(pos) != want {
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
 		return err
+	}
+	if sub == "unsilence" {
+		if _, _, err := c.do("DELETE", "/api/alerts/silences/"+url.PathEscape(pos[1]), nil); err != nil {
+			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
+		}
+		fmt.Printf("silence %s ended\n", pos[1])
+		return nil
 	}
 	b, code, err := c.do("GET", "/api/alerts", nil)
 	if code == http.StatusForbidden {
@@ -296,14 +342,104 @@ func cmdAlerts(args []string) error {
 	} else if err != nil {
 		return err
 	}
-	if *asJSON {
-		return printJSON(json.RawMessage(b))
-	}
 	var l cliAlerts
 	if err := json.Unmarshal(b, &l); err != nil {
 		return err
 	}
+	switch sub {
+	case "rules":
+		if *asJSON {
+			var all struct {
+				Rules json.RawMessage `json:"rules"`
+			}
+			if err := json.Unmarshal(b, &all); err != nil {
+				return err
+			}
+			return printJSON(all.Rules)
+		}
+		return printAlertRules(os.Stdout, l.Rules)
+	case "silence":
+		return silenceAlert(c, l, pos[1], *span, *reason, *asJSON)
+	}
+	if *asJSON {
+		return printJSON(json.RawMessage(b))
+	}
 	return printAlerts(os.Stdout, l, time.Now())
+}
+
+// silenceAlert silences a rule by its name, or one firing or pending
+// alert by what it is on (shop/production/web) or its key.
+func silenceAlert(c *client, l cliAlerts, what, span, reason string, asJSON bool) error {
+	d, err := spanDuration(span)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"minutes": int(d / time.Minute), "reason": reason}
+	if slices.ContainsFunc(l.Rules, func(r cliAlertRule) bool { return r.Name == what }) {
+		body["rule"] = what
+	} else {
+		var keys []string
+		for _, a := range append(l.Firing, l.Pending...) {
+			if a.Key == what || a.Name != "" && slashed(a.Name) == slashed(what) {
+				keys = append(keys, a.Key)
+			}
+		}
+		switch len(keys) {
+		case 0:
+			return fmt.Errorf("%q is neither a rule nor a firing alert (flotila alerts, flotila alerts rules)", what)
+		case 1:
+			body["key"] = keys[0]
+		default:
+			return fmt.Errorf("%d alerts are on %s, give one: %s", len(keys), what, strings.Join(keys, ", "))
+		}
+	}
+	var s cliSilence
+	if err := c.doJSON("POST", "/api/alerts/silences", body, &s); err != nil {
+		return err
+	}
+	if asJSON {
+		return c.printAnswer()
+	}
+	fmt.Printf("%s silenced until %s (flotila alerts unsilence %s)\n", what, s.Until.Local().Format("2006-01-02 15:04"), s.ID)
+	return nil
+}
+
+// spanDuration is time.ParseDuration with whole days (7d).
+func spanDuration(s string) (time.Duration, error) {
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		if days, err := strconv.Atoi(n); err == nil && days > 0 && days <= 30 {
+			return time.Duration(days) * 24 * time.Hour, nil
+		}
+	} else if d, err := time.ParseDuration(s); err == nil && d >= time.Minute && d <= 30*24*time.Hour {
+		return d, nil
+	}
+	return 0, usagef("-for %q: 1m to 30d, e.g. 30m, 2h, 7d", s)
+}
+
+func printAlertRules(w io.Writer, rules []cliAlertRule) error {
+	tw := newTable(w)
+	fmt.Fprintln(tw, "RULE\tKIND\tTHRESHOLD\tFOR\tON\tSENT TO")
+	for _, r := range rules {
+		name, on, to := r.Name, "everything", "subscribed channels"
+		if r.Disabled {
+			name += " (off)"
+		}
+		if scope := slices.DeleteFunc([]string{r.Project, r.Environment, r.App}, func(s string) bool { return s == "" }); len(scope) > 0 {
+			on = strings.Join(scope, "/")
+		}
+		if len(r.Channels) > 0 {
+			to = strings.Join(r.Channels, ", ")
+		}
+		if r.Escalation != "" {
+			to += ", pages " + slashed(r.Escalation)
+		}
+		threshold := "-"
+		if r.Threshold != 0 {
+			threshold = strconv.FormatFloat(r.Threshold, 'f', -1, 64)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(name), r.Kind, threshold, time.Duration(r.For)*time.Second, cell(on), cell(to))
+	}
+	return tw.Flush()
 }
 
 func printAlerts(w io.Writer, l cliAlerts, now time.Time) error {
@@ -331,6 +467,17 @@ func printAlerts(w io.Writer, l cliAlerts, now time.Time) error {
 	}
 	if n := len(l.Pending); n > 0 {
 		fmt.Fprintf(w, "%d pending (over the threshold, not long enough to fire)\n", n)
+	}
+	for _, m := range l.Silences {
+		what := m.Rule
+		if what == "" {
+			what = m.Key
+		}
+		fmt.Fprintf(w, "silenced until %s: %s by %s (%s)", m.Until.Local().Format("2006-01-02 15:04"), cell(what), cell(m.By), m.ID)
+		if m.Reason != "" {
+			fmt.Fprintf(w, ": %s", cell(m.Reason))
+		}
+		fmt.Fprintln(w)
 	}
 	return nil
 }

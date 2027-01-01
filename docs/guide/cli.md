@@ -399,7 +399,13 @@ takes `-json` for scripts (the API's fields).
 ```sh
 flotila deploys -a shop/prod/web           # the last 30 deploys: when, who, image, commit, changes
 flotila domains -p shop                    # domains, their app and certificate
-flotila alerts                             # firing alerts (cluster admins)
+flotila checks -p shop                     # uptime checks, their state and uptime
+flotila checks pause shop/homepage         # or: resume, run (checks now), delete
+flotila alerts                             # firing alerts and silences (cluster admins)
+flotila alerts rules                       # the rules in force
+flotila alerts silence memory_high -for 2h -reason "load test"
+flotila alerts silence shop/prod/web       # one firing alert, for an hour
+flotila alerts unsilence 5f0e2a91
 flotila incidents                          # open on-call incidents
 flotila incidents ack shop--inc-1a2b3c4d   # or: resolve
 flotila costs -p shop                      # reserved and used per app and add-on, cost a month
@@ -966,6 +972,23 @@ flotila tokens unused -days 60                  # every user's tokens idle 60 da
 `-expires` is required when the cluster sets a maximum lifetime; see
 [token expiry](/guide/sign-in#token-expiry). `-allow-ip`: see
 [IP allowlists](/guide/sign-in#token-ip-allowlists).
+
+## Users and teams
+
+```sh
+flotila users                                   # accounts, roles, teams, second factor (admin)
+flotila users role ann deployer                 # the account role
+flotila users disable bob                       # no sign-in, no tokens; enable takes it back
+flotila users delete bob
+flotila teams                                   # teams, members and the roles they give (admin)
+flotila teams add shop-devs ann bob             # makes the team when there is none
+flotila teams role shop-devs shop deployer      # a role in one project; none takes it away
+flotila teams remove shop-devs bob
+flotila teams delete shop-devs
+```
+
+New people join with an invite (below). Members of a team that comes from an
+identity provider are set there.
 
 ## Invites
 

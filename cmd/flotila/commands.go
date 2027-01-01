@@ -38,9 +38,9 @@ var helpGroups = []struct {
 	{"Apps", []string{"apps", "deploy", "status", "logs", "env", "exec", "run", "rollback", "undo", "builds", "deploys",
 		"release", "cron", "promote", "canary", "maintenance", "dev", "proxy", "cp", "domains", "hooks", "image"}},
 	{"Add-ons", []string{"addon"}},
-	{"Observe", []string{"top", "metrics", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
+	{"Observe", []string{"top", "metrics", "checks", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
 	{"Projects as code", []string{"projects", "export", "plan", "apply", "import", "gitops", "pipeline", "seal", "templates"}},
-	{"Cluster and access", []string{"doctor", "nodes", "approvals", "access", "tokens", "invites", "trash", "lockdown", "announcements", "snapshot"}},
+	{"Cluster and access", []string{"doctor", "nodes", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
 	{"Scripts and this CLI", []string{"api", "ci-token", "completion", "version", "upgrade", "help"}},
 }
 
@@ -681,6 +681,22 @@ flotila hooks -a shop/production/web create ci -tags "v*" -secret`,
 flotila cron -a shop/production/web runs cleanup -status failed -log`,
 		flags: "a=app n= status=running|succeeded|failed|lost json log", args: []string{"runs|run", ""},
 	},
+	"users": {
+		line:  "accounts: roles, disable, delete (admin)",
+		usage: "[list]\nrole USER admin|deployer|viewer\ndisable|enable USER\ndelete USER [-yes]",
+		about: "New people get an invite: flotila invites create ROLE.",
+		examples: `flotila users
+flotila users role ann deployer`,
+		flags: "yes json", args: []string{"list|role|disable|enable|delete", "", "admin|deployer|viewer"},
+	},
+	"teams": {
+		line:  "teams, their members and project roles (admin)",
+		usage: "[list]\nadd|remove TEAM USER...\nrole TEAM PROJECT admin|deployer|viewer|none\ndelete TEAM [-yes]",
+		about: "add makes a team that does not exist.",
+		examples: `flotila teams add shop-devs ann bob
+flotila teams role shop-devs shop deployer`,
+		flags: "yes json", args: []string{"list|add|remove|role|delete", "", "project", "admin|deployer|viewer|none"},
+	},
 	"invites": {
 		line:  "invite people to make an account (admin)",
 		usage: "[list]\ncreate ROLE [-email ADDRESS] [-expires 7d] [-projects P,Q] [-bind P=ROLE,...] [-teams T,...] [-2fa]\nrevoke ID",
@@ -919,7 +935,22 @@ flotila share deploy -a shop/production/web -expires 3h -title "slow checkout"`,
 		examples: "flotila domains -p shop",
 		flags:    "p=project json",
 	},
-	"alerts": {line: "firing alerts (admin)", usage: "[-json]", flags: "json"},
+	"checks": {
+		line:  "uptime checks and their state",
+		usage: "[-p PROJECT] [-json]\nrun|pause|resume PROJECT/CHECK\ndelete PROJECT/CHECK [-yes]",
+		about: "New checks: checks in flotila.yaml, or the Uptime page.",
+		examples: `flotila checks -p shop
+flotila checks pause shop/homepage`,
+		flags: "p=project yes json", args: []string{"list|run|pause|resume|delete", ""},
+	},
+	"alerts": {
+		line:  "firing alerts, rules and silences (admin)",
+		usage: "[-json]\nrules\nsilence RULE|ALERT [-for 1h] [-reason TEXT]\nunsilence ID",
+		about: "ALERT: what a firing alert is on, as the list shows it, or its key.",
+		examples: `flotila alerts
+flotila alerts silence memory_high -for 2h -reason "load test"`,
+		flags: "for= reason= json", args: []string{"rules|silence|unsilence", ""},
+	},
 	"incidents": {
 		line:  "open on-call incidents; acknowledge or resolve one",
 		usage: "[-p PROJECT] [-json]\nack ID\nresolve ID",

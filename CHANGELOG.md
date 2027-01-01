@@ -13,8 +13,23 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.105.0] - 2027-01-01
+
+What watches a project now lives in `flotila.yaml`, and the CLI manages
+uptime checks, alerts, users and teams.
+
+### Breaking / action needed
+
+- Nothing.
+
 ### Added
 
+- **`flotila checks`**: uptime checks with their state; `run`, `pause`,
+  `resume` and `delete`.
+- **`flotila alerts rules`, `silence` and `unsilence`** (admins): the rules in
+  force, and quiet for a rule or one firing alert (`-for 2h`).
+- **`flotila users` and `flotila teams`** (admins): roles, disabling and
+  deleting accounts, team members and the project roles a team gives.
 - **Uptime checks and alert rules in `flotila.yaml`**: `checks` and a
   project's own `alerts`, exported, planned, applied and pruned like
   dashboards, and shown by *Show as code*.
