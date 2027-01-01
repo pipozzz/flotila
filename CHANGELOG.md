@@ -13,6 +13,15 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- `flotila nodes drain NODE` and `flotila nodes resume NODE`.
+
+### Changed
+
+- **Add node** and shared storage's servers suggest the size with more memory
+  when two cost the same.
+
 ## [0.113.0] - 2027-01-01
 
 **Add node** can make the machine: flotila creates the server in your cloud

@@ -758,7 +758,7 @@ flotila storage add 10.0.0.32`,
 		flags: "force yes json", args: []string{"status|primary|add|remove|backup|copy"},
 	},
 	"nodes": {
-		line:  "the cluster's nodes: add, remove, maintenance, meta (admin)",
+		line:  "the cluster's nodes: add, drain, remove, maintenance (admin)",
 		usage: "[list] [-json]",
 		about: `Without a subcommand: the nodes with their state, roles and the share of CPU
 and memory that is reserved.`,
@@ -776,6 +776,20 @@ prices are listed. The node runs apps, it is not a Nomad server.`,
 flotila nodes add -cloud hetzner
 flotila nodes add -cloud hetzner -type cpx22`,
 				flags: "cloud= type= location= pool= edge json",
+			},
+			"drain": {
+				line:  "move a node's instances to other nodes",
+				usage: "NODE [-deadline 10m]",
+				about: `The node takes no new instances until flotila nodes resume. What has not moved by
+the deadline is stopped; add-ons with their data on the node stop, too.`,
+				examples: "flotila nodes drain node-4",
+				flags:    "deadline= json", args: []string{""},
+			},
+			"resume": {
+				line:     "let a drained node take instances again",
+				usage:    "NODE",
+				examples: "flotila nodes resume node-4",
+				flags:    "json", args: []string{""},
 			},
 			"remove": {
 				line:  "remove a node, with the server flotila made for it",

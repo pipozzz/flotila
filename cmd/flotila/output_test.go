@@ -176,7 +176,7 @@ func TestJSONIsOneDocument(t *testing.T) {
 		"invites", "invites create viewer", "invites revoke i", "nodes", "nodes list", "nodes maintenance", "nodes maintenance add node -duration 2h", "nodes maintenance end m", "nodes maintenance cancel m",
 		"storage", "storage status", "storage add 10.0.0.3", "storage primary storage-2", "storage remove storage-2 -yes", "storage backup", "storage copy",
 		"backups", "backups list", "backups set -region eu", "backups test",
-		"nodes meta node", "nodes meta node a=b", "nodes add", "nodes add -cloud hz", "nodes add -cloud hz -type cpx22", "nodes remove node -yes",
+		"nodes meta node", "nodes meta node a=b", "nodes add", "nodes add -cloud hz", "nodes add -cloud hz -type cpx22", "nodes remove node -yes", "nodes drain node", "nodes resume node",
 		"tokens", "tokens create ci", "tokens allow 1", "tokens revoke 1", "tokens unused", "tokens usage", "tokens usage 1", "tokens narrow 1 -scope read",
 		"export shop", "plan -f " + file, "apply -yes -f " + file, "seal -print-key",
 		"addon list", "addon delete " + pg + " -yes", "addon upgrade " + pg + " 17", "addon upgrade " + pg + " 17 -nowait",
