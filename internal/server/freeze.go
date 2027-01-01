@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -103,6 +105,9 @@ func writeFrozen(w http.ResponseWriter, f *app.FreezeState, project, env string)
 // checkFreeze is the gate's freeze step: true when the request may go on
 // (not frozen, overridden by an admin, or to be held as an approval).
 func (s *Server) checkFreeze(w http.ResponseWriter, r *http.Request, op string, body []byte, project, env string, protected bool) bool {
+	if op == "app.patch" && onlyCounts(body) {
+		return true // scaling is not a deploy
+	}
 	id := who(r)
 	f, fp, fe := s.freezeOf(id, op, body, project, env)
 	if f == nil {
@@ -139,4 +144,49 @@ func (s *Server) rolloutFrozen(ro *store.Rollout, batch int) string {
 		}
 	}
 	return ""
+}
+
+// overrideFreezeQuery is how an admin of the project goes through a freeze.
+const overrideFreezeQuery = "override_freeze=true"
+
+func overridesFreeze(r *http.Request) bool { return r.URL.Query().Get("override_freeze") == "true" }
+
+// freezeNotes: the environments with changes in a plan that are frozen now.
+func (s *Server) freezeNotes(pl *plan) []string {
+	now := time.Now()
+	envs := map[string]bool{}
+	for _, c := range pl.Changes {
+		switch c.Kind {
+		case "app", "addon":
+			_, env, _ := splitID(c.ID)
+			envs[env] = true
+		case "env_group":
+			if c.group == nil {
+				continue
+			}
+			envs[c.group.Environment] = true
+		}
+	}
+	var out []string
+	for _, env := range slices.Sorted(maps.Keys(envs)) {
+		if f := s.frozenIn(pl.Project, env, now); f != nil {
+			out = append(out, frozenMsg(f, pl.Project, env)+": its changes are not applied before that, unless an admin of the project overrides the freeze (flotila apply with FLOTILA_OVERRIDE_FREEZE=true)")
+		}
+	}
+	return out
+}
+
+// onlyCounts: a PATCH that changes nothing but instance counts of services.
+func onlyCounts(body []byte) bool {
+	var m map[string]json.RawMessage
+	var svcs map[string]map[string]json.RawMessage
+	if json.Unmarshal(body, &m) != nil || len(m) != 1 || json.Unmarshal(m["services"], &svcs) != nil || len(svcs) == 0 {
+		return false
+	}
+	for _, sv := range svcs {
+		if _, ok := sv["count"]; !ok || len(sv) != 1 {
+			return false
+		}
+	}
+	return true
 }

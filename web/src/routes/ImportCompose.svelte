@@ -292,7 +292,7 @@ spec:
   {:else}
     <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a <span class="mono">docker-compose.yml</span> into a <span class="mono">flotila.yaml</span> for one environment: PostgreSQL, MySQL, MariaDB, MongoDB and Redis services become databases linked to the apps, the rest become apps. Nothing changes until you plan and apply the result.</p>
   {/if}
-  <nav aria-label="Import from" class="mt-4 flex gap-1 border-b border-line">
+  <nav aria-label="Import from" class="mt-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
     {#each SOURCES as x (x.id)}
       {@const sel = x.id === from}
       <a href={href.importCompose(p0, e0, x.id)} aria-current={sel ? 'page' : undefined}

@@ -24,7 +24,7 @@
   }).catch(() => {})
   $effect(() => {
     load()
-    const t = setInterval(load, 5000)
+    const t = setInterval(() => { now = Date.now(); load() }, 5000)
     return () => clearInterval(t)
   })
 
@@ -44,12 +44,17 @@
       toast(`${service}: ${weights[service]} % of the traffic to the new version`, 'ok')
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // When the last service's new instances take over by themselves.
+  let now = $state(Date.now())
+  const promotes = $derived(c?.services?.length && c.services.every((s) => s.auto_promote_at || s.strategy === 'rolling') ? c.services.map((s) => s.auto_promote_at).filter(Boolean).sort().at(-1) : null)
+  const left = $derived(promotes ? Math.max(0, Math.round((new Date(promotes) - now) / 1000)) : 0)
+  const share = $derived(c?.services?.length === 1 && c.services[0].weight != null ? `${c.services[0].weight} % of the traffic` : '')
   const at = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 </script>
 
 {#if c?.active}
   <CompactBanner tone="warn" icon="rocket" label="Version {c.version} waits for promotion">
-    {#snippet summary()}Version {c.version} waits for promotion<span class="font-normal text-muted">{c.ready ? ' · new instances healthy' : ' · new instances starting'}</span>{/snippet}
+    {#snippet summary()}Version {c.version} waits for promotion<span class="font-normal text-muted">{c.ready ? ' · new instances healthy' : ' · new instances starting'}{share ? ` · ${share}` : ''}{promotes ? left ? ` · promotes itself in ${left < 90 ? `${left} s` : `${Math.round(left / 60)} min`}` : ' · promoting' : ''}</span>{/snippet}
     {#snippet actions()}
       {#if can.deploy(id)}
         <button type="button" class="btn-outline h-7 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => { confirm = 'abort'; open = true }} disabled={busy}><Icon name="x" class="size-3.5" />Abort</button>

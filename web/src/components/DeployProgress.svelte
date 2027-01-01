@@ -67,7 +67,13 @@
   // Recent enough to show: active, failed within a day, done within 15 min.
   const recent = $derived(p && (p.active || (p.status === 'failed' && Date.now() - new Date(p.finished || p.started) < 864e5) ||
     (p.status === 'succeeded' && !unwell && p.finished && Date.now() - new Date(p.finished) < 15 * 60e3)))
-  const visible = $derived(!!(p && p.status !== 'none' && p.steps?.length && recent && (p.active || dismissed !== p.key)))
+  // Waiting for a hand (an approval, a canary's promotion): the page has a
+  // banner with the buttons for that, this one would only repeat it.
+  const bannered = $derived(p?.status === 'waiting' && (() => {
+    const s = p.steps.find((x) => x.status !== 'done' && x.status !== 'skipped')
+    return s?.key === 'approval' || (s?.key === 'rollout' && !!s.services?.some((x) => x.canary && !x.promoted))
+  })())
+  const visible = $derived(!!(p && !bannered && p.status !== 'none' && p.steps?.length && recent && (p.active || dismissed !== p.key)))
   $effect(() => { showing = visible && !!p?.explain })
 
   // Opened while it runs or failed, folded once done; the user's choice

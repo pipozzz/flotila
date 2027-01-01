@@ -40,7 +40,7 @@ then promote.
 - **Promote**: the new instances become the version; the old ones stop.
 - **Abort**: the new instances stop and the previous version keeps
   running (Nomad's auto-revert puts the previous job version back). The
-  app's settings go back to what they were before the change, so the next
+  app's settings go back to those of the version that runs again, so the next
   deploy does not bring the aborted version back. The env is the
   exception: it stays as it is now.
 
@@ -77,7 +77,9 @@ Services with a rolling deploy go along.
 The alerts measure the service as a whole, old and new instances
 together: with a small canary weight a failing new version moves the
 error rate less. Give the canary enough traffic (or a long enough wait)
-for the alert's threshold to catch it.
+for the alert's threshold to catch it. `error_rate` and `latency_high`
+fire after five minutes over their threshold by default, so an
+`auto_promote_seconds` under 600 promotes before they can react.
 
 ## How it works
 

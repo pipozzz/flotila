@@ -166,8 +166,8 @@
             {#if guess.length}
               <ul class="mt-2 flex flex-wrap gap-1.5">
                 {#each guess.slice(0, 24) as a (a.id)}
-                  <li class="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-0.5 text-[12px]">
-                    <span class="font-medium">{a.name}</span><span class="text-faint">{a.project}/{a.environment}</span><span class="mono text-[11px] text-faint">{a.image}</span>
+                  <li class="inline-flex max-w-full flex-wrap items-center gap-x-1.5 rounded-md border border-line bg-surface px-2 py-0.5 text-[12px]">
+                    <span class="font-medium">{a.name}</span><span class="text-faint">{a.project}/{a.environment}</span><span class="mono min-w-0 break-all text-[11px] text-faint">{a.image}</span>
                   </li>
                 {/each}
                 {#if guess.length > 24}<li class="text-[12px] text-faint">+{guess.length - 24} more</li>{/if}

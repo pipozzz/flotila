@@ -362,6 +362,28 @@ func TestWaitDeploymentExplains(t *testing.T) {
 	}
 }
 
+// The old version running again is not the deploy's success.
+func TestWaitDeploymentReverted(t *testing.T) {
+	newFakeAPI(t, map[string]string{
+		"GET /api/apps/shop--prod--web/release": `{}`,
+		"GET /api/apps/shop--prod--web/deployment": `{"version":5,"deployment":{"version":5,"status":"successful"},
+			"reverted":{"version":4,"description":"the new instances are not healthy; version 3 runs again"}}`,
+		"GET /api/apps/shop--prod--web/explain":      `{"kind":"image_pull","reason":"the image cannot be pulled"}`,
+		"GET /api/apps/shop--prod--web/verification": `{}`,
+	})
+	c, err := newClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.waitDeployment("shop--prod--web", 3)
+	if err == nil || !strings.Contains(err.Error(), "version 4 failed: the new instances are not healthy; version 3 runs again") || !strings.Contains(err.Error(), "cannot be pulled") {
+		t.Fatalf("got %v", err)
+	}
+	if err := c.waitDeployment("shop--prod--web", 4); err != nil { // an older failure
+		t.Fatal(err)
+	}
+}
+
 // While a rollout still tries, why it fails is told once.
 func TestPollDeploymentTrouble(t *testing.T) {
 	newFakeAPI(t, map[string]string{

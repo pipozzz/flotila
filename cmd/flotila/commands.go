@@ -461,11 +461,12 @@ flotila maintenance -a shop/production/web off`,
 	},
 	"approvals": {
 		line:  "changes waiting in protected environments",
-		usage: "[-all]\napprove ID [-m COMMENT] [-force]\nreject ID [-m COMMENT]",
-		about: "approve applies the change; reject also withdraws your own.",
+		usage: "[-all]\nshow ID\napprove ID [-m COMMENT] [-force]\nreject ID [-m COMMENT]",
+		about: "show lists what the change would change, old and new; approve applies the change; reject also withdraws your own.",
 		examples: `flotila approvals
+flotila approvals show ap-3f9c21a0b7d4
 flotila approvals approve ap-3f9c21a0b7d4 -m "checked on staging"`,
-		flags: "all m= force json", args: []string{"approve|reject"},
+		flags: "all m= force json", args: []string{"show|approve|reject"},
 	},
 	"access": {
 		line: "ask for a higher role for a while, decide requests",

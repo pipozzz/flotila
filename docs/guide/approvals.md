@@ -130,6 +130,7 @@ From the command line:
 
 ```sh
 flotila approvals                 # what waits
+flotila approvals show ap-3f9c21a0b7d4    # what it would change, old -> new
 flotila approvals approve ap-3f9c21a0b7d4 -m "after the sale"
 flotila approvals approve ap-3f9c21a0b7d4 -force   # it changed meanwhile: apply anyway
 # with required: 2 the first approval prints what is still missing:

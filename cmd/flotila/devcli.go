@@ -1795,10 +1795,23 @@ func (c *client) pollDeployment(id string, before int64, tick func(), trouble fu
 				Status      string `json:"status"`
 				Description string `json:"description"`
 			} `json:"deployment"`
+			// The version failed and Nomad went back to an older one, which
+			// is a version of its own.
+			Reverted *struct {
+				Version     int64  `json:"version"`
+				Description string `json:"description"`
+			} `json:"reverted"`
 		}
 		// No job yet (a first deploy waiting for its release) reads as an error.
 		if c.getJSON(appPath(id, "/deployment"), &d) == nil && d.Version != nil && *d.Version > before &&
 			d.Deployment != nil && d.Deployment.Version == *d.Version {
+			if r := d.Reverted; r != nil && r.Version > before {
+				err := fmt.Errorf("version %d failed: %s", r.Version, r.Description)
+				if why := c.explain(id, r.Version); why != "" {
+					err = fmt.Errorf("%w\n%s", err, why)
+				}
+				return "", err
+			}
 			switch d.Deployment.Status {
 			case "successful":
 				return fmt.Sprintf("version %d is live", *d.Version), nil
@@ -2333,6 +2346,8 @@ func cmdApprovals(args []string) error {
 			}
 		}
 		return nil
+	case len(pos) == 2 && pos[0] == "show":
+		return c.showApproval(pos[1], *asJSON)
 	case len(pos) == 2 && (pos[0] == "approve" || pos[0] == "reject"):
 		var out struct {
 			cliApproval
@@ -2363,7 +2378,48 @@ func cmdApprovals(args []string) error {
 		sayf("%s: %s\n", a.Summary, a.Status)
 		return nil
 	}
-	return usagef("approvals: want nothing (list), approve ID or reject ID")
+	return usagef("approvals: want nothing (list), show ID, approve ID or reject ID")
+}
+
+// showApproval: what a waiting change would change (env values never).
+func (c *client) showApproval(id string, asJSON bool) error {
+	var a cliApproval
+	if err := c.getJSON("/api/approvals/"+url.PathEscape(id), &a); err != nil {
+		return err
+	}
+	var d struct {
+		Changes []struct{ Path, Kind, From, To string } `json:"changes"`
+		Commits struct {
+			Commits []struct{ SHA, Message string } `json:"commits"`
+			Reason  string                          `json:"reason"`
+		} `json:"commits"`
+	}
+	if err := c.getJSON("/api/approvals/"+url.PathEscape(id)+"/diff", &d); err != nil {
+		return err
+	}
+	if asJSON {
+		return c.printAnswer()
+	}
+	fmt.Printf("%s  %s %s/%s  %s  (by %s, %s)\n", a.ID, a.Status, a.Project, a.Environment, a.Summary, a.RequestedBy, a.Requested.Local().Format("2006-01-02 15:04"))
+	for _, ch := range d.Changes {
+		switch {
+		case ch.From == "" && ch.To == "":
+			fmt.Printf("  %s: %s\n", ch.Path, ch.Kind)
+		default:
+			fmt.Printf("  %s: %s -> %s\n", ch.Path, orDash(ch.From), orDash(ch.To))
+		}
+	}
+	for _, m := range d.Commits.Commits {
+		first, _, _ := strings.Cut(m.Message, "\n")
+		fmt.Printf("  commit %.7s %s\n", m.SHA, first)
+	}
+	if len(d.Changes) == 0 && len(a.Fields) > 0 {
+		fmt.Printf("  fields: %s\n", strings.Join(a.Fields, ", "))
+	}
+	if a.Stale {
+		fmt.Println("  changed since it was asked for: approve with -force after checking it")
+	}
+	return nil
 }
 
 // cmdDB: flotila addon upgrade DB VERSION, a major version upgrade into a new

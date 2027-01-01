@@ -149,6 +149,7 @@ func New(c *api.Client, token string, build render.BuildOpts) *Server {
 	st.OnLease(cp.noteLease)
 	s := &Server{nomad: c, store: st, token: token, build: build}
 	st.OnImage(s.currentImage)
+	st.OnUnproven(s.unproven)
 	s.initOutbound()
 	return s
 }
@@ -2089,8 +2090,14 @@ func (s *Server) deployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"version": job.Version, "status": job.Status}
-	if dep, _, err := s.nomad.Jobs().LatestDeployment(id, nil); err == nil && dep != nil {
-		out["deployment"] = map[string]any{"version": dep.JobVersion, "status": dep.Status, "description": dep.StatusDescription}
+	if deps, _, err := s.nomad.Jobs().Deployments(id, false, nil); err == nil {
+		if dep := latestDeployment(deps); dep != nil {
+			out["deployment"] = map[string]any{"version": dep.JobVersion, "status": dep.Status, "description": dep.StatusDescription}
+		}
+		// The version is Nomad's return to an older one: what failed.
+		if d := revertedFrom(deps, *job.Version); d != nil {
+			out["reverted"] = map[string]any{"version": d.JobVersion, "description": deployEnd(d.StatusDescription)}
+		}
 	}
 	writeJSON(w, out)
 }

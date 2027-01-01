@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Narrow screens: the UI on its demo data (?mock) at phone widths in
-// headless Chrome. Each page is loaded at 390 px (or --width) and fails the
+// headless Chrome. Each page is loaded at 360 px (or --width) and fails the
 // run when the document scrolls sideways: something wider than the screen
 // that is not inside its own horizontally scrolling box (a table wrapper,
 // a code block, a tab bar). The offending elements are named so the fix is
@@ -8,7 +8,7 @@
 // tabs, and the main dialogs must fill the screen.
 //
 //   (cd web && npm ci && npm run build) && node test/ui/narrow.mjs
-//   node test/ui/narrow.mjs --width 360          # another width
+//   node test/ui/narrow.mjs --width 430          # another width
 //   node test/ui/narrow.mjs app logs             # pages whose name has these words
 //   node test/ui/narrow.mjs --targets            # also list touch targets under 44 px (no failure)
 //   node test/ui/narrow.mjs --shots DIR          # also save a full-page screenshot of each
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const { values: opt, positionals: only } = parseArgs({ allowPositionals: true, options: {
-  width: { type: 'string', default: '390' }, targets: { type: 'boolean' }, list: { type: 'boolean' }, shots: { type: 'string' },
+  width: { type: 'string', default: '360' }, targets: { type: 'boolean' }, list: { type: 'boolean' }, shots: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } })
 if (opt.help) {
@@ -68,6 +68,13 @@ const pages = [
   { name: 'users-security', route: '#/users/security' },
   { name: 'cluster', route: '#/cluster' },
   { name: 'components', route: '#/components' },
+  { name: 'watch-new', route: '#/watches/new' },
+  { name: 'rollout-new', route: '#/rollouts/new' },
+  { name: 'autoscaling', route: '#/autoscaling' },
+  { name: 'autoscaling-new', route: '#/autoscaling/new' },
+  { name: 'notifications', route: '#/notifications' },
+  { name: 'dashboards', route: '#/dashboards/shop' },
+  { name: 'import', route: '#/import' },
 ]
 // Dialogs that must fill the screen: the page and the button that opens it
 // (text or aria-label prefix; menu: the "⋯" menu holding it).

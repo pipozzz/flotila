@@ -97,7 +97,7 @@ func TestExplainMissingDevice(t *testing.T) {
 			ConstraintFiltered: map[string]int{"missing devices": 1}}}},
 		{ID: "e2", Status: "blocked"},
 	}
-	e := explainFrom(job, 3, &api.Deployment{JobVersion: 3, Status: "running"}, evals, nil)
+	e := explainFrom(job, job, 3, &api.Deployment{JobVersion: 3, Status: "running"}, evals, nil)
 	if e.Kind != "placement" || !strings.Contains(e.Reason, "1 node filtered by missing devices") || !strings.Contains(e.Reason, "it asks for 1 nvidia/gpu (model A100)") ||
 		!strings.Contains(e.Hint, "device plugin") {
 		t.Fatalf("%+v", e)

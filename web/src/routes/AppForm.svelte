@@ -3139,7 +3139,7 @@
       {/if}
       {#if !all}
         <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-line-strong px-5 py-4">
-          <p class="min-w-0 flex-1 text-[13px] text-muted">That is all most apps need. Instances, health checks, commands, volumes, cron jobs, backups and more have good defaults and can be set now or later.</p>
+          <p class="row-text text-[13px] text-muted">That is all most apps need. Instances, health checks, commands, volumes, cron jobs, backups and more have good defaults and can be set now or later.</p>
           <button type="button" class="btn-outline" id="f-all" onclick={() => (all = true)}><Icon name="settings" class="size-3.5" />Show all settings</button>
         </div>
       {/if}

@@ -84,7 +84,7 @@ func (s *Server) dryRunGate(w http.ResponseWriter, r *http.Request, op string, b
 		g.Approval = &dryApproval{Environment: env, Required: n,
 			Message: fmt.Sprintf("environment %s is protected: the change waits for %d approval(s)", env, n)}
 	}
-	if f, fp, fe := s.freezeOf(id, op, body, project, env); f != nil {
+	if f, fp, fe := s.freezeOf(id, op, body, project, env); f != nil && !(op == "app.patch" && onlyCounts(body)) {
 		admin := id.roleIn(fp).Allows(auth.Admin)
 		if !(admin && r.URL.Query().Get("override_freeze") == "true") {
 			g.Freeze = &dryFreeze{Message: frozenMsg(f, fp, fe), Until: f.Until, Blocks: !(pe != nil && !admin)}

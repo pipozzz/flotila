@@ -104,7 +104,7 @@
           <span class="text-faint">{h.by ?? ''} {ago(h.created)}</span>
           {#each h.tags ?? [] as t (t)}<span class="chip mono !text-[11px]" title="Deploys only tags matching this glob">{t}</span>{/each}
           {#if h.signed}<span class="chip !text-[11px]" title="Calls must be signed with the hook's secret"><Icon name="lock" class="size-3" />signed</span>{/if}
-          <span class="ml-auto text-muted">
+          <span class="ml-auto min-w-0 max-w-full text-muted">
             {#if h.last_used}
               {h.last_action}{#if h.last_source && h.last_source !== 'api'}{' '}<span class="text-faint">from {sources[h.last_source] ?? h.last_source}</span>{/if} <span class={tone(h.last_status)}>{h.last_status}</span> {ago(h.last_used)}
               {#if h.last_error}<span class="block max-w-80 truncate text-bad" title={h.last_error}>{h.last_error}</span>{/if}

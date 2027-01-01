@@ -596,11 +596,16 @@ func (s *Server) reportGitHub(a *app.App) {
 }
 
 // rolloutState is the state of the app job's newest Nomad deployment:
-// running, failed, or done (also when it has none).
+// running, failed (also when Nomad went back to the version before), or
+// done (also when it has none).
 func (s *Server) rolloutState(id string) string {
-	d, _, err := s.nomad.Jobs().LatestDeployment(id, nil)
+	deps, _, err := s.nomad.Jobs().Deployments(id, false, nil)
+	d := latestDeployment(deps)
 	if err != nil || d == nil {
 		return "done"
+	}
+	if revertedFrom(deps, d.JobVersion) != nil { // the version before runs again
+		return "failed"
 	}
 	switch d.Status {
 	case api.DeploymentStatusRunning, api.DeploymentStatusPending, api.DeploymentStatusPaused, api.DeploymentStatusBlocked, api.DeploymentStatusUnblocking:

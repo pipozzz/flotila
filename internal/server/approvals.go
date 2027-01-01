@@ -237,7 +237,9 @@ func (s *Server) rolloutProtection(id identity, body []byte) (string, string, *a
 	return "", "", nil, errors.New("the rollout reaches more than one protected environment: narrow its labels to one, or ask an admin")
 }
 
-// hold stores a change as a pending approval.
+// hold stores a change as a pending approval. The same change asked for
+// again by the same user, with the target unchanged, is the one that waits
+// already.
 func (s *Server) hold(r *http.Request, op, project, env, method, path string, pv map[string]string, body []byte) (*store.Approval, error) {
 	if len(body) > approvalMaxBody {
 		return nil, errTooBig
@@ -254,10 +256,23 @@ func (s *Server) hold(r *http.Request, op, project, env, method, path string, pv
 		}
 	}
 	a.Base = s.fingerprint(a)
+	if all, err := s.store.ListApprovals(); err == nil {
+		for _, b := range all {
+			if sameRequest(a, b) {
+				return b, nil
+			}
+		}
+	}
 	if err := s.store.PutApproval(a); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+// sameRequest: b waits for the very change a asks for.
+func sameRequest(a, b *store.Approval) bool {
+	return b.Status == store.ApprovalPending && b.RequestedBy == a.RequestedBy && b.Project == a.Project && b.Environment == a.Environment &&
+		b.Method == a.Method && b.Path == a.Path && b.Body == a.Body && b.Base == a.Base
 }
 
 func cmpOr(a, b string) string {
@@ -330,7 +345,8 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 					}
 				}
 			}
-			return "update app " + target, diff(old, m)
+			fields := diff(old, m)
+			return imageOr("update app "+target, target, m, fields), fields
 		}
 		return "create app " + target, slices.Sorted(maps.Keys(m))
 	case "app.patch", "group.patch", "group.put":
@@ -360,7 +376,7 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 		if strings.HasPrefix(op, "group.") {
 			what = "env group"
 		}
-		return "change " + what + " " + target, fields
+		return imageOr("change "+what+" "+target, target, m, fields), fields
 	case "db.put":
 		if cur, err := s.store.GetDB(a.Target); err == nil {
 			old := canonDB(cur)
@@ -392,6 +408,14 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 		return "rollout to apps labeled " + a.Target, slices.Sorted(maps.Keys(b.Patch))
 	}
 	return op + " " + target, nil
+}
+
+// imageOr: a change of nothing but the image says which one is deployed.
+func imageOr(line, target string, body map[string]any, fields []string) string {
+	if img, _ := body["image"].(string); img != "" && len(img) <= 200 && slices.Equal(fields, []string{"image"}) {
+		return "deploy " + img + " to " + target
+	}
+	return line
 }
 
 // fingerprint of the record a change applies to (its spec as flotila.yaml

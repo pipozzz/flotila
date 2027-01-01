@@ -72,7 +72,8 @@ When a fix cannot wait, an admin of the project deploys anyway:
   click it for the details) has an **Override** switch; while it is on,
   your changes in this tab carry the override.
 - **CLI**: `FLOTILA_OVERRIDE_FREEZE=true flotila deploy …` (any write
-  command).
+  command, `flotila apply` too; a plan says which of its environments are
+  frozen).
 - **API**: add `?override_freeze=true` to the request.
 
 The override is ignored for anyone who is not an admin of the project.

@@ -34,6 +34,37 @@ func TestPreviousSpecSkipsUnreleased(t *testing.T) {
 	}
 }
 
+// A deploy over a canary that waits (or was rolled back) keeps the spec
+// before both: that one's version is what an abort brings back.
+func TestPreviousSpecSkipsUnproven(t *testing.T) {
+	nc, done := fakeVars(t)
+	defer done()
+	st := store.New(nc)
+	waits := false
+	st.OnUnproven(func(string) bool { return waits })
+	put := func(image string) {
+		t.Helper()
+		if err := st.Put(&app.App{ID: "p--e--web", Project: "p", Environment: "e", Name: "web", Image: image,
+			Services: []app.Service{{Name: "web", Port: 80, Count: 1}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previous := func(want string) {
+		t.Helper()
+		if prev, err := st.PreviousSpec("p--e--web"); err != nil || prev == nil || prev.Image != want {
+			t.Fatalf("%+v %v, want %s", prev, err, want)
+		}
+	}
+	put("web:1")
+	put("web:2") // a canary
+	waits = true
+	put("web:3")
+	previous("web:1")
+	waits = false // promoted
+	put("web:4")
+	previous("web:3")
+}
+
 func TestAppAlertSince(t *testing.T) {
 	nc, done := fakeVars(t)
 	defer done()

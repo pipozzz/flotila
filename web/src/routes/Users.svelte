@@ -165,7 +165,7 @@
 
   {#if error && users}<ErrorState {error} retry={load} what="the users" compact class="mt-4" />{/if}
 
-  <nav aria-label="Users sections" class="mt-5 flex gap-1 border-b border-line">
+  <nav aria-label="Users sections" class="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
     {#each [['people', 'People', href.users()], ['security', 'Security', href.users('security')]] as [k, label, to] (k)}
       <a href={to} aria-current={tab === k ? 'page' : undefined} class="-mb-px border-b-2 px-3 py-2 text-[13.5px] font-medium {tab === k ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}">{label}</a>
     {/each}

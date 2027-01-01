@@ -195,7 +195,7 @@ func TestExplainDependsOnApp(t *testing.T) {
 	back.Version = &v
 	al := &api.AllocationListStub{ID: "a1", TaskGroup: "web", ClientStatus: "failed",
 		TaskStates: map[string]*api.TaskState{render.DependsTask: {Events: []*api.TaskEvent{{Type: api.TaskTerminated, ExitCode: 1}}}}}
-	e := explainFrom(&back, 0, &api.Deployment{ID: "d1", Status: "failed"}, nil, []*api.AllocationListStub{al})
+	e := explainFrom(&back, &back, 0, &api.Deployment{ID: "d1", Status: "failed"}, nil, []*api.AllocationListStub{al})
 	if e.Kind != "depends_on" || !strings.Contains(e.Reason, "service web of app api, service admin") || !strings.Contains(e.Hint, "check api first") {
 		t.Fatalf("%+v", e)
 	}
