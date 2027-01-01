@@ -485,9 +485,10 @@ update the edge on the Components page; until then (the edge job's
 template or image older) a save that turns the cache on is refused. Before
 `2.11-8` the edge kept responses only up to 128 KiB.
 
-Pages sent with `Cache-Control: no-cache` are not kept. To let the edge keep
-them while browsers still ask for a fresh copy each time, send
-`public, max-age=0, s-maxage=300`.
+A response with `Cache-Control: no-cache` is kept for `ttl` too: browsers ask
+the edge each time, and the edge answers from its cache. That suits static
+sites, whose pages change with a deploy, which empties the cache. Where pages
+change without one, send `no-store`, `exclude` them or lower the `ttl`.
 
 ### Maintenance and error pages
 
