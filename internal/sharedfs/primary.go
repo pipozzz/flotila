@@ -1,16 +1,20 @@
 package sharedfs
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -100,6 +104,61 @@ func (p *Primary) Members(ctx context.Context) ([]Member, error) {
 		return nil, errors.New("Patroni on " + host + " does not answer")
 	}
 	return c.Members, nil
+}
+
+// ErrNotStandby: a server cannot become the primary now.
+var ErrNotStandby = errors.New("not a standby that has every change")
+
+// SwitchTo makes the named standby the primary: Patroni stops the old one
+// cleanly first, so nothing committed is lost. cert is one of the component's
+// CA, which Patroni asks for before it changes anything. It answers once the
+// new primary is there; nothing to do when it is that already.
+func (p *Primary) SwitchTo(ctx context.Context, name string, cert tls.Certificate) error {
+	members, err := p.Members(ctx)
+	if err != nil {
+		return err
+	}
+	var leader, to Member
+	for _, m := range members {
+		if m.Role == "leader" {
+			leader = m
+		}
+		if m.Name == name {
+			to = m
+		}
+	}
+	switch {
+	case leader.Name == "":
+		return errNoPrimary
+	case leader.Name == name:
+		return nil
+	case to.Role != "sync_standby" || to.State != "streaming":
+		return fmt.Errorf("%s is %w", name, ErrNotStandby)
+	}
+	body, _ := json.Marshal(map[string]string{"leader": leader.Name, "candidate": name})
+	cf := p.tls(leader.Host)
+	cf.Certificates = []tls.Certificate{cert}
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+net.JoinHostPort(leader.Host, p.APIPort)+"/switchover", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Transport{DisableKeepAlives: true, TLSClientConfig: cf}).RoundTrip(req)
+	if err != nil {
+		return fmt.Errorf("Patroni on %s: %w", leader.Host, err)
+	}
+	defer res.Body.Close()
+	if text, _ := io.ReadAll(io.LimitReader(res.Body, 500)); res.StatusCode != 200 {
+		return fmt.Errorf("Patroni on %s: %s", leader.Host, cmp.Or(strings.TrimSpace(string(text)), res.Status))
+	}
+	for p.Address() != to.Host {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s took over, but does not answer as the primary yet", name)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 var errNoPrimary = errors.New("no primary database server")

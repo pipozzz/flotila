@@ -2791,6 +2791,10 @@ placement group `flotila-storage` (spread)); `backup.repository`: the bucket
 and keys of the cluster's backup repository, copied into the record and
 followed by the sync (`server/storagerepo.go`); the app list's services have
 `node_volumes`/`moving` for the page's *Move here* (`VolumeMoveDialog.svelte`);
+`POST .../servers/{name}/primary` hands over to the synchronous standby
+(Patroni's `/switchover` with a one-off client certificate,
+`sharedfs.Primary.SwitchTo`); `flotila storage`
+(`cmd/flotila/sharedstorage.go`);
 `test/bootstrap/storage.sh` runs the command on
 a bare machine;
 `server/sharedstorage.go`, `server/storageservers.go`,

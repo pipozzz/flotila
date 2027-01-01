@@ -177,6 +177,7 @@
   }
   const machineAt = (h) => `${h.machine.name} in ${providers[h.machine.provider]?.name ?? h.machine.provider} (${h.machine.cloud})`
   const removeServer = (h) => confirm({ title: `Remove ${h.name}?`, text: h.machine && ['waiting', 'installing'].includes(h.state) ? `It has not started yet, so its machine ${machineAt(h)} is deleted, too.` : `Its database stops and its data stays on ${h.address}.${h.role === 'primary' ? ' It is the primary: another server takes over first.' : ''}${h.machine ? ` The machine ${machineAt(h)} keeps costing money until you delete it there.` : ''}`, button: 'Remove', done: `${h.name} removed`, run: (f) => api.removeStorageServer(h.name, f) })
+  const makePrimary = (h) => confirm({ title: `Make ${h.name} the primary?`, text: 'The other server hands over to it and follows it afterwards. Nothing is lost; volumes wait for a few seconds.', button: 'Make primary', plain: true, done: `${h.name} is the primary`, run: () => api.makeStoragePrimary(h.name) })
   const on = (v) => (v.holders ?? []).filter((h) => h.state !== 'idle')
   const detach = (v, h) => confirm({ title: `Take ${v.name} from ${h.node_name}?`, text: `Only when ${h.node_name} does not let go of it by itself. The instance there gets I/O errors at once and does not recover: restart the app afterwards.`, button: 'Take it', done: `${v.name} taken from ${h.node_name}`, run: () => api.detachSharedVolume(v.name, h.node) })
   const removeVolume = (v) => confirm({ title: `Delete ${v.name}?`, text: `Its files${v.bytes != null ? ` (${bytes(v.bytes)})` : ''} are deleted from the bucket an hour later and cannot be brought back.`, button: 'Delete', done: `${v.name} deleted`, run: () => api.deleteSharedVolume(v.name) })
@@ -292,6 +293,7 @@
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
                   {#if s.managed}<div class="flex justify-end gap-1">
+                    {#if h.sync?.role === 'sync_standby' && h.sync.state === 'streaming'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => makePrimary(h)} aria-label="Make {h.name} the primary">Make primary</button>{/if}
                     {#if h.state !== 'installing'}<button type="button" class="{h.state === 'waiting' ? 'btn-outline' : 'btn-ghost'} h-8 px-2.5 text-[12.5px]" onclick={() => command(h)} aria-label="Install command of {h.name}">Command</button>{/if}
                     <button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] text-bad" onclick={() => removeServer(h)} aria-label="Remove {h.name}">Remove</button>
                   </div>{/if}
@@ -554,6 +556,6 @@
   {/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (askOpen = false)}>Cancel</button>
-    <button type="button" class="btn-danger" disabled={busy || (!!forceMsg && !force)} onclick={go}>{busy ? 'Working…' : ask?.button}</button>
+    <button type="button" class={ask?.plain ? 'btn-primary' : 'btn-danger'} disabled={busy || (!!forceMsg && !force)} onclick={go}>{busy ? 'Working…' : ask?.button}</button>
   {/snippet}
 </Modal>

@@ -40,7 +40,7 @@ var helpGroups = []struct {
 	{"Add-ons", []string{"addon"}},
 	{"Observe", []string{"top", "metrics", "checks", "alerts", "incidents", "errors", "activity", "events", "costs", "security", "comment", "share"}},
 	{"Projects as code", []string{"projects", "export", "plan", "apply", "import", "gitops", "pipeline", "seal", "templates"}},
-	{"Cluster and access", []string{"cluster", "doctor", "nodes", "backups", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
+	{"Cluster and access", []string{"cluster", "doctor", "nodes", "storage", "backups", "approvals", "access", "tokens", "users", "teams", "invites", "trash", "lockdown", "announcements", "snapshot"}},
 	{"Scripts and this CLI", []string{"api", "ci-token", "completion", "version", "upgrade", "help"}},
 }
 
@@ -737,6 +737,25 @@ FLOTILA_BACKUP_PASSWORD and FLOTILA_BACKUP_SECRET_KEY.`,
 flotila backups set s3:https://s3.example.com/acme-backups -access-key AKIA1 -secret-key-file key.txt -generate-password -init
 flotila backups test`,
 		flags: "copy generate-password password-file=file access-key= secret-key-file=file region= init json", args: []string{"list|set|test"},
+	},
+	"storage": {
+		line: "shared storage: servers, volumes, primary, backups (admin)",
+		usage: `[status] [-json]
+primary SERVER
+add ADDRESS
+remove SERVER [-force] [-yes]
+backup
+copy`,
+		about: `Without a subcommand: its state, problems, database servers and volumes.
+  primary  the standby takes over, e.g. before the primary's machine restarts
+  add      prints the command that makes a machine a database server
+  remove   its database stops, its data stays on the machine
+  backup   back the metadata up now
+  copy     copy the files to the backup bucket now`,
+		examples: `flotila storage
+flotila storage primary storage-2
+flotila storage add 10.0.0.32`,
+		flags: "force yes json", args: []string{"status|primary|add|remove|backup|copy"},
 	},
 	"nodes": {
 		line:  "the cluster's nodes, maintenance windows, node meta (admin)",

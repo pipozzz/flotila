@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -614,6 +616,52 @@ func (s *Server) removeStorageServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	w.WriteHeader(204)
+}
+
+// POST /api/shared-storage/servers/{name}/primary (admin): the standby takes
+// over from the primary in a few seconds and nothing committed is lost, e.g.
+// before the primary's machine is restarted.
+func (s *Server) makeStoragePrimary(w http.ResponseWriter, r *http.Request) {
+	rec, c := s.managedStorage(w)
+	if rec == nil {
+		return
+	}
+	name := r.PathValue("name")
+	if !slices.ContainsFunc(rec.Hosts, func(h store.StorageHost) bool { return h.Name == name }) {
+		httpErr(w, 404, fmt.Errorf("no database server %s", name))
+		return
+	}
+	if rec.Restoring() {
+		httpErr(w, 409, errors.New("the metadata is being restored from its backup"))
+		return
+	}
+	if c == nil {
+		httpErr(w, 409, errors.New("no primary database server"))
+		return
+	}
+	// A certificate for this one request.
+	now := time.Now()
+	crt, key, err := newStorageCert(rec.CA, rec.CAKey, "flotila", "127.0.0.1", now)
+	var pair tls.Certificate
+	if err == nil {
+		pair, err = tls.X509KeyPair([]byte(crt), []byte(key))
+	}
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	// It goes on when the browser does not wait for it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	if err := c.primary.SwitchTo(ctx, name, pair); errors.Is(err, sharedfs.ErrNotStandby) {
+		httpErr(w, 409, err)
+		return
+	} else if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("shared storage: primary changed", "to", name, "by", who(r).Name, "took", time.Since(now).Round(time.Millisecond))
 	w.WriteHeader(204)
 }
 

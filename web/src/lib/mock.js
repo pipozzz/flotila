@@ -2669,6 +2669,10 @@ function sharedStorageMock(method, p, body, query) {
       locations: [{ name: 'nbg1', title: 'Nuremberg', nodes: 3 }, { name: 'fsn1', title: 'Falkenstein' }, { name: 'hel1', title: 'Helsinki' }],
       types: cloudOptions.server_types.map((t) => ({ name: t.name, cores: t.cores, memory_gb: t.memory, disk_gb: t.disk, prices: t.monthly_prices, currency: 'EUR' })).sort((x, y) => x.prices.nbg1 - y.prices.nbg1) }
   }
+  if (part[2] === 'primary') {
+    const h = up.find((h) => h.name === part[1]) ?? fail(409, `${part[1]} is not a standby that has every change`)
+    shared.hosts = [h, ...shared.hosts.filter((x) => x !== h)]; return null
+  }
   if (part[0] === 'servers' && method === 'POST' && body.cloud) {
     const h = { name: `storage-${++shared.last}`, address: `10.0.0.${40 + shared.last}`, since: Date.now(),
       machine: { cloud: body.cloud, provider: clouds.find((c) => c.name === body.cloud)?.provider, id: '58212399', name: `flotila-storage-${shared.last}-1f62`, type: body.type, location: body.location } }
