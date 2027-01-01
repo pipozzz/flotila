@@ -19,7 +19,9 @@ import (
 const dbPrefix = "flotila/dbs/"
 
 // GetDB returns the database record.
-func (s *Store) GetDB(id string) (*app.Database, error) { return s.getDB(id, Stale) }
+func (s *Store) GetDB(id string) (*app.Database, error) {
+	return orLeader(func(q *api.QueryOptions) (*app.Database, error) { return s.getDB(id, q) })
+}
 
 // GetDBFresh is GetDB from the leader.
 func (s *Store) GetDBFresh(id string) (*app.Database, error) { return s.getDB(id, nil) }
@@ -81,7 +83,11 @@ func (s *Store) PutDB(d *app.Database) error {
 
 // DBPassword reads the generated password.
 func (s *Store) DBPassword(name string) (string, error) {
-	v, _, err := s.c.Variables().Peek(EnvPath(name), Stale)
+	return orLeader(func(q *api.QueryOptions) (string, error) { return s.dbPassword(name, q) })
+}
+
+func (s *Store) dbPassword(name string, q *api.QueryOptions) (string, error) {
+	v, _, err := s.c.Variables().Peek(EnvPath(name), q)
 	if err != nil {
 		return "", err
 	}

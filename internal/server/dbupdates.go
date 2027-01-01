@@ -487,7 +487,7 @@ func (s *Server) updateStep(d *app.Database, run *store.UpdateRun, now time.Time
 // updateApply registers the next step: the replicas (a database with
 // replicas, first), else the primary or the only member.
 func (s *Server) updateApply(id string, run *store.UpdateRun, now time.Time, fail func(string) bool) bool {
-	d, err := s.store.GetDB(id)
+	d, err := s.savedDB(id)
 	if err != nil {
 		run.Reason = "reading the database: " + err.Error()
 		return false
@@ -532,7 +532,7 @@ func nextUpdateMembers(d *app.Database, run *store.UpdateRun) []int {
 
 // updateRevert puts the update's old tag back into the record and the job.
 func (s *Server) updateRevert(id string, run *store.UpdateRun) error {
-	d, err := s.store.GetDB(id)
+	d, err := s.savedDB(id)
 	if err != nil {
 		return err
 	}

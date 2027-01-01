@@ -545,7 +545,7 @@ func (s *Server) rolloutRequest(ro *store.Rollout) *http.Request {
 }
 
 func (s *Server) applyTarget(r *http.Request, ro *store.Rollout, t *store.Target, patch map[string]any) {
-	a, err := s.store.Get(t.ID)
+	a, err := s.savedApp(t.ID)
 	if err != nil {
 		s.failTarget(r, ro, t, "app: "+err.Error())
 		return
@@ -608,7 +608,7 @@ func (s *Server) failTarget(r *http.Request, ro *store.Rollout, t *store.Target,
 	if json.Unmarshal(t.Previous, &prev) != nil {
 		return
 	}
-	a, err := s.store.Get(t.ID)
+	a, err := s.savedApp(t.ID)
 	if err != nil {
 		return
 	}

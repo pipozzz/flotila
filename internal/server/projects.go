@@ -853,6 +853,9 @@ type cloneResult struct {
 	// Dropped: settings of an app's copy left out with its domains
 	// ("service <name>: <setting>", copyServices).
 	Dropped []string `json:"dropped,omitempty"`
+	// Domains the app's copy has (the automatic names under the apps
+	// domain, a preview's).
+	Domains []string `json:"domains,omitempty"`
 }
 
 // cloneEnvironment creates an environment as a copy of another.
@@ -907,7 +910,7 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 	if len(data) > 0 && app.ValidSegment("environment", body.Name) == nil && !slices.Contains(p.Environments, body.Name) {
 		vdata = s.queueVolumeData(p, data, body.From, body.Name) // before the copy: its apps start held
 	}
-	out, status, err := s.copyEnvironment(r, p, body.From, body.Name, copyOpts{})
+	out, status, err := s.copyEnvironment(r, p, body.From, body.Name, copyOpts{AutoDomains: s.appsDomain() != ""})
 	if err != nil {
 		httpErr(w, status, err)
 		return
@@ -946,6 +949,9 @@ func (s *Server) loadProject(w http.ResponseWriter, name string) (*app.Project, 
 type copyOpts struct {
 	Refs    map[string]string              // git repo → ref to build instead of source.ref
 	Domains func(app, svc string) []string // domains of a service with a port
+	// AutoDomains: without Domains, a web service that has a domain gets its
+	// own name under the apps domain.
+	AutoDomains bool
 	// SleepAfter: the copies' web services sleep after this long without
 	// requests, unless they set their own (previews).
 	SleepAfter string
@@ -954,7 +960,7 @@ type copyOpts struct {
 // copyEnvironment adds environment to and fills it with copies of from:
 // the same databases (empty, new passwords), and the same apps with their
 // env, image and services, linked to the new databases. Domains are left
-// out unless opts gives them, with the settings that need one (reported
+// out unless opts gives them (or automatic ones), with the settings that need one (reported
 // per app as dropped), as are backups; cron entries are suspended. Creation goes through the
 // normal handlers as the calling user, so validation and scoping apply.
 func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to string, opts copyOpts) ([]cloneResult, int, error) {
@@ -1100,12 +1106,23 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		}
 		refFailed = still
 	}
+	for i := range out {
+		if out[i].Kind != "app" || out[i].Error != "" {
+			continue
+		}
+		if a, err := s.savedApp(out[i].ID); err == nil {
+			for _, sv := range a.Services {
+				out[i].Domains = append(out[i].Domains, sv.Domains...)
+			}
+		}
+	}
 	return out, 200, nil
 }
 
 // copyServices returns the services of an environment copy of a and the
 // settings it left out ("service <name>: <setting>"). Each web service
-// gets the domains opts gives, or none: the source's names are its own.
+// gets the domains opts gives, or none: the source's names are its own
+// (with opts.AutoDomains a service that had one gets an automatic name).
 // A copy's service has a domain to itself, so no path to share it at
 // (stripped or not, the service sees what it saw) and no redirects from
 // the source's names; a service left without a domain loses what needs
@@ -1116,9 +1133,14 @@ func copyServices(a *app.App, opts copyOpts) ([]app.Service, []string) {
 	for i := range svcs {
 		sv := &svcs[i]
 		note := func(d string) { dropped = append(dropped, "service "+sv.Name+": "+d) }
+		had := len(sv.Domains) > 0
 		sv.Domains = nil
-		if opts.Domains != nil && sv.Port > 0 && !sv.Layer4() {
-			sv.Domains = opts.Domains(a.Name, sv.Name)
+		if sv.Port > 0 && !sv.Layer4() {
+			if opts.Domains != nil {
+				sv.Domains = opts.Domains(a.Name, sv.Name)
+			} else if opts.AutoDomains && had {
+				sv.Domains = []string{app.AutoDomain}
+			}
 		}
 		if len(sv.Domains) == 0 {
 			sv.Domains = nil

@@ -125,7 +125,7 @@ func (s *Server) idle(ctx context.Context, prom string, a *app.App, sv *app.Serv
 func (s *Server) sleepService(id, svc string, now time.Time, reason string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func (s *Server) sleepService(id, svc string, now time.Time, reason string) erro
 func (s *Server) wakeService(id, svc string, now time.Time, reason string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return err
 	}

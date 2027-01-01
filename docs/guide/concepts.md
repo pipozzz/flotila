@@ -15,8 +15,10 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   links only to databases of its own environment, so staging cannot write to
   production. *Copy environment* creates a new one from an existing one: the
   same databases (new and empty) and apps (image, env variables, services,
-  links remapped), without domains and backups. A service left without a
-  domain also loses the settings that need one (`path`, `redirect_from`,
+  links remapped), without backups. Domains stay with the source: a web
+  service that has one gets its own name under the cluster's
+  [apps domain](/guide/domains#the-apps-domain), or none when the cluster
+  has no apps domain. A service left without a domain also loses the settings that need one (`path`, `redirect_from`,
   `basic_auth`, `allow_ips` of a web service, `maintenance`,
   `error_pages`, `slo`, `sign_in`, `cors`, `rate_limit`, `waf`,
   `headers`, `limits`, `sleep_after`, requests-per-second autoscaling); the answer

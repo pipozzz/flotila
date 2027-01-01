@@ -127,3 +127,25 @@ func TestImageRepo(t *testing.T) {
 		}
 	}
 }
+
+// TestCompareAutoNames: automatic names and edge ports are no difference,
+// names given by hand are.
+func TestCompareAutoNames(t *testing.T) {
+	mk := func(env, domain string, port app.EdgePortNum) *app.App {
+		a := &app.App{ID: "shop--" + env + "--web", Name: "web", Project: "shop", Environment: env, Image: "web:1",
+			Services: []app.Service{{Name: "web", Port: 80, Count: 1, Domains: []string{domain}}, {Name: "mqtt", Port: 1883, Count: 1, TCPPort: port}}}
+		autoNames(a, "apps.example.com")
+		return a
+	}
+	status := func(a, b *app.App) string {
+		apps, _ := compareEnvs([]*app.App{a}, []*app.App{b}, nil, nil, func(*app.App) string { return "" })
+		return apps[0].Status
+	}
+	prod := mk("prod", "web-prod-shop.apps.example.com", 10000)
+	if got := status(mk("qa", "web-qa-shop.apps.example.com", 10001), prod); got != "same" {
+		t.Errorf("automatic names: %s", got)
+	}
+	if got := status(mk("qa", "qa.apps.example.com", 10001), prod); got != "different" {
+		t.Errorf("a name by hand: %s", got)
+	}
+}

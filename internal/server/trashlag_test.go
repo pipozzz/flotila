@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -12,9 +13,9 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// The record the trash put back is not on a server that lags behind yet:
-// the save that follows must still find it, or it refuses the name as "in
-// the trash" and the restore fails.
+// A record written a moment ago is not on a server that lags behind yet:
+// what follows the write must still find it (a restore from the trash was
+// refused as "in the trash"; an app would not find the add-on just made).
 func TestSavedRecordOnLaggingServer(t *testing.T) {
 	vars, done := fakeVars(t)
 	defer done()
@@ -43,13 +44,22 @@ func TestSavedRecordOnLaggingServer(t *testing.T) {
 	if err := s.store.PutRecordItems(store.TrashDB, id, map[string]string{"spec": `{"name":"web","kind":"postgres"}`}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.Get(id); err == nil {
-		t.Fatal("the stale read found it: the test tests nothing")
+	if a, err := s.store.Get(id); err != nil || a.Image != "nginx" {
+		t.Fatalf("Get: %v %v", a, err)
+	}
+	if a, err := s.store.GetSpec(id); err != nil || a.Image != "nginx" {
+		t.Fatalf("GetSpec: %v %v", a, err)
+	}
+	if d, err := s.store.GetDB(id); err != nil || d.Kind != "postgres" {
+		t.Fatalf("GetDB: %v %v", d, err)
 	}
 	if a, err := s.savedApp(id); err != nil || a.Image != "nginx" {
 		t.Fatalf("savedApp: %v %v", a, err)
 	}
 	if d, err := s.savedDB(id); err != nil || d.Kind != "postgres" {
 		t.Fatalf("savedDB: %v %v", d, err)
+	}
+	if _, err := s.store.Get("shop--prod--nope"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a missing app: %v", err)
 	}
 }

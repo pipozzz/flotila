@@ -93,7 +93,7 @@ func (s *Server) volumeDataHold(a *app.App) []string {
 
 // releaseFilling starts services of the copy held for their data.
 func (s *Server) releaseFilling(id string, services ...string) {
-	a, err := s.store.Get(id)
+	a, err := s.savedApp(id)
 	if err != nil {
 		return
 	}

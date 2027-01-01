@@ -286,7 +286,7 @@ func (s *Server) abort(a *app.App, why string) error {
 		slog.Warn("canary abort: no previous spec", "app", a.ID, "err", err)
 		return nil
 	}
-	cur, err := s.store.Get(a.ID)
+	cur, err := s.savedApp(a.ID)
 	if err != nil {
 		return err
 	}

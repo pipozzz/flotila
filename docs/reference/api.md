@@ -932,7 +932,9 @@ POST   /api/projects/{project}/unarchive  (admin, re-auth): databases start firs
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin);
                                  "ttl":"8h" (10m-30d) makes it ephemeral, removed when it runs out,
                                  "data":"previews" or [{"addon","mode",…}] fills its databases like
-                                 previews; → {"created":[{"kind","id","error","dropped"}],"ephemeral":{"expires",…},"data"};
+                                 previews; → {"created":[{"kind","id","error","dropped","domains"}],
+                                 "ephemeral":{"expires",…},"data"}; a web service with a domain gets
+                                 its own name under the apps domain, when the cluster has one;
                                  "dropped": an app's settings left out with its domains; see
                                  [ephemeral environments](/guide/concepts#ephemeral-environments)
 PATCH  /api/projects/{project}/environments/{env}  {"ttl":"1d"}: expires that long from now

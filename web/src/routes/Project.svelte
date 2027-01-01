@@ -67,11 +67,12 @@
   import { href, go } from '../lib/router.svelte.js'
   import { nameError, domainRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { sys } from '../lib/system.svelte.js'
   import { useDraft } from '../lib/drafts.svelte.js'
   import DraftBanner from '../components/DraftBanner.svelte'
   import { settingsSections, settingsSection, sectionOfCard, holds } from '../lib/projectSettings.js'
 
-  let { project, section = '', card = '', app = '', all = false } = $props()
+  let { project, section = '', card = '', app = '', copy = '', all = false } = $props()
   // The section shown: the route's, the one holding the route's card, or
   // General (also for the old #/p/<project>/settings).
   const sec = $derived(settingsSections.find((x) => x.id === section) ?? sectionOfCard(card) ?? settingsSection(''))
@@ -175,6 +176,14 @@
   const ttlChoices = [['', 'Keep it'], ['2h', '2 hours'], ['8h', '8 hours'], ['1d', '1 day'], ['3d', '3 days'], ['7d', '7 days']]
   const envErr = $derived(nameError(envName, 'Environment name') || (p?.environments.includes(envName) ? 'This environment exists.' : ''))
   function openEnv(from = '') { envName = ''; envFrom = from; envTried = false; copyResult = null; envTTL = ''; envData = false; envOpen = true }
+  // ?copy=<environment> (the environment page's "Copy environment…") opens
+  // the dialog once; the address forgets it, so a reload does not.
+  $effect(() => {
+    const from = copy
+    if (!from || !p?.environments.includes(from)) return
+    untrack(() => openEnv(from))
+    history.replaceState(history.state, '', location.hash.split('?')[0])
+  })
   async function addEnv(e) {
     e?.preventDefault()
     envTried = true
@@ -817,12 +826,13 @@
       <ul class="grid gap-1.5 text-[13px] text-ink">
         {#each copyResult.created as x (x.id)}
           <li class="flex items-center gap-2"><Icon name={x.error ? 'x' : 'check'} class="size-3.5 {x.error ? 'text-bad' : 'text-ok'}" /><span class="chip !text-[10.5px]">{x.kind}</span><span class="mono">{x.id}</span>{#if x.error}<span class="text-bad">{x.error}</span>{/if}</li>
+          {#each x.domains ?? [] as d (d)}<li class="ml-5.5 text-[12.5px]"><a class="mono text-accent hover:underline" href="https://{d}" target="_blank" rel="noopener">{d}</a></li>{/each}
           {#if x.dropped?.length}<li class="ml-5.5 text-[12px] text-warn">Left out without a domain: {x.dropped.join(', ')}</li>{/if}
         {:else}
           <li class="text-faint">Nothing to copy: the environment is empty.</li>
         {/each}
       </ul>
-      <p class="mt-3 text-[12.5px]">Domains and backups were not copied, nor the settings that need a domain (listed per app). Add domains to the apps that need them, then those settings again.</p>
+      <p class="mt-3 text-[12.5px]">Backups were not copied.{#if copyResult.created.some((x) => x.dropped?.length)} Settings that need a domain were left out where it says so: add a domain to those apps, then the settings again.{/if}</p>
       {#if copyResult.expires}<p class="mt-1 text-[12.5px] text-warn">Removed with its data at {new Date(copyResult.expires).toLocaleString()} unless extended.</p>{/if}
       {#if copyResult.data && Object.keys(copyResult.data).length}<p class="mt-1 text-[12.5px] text-muted">Data: {Object.entries(copyResult.data).map(([db, st]) => `${db} ${st}`).join(', ')}.</p>{/if}
     {:else}
@@ -838,7 +848,7 @@
             ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.addons?.[e] ?? 0, 'add-on')}`, icon: 'copy' })),
           ]} />
         </div>
-        {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>
+        {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without backups. {sys.info?.apps_domain ? `Web apps get their own addresses under ${sys.info.apps_domain}.` : 'Without domains: add new ones after the copy.'} Everything deploys right away.</p>
           <div class="grid gap-4 sm:grid-cols-2">
             <Field label="Remove after" id="env-ttl" hint="For demos, QA and agents: removed with its data when this runs out. You can extend it.">
               <select id="env-ttl" class="input" bind:value={envTTL}>{#each ttlChoices as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>

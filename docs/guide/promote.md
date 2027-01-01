@@ -46,7 +46,11 @@ though each app's builds have their own image names.
 Databases are compared the same way: kind, version, CPU and memory,
 replicas, pooler, backups, extensions, insights, masking rules.
 
-In the UI: the project page → **Compare and promote**, pick the two
+What every environment has its own of is not a difference: automatic names
+under the [apps domain](/guide/domains#the-apps-domain) and ports at the
+edge.
+
+In the UI: the environment's **⋯** menu → **Compare and promote**, or the project page → **Compare and promote**, pick the two
 environments; a row with differences opens to show them.
 
 ## Promote
