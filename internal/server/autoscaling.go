@@ -631,6 +631,64 @@ func (s *Server) autoscaledNodes() madeNodes {
 	return out
 }
 
+// groupMachineSeen is the server of a node as the groups' last checks saw it.
+func groupMachineSeen(gs []*store.ScalingGroup, nodeID string) *store.NodeMachine {
+	for _, g := range gs {
+		for _, n := range g.Status.Nodes {
+			if n.NodeID == nodeID && n.ServerID != "" {
+				return &store.NodeMachine{Name: n.Name, Cloud: g.Cloud, Provider: g.Provider(), ID: n.ServerID, Type: n.ServerType, Pool: g.NodePool, Group: g.Name}
+			}
+		}
+	}
+	return nil
+}
+
+// groupMachine is the server an autoscaling group made for a node, asked from
+// its cloud account now; nil for any other node.
+func (s *Server) groupMachine(ctx context.Context, n *api.Node) (*store.NodeMachine, error) {
+	gs, err := s.store.ListGroups()
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range gs {
+		if !madeName(g.Name, n.Name) || cmp.Or(n.NodePool, app.DefaultPool) != g.NodePool {
+			continue
+		}
+		servers, err := s.cloudFor(g).List(ctx, g.Name)
+		if err != nil {
+			return nil, fmt.Errorf("the servers of the autoscaling group %s: %w", g.Name, err)
+		}
+		for _, sv := range servers {
+			if sv.Name == n.Name {
+				return &store.NodeMachine{Name: sv.Name, Cloud: g.Cloud, Provider: g.Provider(), ID: sv.ID, Type: sv.Type, Pool: g.NodePool, Group: g.Name}, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// deleteGroupMachine deletes a server of an autoscaling group by hand, also
+// while the group is off. Desired stays: a group that is on already made a
+// replacement when the node was drained, if it wants one.
+func (s *Server) deleteGroupMachine(ctx context.Context, m *store.NodeMachine) error {
+	g, err := s.store.GetGroup(m.Group)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := s.cloudFor(g).Delete(ctx, g.Name, m.ID); err != nil {
+		return fmt.Errorf("deleting the server %s in %s: %w", m.Name, m.Cloud, err)
+	}
+	g.Removing = slices.DeleteFunc(g.Removing, func(r store.Removal) bool { return r.Name == m.Name })
+	g.Status.Nodes = slices.DeleteFunc(g.Status.Nodes, func(n store.GroupNode) bool { return n.Name == m.Name })
+	g.Event("removed", "server %s deleted by hand", m.Name)
+	if err := s.store.PutGroup(g); err != nil { // its next check sees the server is gone
+		slog.Info("autoscaling: removal not noted (changed meanwhile)", "group", g.Name, "err", err)
+	}
+	return nil
+}
+
 // madeName: node is a name addNode gives a server of group.
 func madeName(group, node string) bool {
 	h, ok := strings.CutPrefix(node, group+"-")

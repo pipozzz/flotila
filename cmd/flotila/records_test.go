@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -79,9 +80,12 @@ func newRecServer(t *testing.T) *recServer {
 			io.WriteString(w, `{"presets":[{"name":"s","cpu":250,"memory_mb":256}]}`)
 		case "DELETE /api/apps/shop--production--web":
 			if r.URL.Query().Get("dry_run") == "true" {
-				io.WriteString(w, `{"kind":"app","id":"shop--production--web","trash":{"days":7,"until":"2030-01-02T00:00:00Z"}}`)
+				io.WriteString(w, `{"kind":"app","id":"shop--production--web","trash":{"days":7,"until":"2030-01-02T00:00:00Z"},"addons":["shop--production--main"]}`)
 				return
 			}
+			s.deleted = append(s.deleted, r.URL.Path)
+			w.WriteHeader(204)
+		case "DELETE /api/addons/shop--production--main":
 			s.deleted = append(s.deleted, r.URL.Path)
 			w.WriteHeader(204)
 		default:
@@ -448,6 +452,10 @@ func TestRecordDelete(t *testing.T) {
 	if _, err := run("", "shop/production/web", "-yes"); err != nil || len(s.deleted) != 2 {
 		t.Fatalf("-yes: %v, deleted %v", err, s.deleted)
 	}
+	// Its add-ons only when asked, after the app.
+	if _, err := run("", "shop/production/web", "-yes", "-addons"); err != nil || len(s.deleted) != 4 || s.deleted[3] != "/api/addons/shop--production--main" {
+		t.Fatalf("-addons: %v, deleted %v", err, s.deleted)
+	}
 }
 
 func TestListJSON(t *testing.T) {
@@ -460,5 +468,39 @@ func TestListJSON(t *testing.T) {
 	}
 	if out := captureStdout(t, func() { cmdDB([]string{"list"}) }); !strings.Contains(out, "a/p/db") || !strings.Contains(out, "redis") {
 		t.Errorf("add-ons %q", out)
+	}
+}
+
+func TestAddonScale(t *testing.T) {
+	s := newRecServer(t)
+	s.export = strings.Replace(testExport, `"apps":{"web"`, `"x":{},"apps":{"web"`, 1)
+	s.export = strings.Replace(s.export, `"addons":{`, `"addons":{"cache":{"kind":"valkey","memory_mb":256,"redis":{"maxmemory":"200mb","maxmemory_policy":"allkeys-lru"}},`, 1)
+	s.plan = `{"plan_id":"p1","changes":[{"kind":"addon","id":"shop--production--cache","action":"update","fields":["redis"]}]}`
+	run := func(args string) (string, error) {
+		var err error
+		out := captureStdout(t, func() { err = cmdDB(strings.Fields("scale shop/production/" + args)) })
+		return out, err
+	}
+	if out, err := run("cache"); err != nil || !strings.Contains(out, "256 MB") || !strings.Contains(out, "200mb, then allkeys-lru") || len(s.planned) != 0 {
+		t.Errorf("show: %s %v", out, err)
+	}
+	sent := func() map[string]any {
+		return subMap(s.applied[len(s.applied)-1], "environments", "production", "addons", "cache")
+	}
+	if _, err := run("cache -memory 512 -max-memory 400mb -yes"); err != nil {
+		t.Fatal(err)
+	}
+	if e := sent(); fmt.Sprint(e["memory_mb"]) != "512" || fmt.Sprint(e["redis"]) != "map[maxmemory:400mb maxmemory_policy:allkeys-lru]" {
+		t.Errorf("sent %v", e)
+	}
+	if _, err := run("cache -size s -max-memory off -yes"); err != nil {
+		t.Fatal(err)
+	}
+	if e := sent(); fmt.Sprint(e["cpu"], e["memory_mb"]) != "250 256" || fmt.Sprint(e["redis"]) != "map[maxmemory_policy:allkeys-lru]" {
+		t.Errorf("sent %v", e)
+	}
+	n := len(s.planned)
+	if _, err := run("db -max-memory 1gb -yes"); err == nil || len(s.planned) != n {
+		t.Errorf("postgres took a redis limit: %v", err)
 	}
 }

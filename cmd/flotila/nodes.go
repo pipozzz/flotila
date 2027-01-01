@@ -170,25 +170,39 @@ func listNodes(args []string) error {
 		return c.printAnswer()
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NODE\tID\tSTATE\tROLES\tPOOL\tADDRESS\tCPU\tMEMORY\tNOMAD")
+	fmt.Fprintln(tw, "NODE\tID\tSTATE\tROLES\tPOOL\tADDRESS\tCPU\tMEMORY\tNOMAD\tSERVER")
 	for _, n := range cl.Nodes {
-		fmt.Fprintf(tw, "%s\t%.8s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.state(), n.roles(), n.Pool, n.Address, usedPercent(n.CPUUsed, n.CPU), usedPercent(n.MemoryUsed, n.Memory), n.Nomad)
+		fmt.Fprintf(tw, "%s\t%.8s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.state(), n.roles(), n.Pool, n.Address, usedPercent(n.CPUUsed, n.CPU), usedPercent(n.MemoryUsed, n.Memory), n.Nomad, n.Machine)
 	}
 	for _, m := range cl.Machines {
 		st := "joining"
 		if m.Late {
 			st = "has not joined"
 		}
-		fmt.Fprintf(tw, "%s\t-\t%s\t-\t%s\t-\t-\t-\t-\n", m.Name, st, m.Pool)
+		fmt.Fprintf(tw, "%s\t-\t%s\t-\t%s\t-\t-\t-\t-\t%s\n", m.Name, st, m.Pool, &m)
 	}
 	return tw.Flush()
 }
 
 // cliMachine is a cloud server flotila made for a node that has not joined.
 type cliMachine struct {
-	Name string `json:"name"`
-	Pool string `json:"pool"`
-	Late bool   `json:"late"`
+	Name  string `json:"name"`
+	Pool  string `json:"pool"`
+	Late  bool   `json:"late"`
+	Cloud string `json:"cloud"`
+	Type  string `json:"type"`
+	Group string `json:"group"` // the autoscaling group that made it
+}
+
+// String says which server flotila can delete with the node; "-": none.
+func (m *cliMachine) String() string {
+	switch {
+	case m == nil:
+		return "-"
+	case m.Group != "":
+		return fmt.Sprintf("%s in %s, group %s", m.Type, m.Cloud, m.Group)
+	}
+	return fmt.Sprintf("%s in %s", m.Type, m.Cloud)
 }
 
 // addNode: flotila nodes add (admin): a client node in a cloud account, or
@@ -392,20 +406,21 @@ func removeNode(args []string) error {
 
 // cliNode is a node of /api/cluster.
 type cliNode struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Address    string    `json:"address"`
-	Pool       string    `json:"pool"`
-	Status     string    `json:"status"`
-	Eligible   bool      `json:"eligible"`
-	Drain      *struct{} `json:"drain"`
-	Server     bool      `json:"server"`
-	Edge       bool      `json:"edge"`
-	Nomad      string    `json:"nomad_version"`
-	CPU        int64     `json:"cpu"`
-	CPUUsed    int64     `json:"cpu_used"`
-	Memory     int64     `json:"memory_mb"`
-	MemoryUsed int64     `json:"memory_used_mb"`
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Address    string      `json:"address"`
+	Pool       string      `json:"pool"`
+	Status     string      `json:"status"`
+	Eligible   bool        `json:"eligible"`
+	Drain      *struct{}   `json:"drain"`
+	Server     bool        `json:"server"`
+	Edge       bool        `json:"edge"`
+	Nomad      string      `json:"nomad_version"`
+	CPU        int64       `json:"cpu"`
+	CPUUsed    int64       `json:"cpu_used"`
+	Memory     int64       `json:"memory_mb"`
+	MemoryUsed int64       `json:"memory_used_mb"`
+	Machine    *cliMachine `json:"machine"`
 }
 
 func (n cliNode) state() string {

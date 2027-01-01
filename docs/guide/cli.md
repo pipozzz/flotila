@@ -231,10 +231,12 @@ flotila apps create shop/production/worker -f worker.yaml          # everything 
 
 flotila apps edit shop/production/web      # YAML in $VISUAL or $EDITOR (without a name: the linked app)
 flotila addon edit shop/production/db
+flotila addon scale shop/production/cache  # its size; -memory 512 -max-memory 400mb changes it
 flotila projects edit shop                 # settings and environments (adds them, never removes one)
 
 flotila apps list -p shop -json            # also addon list, projects list
 flotila apps delete shop/production/web    # shows what depends on it, asks for the name
+flotila apps delete shop/staging/web -addons   # with the add-ons only it uses
 ```
 
 A new add-on is backed up every day at 03:00 UTC and the backups are kept for

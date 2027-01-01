@@ -688,8 +688,8 @@
           {#if can.deploy(id)}
             <div class="lg:col-span-2">
               <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
-                trashDays={app.project ? (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteAppImpact(id, purge, final)}
-                ondelete={async (purge, final) => { const r = await api.deleteApp(id, purge, final); if (final || !app.project || (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) === 0) toast(`App ${app.name} deleted`); else trashed(app.project, id, `App ${app.name} moved to the trash`, can.admin(id), refresh); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
+                trashDays={app.project ? (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} canAddons={can.admin(id)} preview={(purge, final) => api.deleteAppImpact(id, purge, final)}
+                ondelete={async (purge, final, addons) => { const r = await api.deleteApp(id, purge, final); const gone = []; for (const d of addons) { try { await api.deleteDB(d, purge, final); gone.push(d) } catch (e) { if (!e.held) toast(`Add-on ${splitId(d).name} not deleted: ${e.message}`, 'bad', 10000) } } const what = `App ${app.name}${gone.length ? ` and ${gone.map((d) => splitId(d).name).join(', ')}` : ''}`; if (final || !app.project || (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) === 0) toast(`${what} deleted`); else trashed(app.project, [...gone, id], `${what} moved to the trash`, can.admin(id), refresh); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
             </div>
           {/if}
         </div>

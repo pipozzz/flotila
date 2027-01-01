@@ -13,12 +13,25 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.117.0] - 2027-01-01
+
+Saving an app's form no longer breaks a command that holds quotes, and deleting
+an app can take the add-ons that only it uses with it.
+
 ### Breaking / action needed
 
 - Nothing.
 
 ### Added
 
+- `flotila addon scale DB` shows and changes an add-on's CPU and memory
+  (`-size`, `-memory`, `-cpu`) and the data limit of Redis and Valkey
+  (`-max-memory 400mb -policy allkeys-lru`). `flotila nodes` shows the cloud
+  server of each node that flotila or an autoscaling group made.
+- Deleting an app offers to delete the add-ons that only it uses: a checkbox
+  in the dialog, `flotila apps delete APP -addons`, `addons` in the impact
+  preview. They go to the trash with the app and **Undo** brings all back.
+  Until now they stayed running without a word.
 - A live demo of the UI on sample data at
   [flotila.dev/demo](https://flotila.dev/demo/), linked from the home page,
   the README and the Features page. It runs in the browser only and sends
@@ -26,11 +39,34 @@ the full text with links to the docs.
 
 ### Changed
 
+- The [HTTP cache](https://flotila.dev/guide/edge#http-cache) keeps responses up
+  to 1 MiB (128 KiB before, which left out many HTML pages), and its memory is
+  bounded by their real size, so it also holds more small ones. Needs the edge
+  image `2.11-8`: update the edge on the Components page.
+- The size of a Redis or Valkey is where one looks for it: the data limit
+  (`maxmemory`) and what happens when it is reached stand right under the memory
+  in the form, not in a folded group, and the add-on's page shows both under
+  *Size* with a link to change them. The form also says that a volume has no size
+  to set.
 - The Uptime Kuma template installs version 2 (`2.0.0`), with ping monitors that
   work and 512 MB of memory. An app made from the template before is offered the
   update and keeps its monitors, sign-in and history: the first start of version 2
   converts them, which can take long with a lot of history. Back up its volume
   first; there is no way back to version 1 without that backup.
+
+### Fixed
+
+- A server that an autoscaling group made can be removed by hand: drain the
+  node, then **Remove and delete its server…** in its menu on the Cluster page
+  or `flotila nodes remove NODE`. Until now only the group itself could delete
+  it, so the servers of a group that was turned off stayed and kept costing
+  money.
+- Opening and saving an app's form broke a command that holds quotes, such as
+  the multi-line start scripts of templates (Sure, among others): it was cut
+  apart at the quotes and the app stopped starting. Commands now survive the
+  form as they are, and one with several lines is edited over several lines.
+  An app broken this way: roll it back on its Deploys tab.
+- *Review changes* no longer scrolls sideways with a long value.
 
 ## [0.116.0] - 2027-01-01
 

@@ -16,7 +16,7 @@
 
 <Modal bind:open title="Review changes" wide>
   {#if review}
-    <div class="grid gap-4 text-[13px]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 text-[13px]">
       {#if review.unchanged}
         <p class="text-muted">Nothing changes: the saved app is the same as this form.</p>
       {/if}

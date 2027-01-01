@@ -18,6 +18,15 @@ also **Undo** in its message), and
 `flotila trash purge PROJECT/ENV/NAME [-data]` on the
 [command line](/guide/cli).
 
+## An app's add-ons
+
+Deleting an app keeps its add-ons: they hold the data and other apps may
+use them. When no other app does, the delete dialog lists them with
+**Also delete its add-ons** (the project's admins; `flotila apps delete
+APP -addons`). They go to the trash after the app, and **Undo** brings
+them all back. Left alone they keep running and keep their reservation;
+delete one later on its own page.
+
 ## Before you delete: impact preview
 
 Every delete can say first what it would break. `?dry_run=true` on the
@@ -42,6 +51,7 @@ DELETE /api/projects/shop?dry_run=true
   would create it again on the next apply;
 - `contents`: the apps and databases an environment's delete removes (a
   project is deleted only when empty: they are listed, with `refused`);
+- `addons`: the add-ons only this app uses, which its delete keeps;
 - `trash` (days and until when), `destroyed` and `kept`: what goes for
   good and what stays (volumes unless `purge_data`, backups already in
   the repository, pinned backups);

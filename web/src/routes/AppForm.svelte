@@ -12,6 +12,7 @@
   import ShowAsCode from '../components/ShowAsCode.svelte'
   import ReviewChanges from '../components/ReviewChanges.svelte'
   import FitCheck from '../components/FitCheck.svelte'
+  import CommandInput from '../components/form/CommandInput.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -1707,7 +1708,7 @@
           {#if all}
           <FormGroup id="g-release" title="Release and labels" icon="play" sub="A command before each new image, labels for rollouts" set={srcSet('release')} help="app.release" bind:open={srcOpen.release}>
             <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
-              <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
+              <CommandInput id="f-release" bind:value={release} placeholder="bin/rails db:migrate" />
             </Field>
             <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">
               <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
@@ -1793,12 +1794,12 @@
                   <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
                   <div class="sm:col-span-2">
                     <Field label="Command" id="s{s.key}-cmd" optional hint={s.entrypoint.trim() ? 'The arguments of the entrypoint (the image\'s CMD is dropped).' : 'Empty = the image\'s CMD. The entrypoint stays.'}>
-                      <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />
+                      <CommandInput id="s{s.key}-cmd" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} />
                     </Field>
                   </div>
                   <div class="sm:col-span-2">
                     <Field label="Entrypoint" id="s{s.key}-ep" optional hint="Empty = the image's ENTRYPOINT. Set it when the image's entrypoint is the program itself, e.g. sh -c with the script as the command.">
-                      <input id="s{s.key}-ep" class="input mono" bind:value={s.entrypoint} placeholder="sh -c" autocomplete="off" />
+                      <CommandInput id="s{s.key}-ep" bind:value={s.entrypoint} placeholder="sh -c" />
                     </Field>
                   </div>
                   <div class="grid gap-2.5 sm:col-span-2">
@@ -2083,7 +2084,7 @@
                                 <Toggle id="s{s.key}-cache" bind:checked={s.cache.on} label="HTTP cache" />
                                 <div>
                                   <label for="s{s.key}-cache" class="text-[13px] font-medium">Cache responses at the edge</label>
-                                  <p class="mt-0.5 text-[12px] text-muted">GET and HEAD requests without cookies or credentials. The app's <span class="mono">Cache-Control</span> decides (never <span class="mono">no-store</span>, <span class="mono">private</span> or responses with <span class="mono">Set-Cookie</span>); up to 128 KiB a response. Every deploy starts with an empty cache. Responses say <span class="mono">X-Flotila-Cache: HIT</span>, <span class="mono">MISS</span> or <span class="mono">BYPASS</span>.</p>
+                                  <p class="mt-0.5 text-[12px] text-muted">GET and HEAD requests without cookies or credentials. The app's <span class="mono">Cache-Control</span> decides (never <span class="mono">no-store</span>, <span class="mono">private</span> or responses with <span class="mono">Set-Cookie</span>); up to 1 MiB a response. Every deploy starts with an empty cache. Responses say <span class="mono">X-Flotila-Cache: HIT</span>, <span class="mono">MISS</span> or <span class="mono">BYPASS</span>.</p>
                                 </div>
                               </div>
                               {#if s.cache.on}
@@ -2460,7 +2461,7 @@
                             {:else if s.web && s.hc.type === 'grpc'}
                               <div class="sm:col-span-2"><Field label="gRPC service" id="s{s.key}-hcg" optional hint="Empty = the server as a whole."><input id="s{s.key}-hcg" class="input mono" bind:value={s.hc.grpc} placeholder="my.pkg.Service" autocomplete="off" /></Field></div>
                             {:else if !s.web || s.hc.type === 'command'}
-                              <div class="sm:col-span-2"><Field label="Command" id="s{s.key}-hcc" hint="Runs in the container without a shell; exit 0 is healthy. sh -c &quot;…&quot; for a shell."><input id="s{s.key}-hcc" class="input mono" bind:value={s.hc.command} placeholder="pg_isready -h localhost" autocomplete="off" /></Field></div>
+                              <div class="sm:col-span-2"><Field label="Command" id="s{s.key}-hcc" hint="Runs in the container without a shell; exit 0 is healthy. sh -c &quot;…&quot; for a shell."><CommandInput id="s{s.key}-hcc" bind:value={s.hc.command} placeholder="pg_isready -h localhost" /></Field></div>
                             {/if}
                             <Field label="Every" id="s{s.key}-hci">
                               <select id="s{s.key}-hci" class="input" bind:value={s.hc.interval}>
@@ -2647,11 +2648,11 @@
                             <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove task" onclick={() => s.sc.splice(j, 1)}><Icon name="x" /></button>
                           </div>
                           <div class="mt-2 grid grid-cols-[minmax(0,1fr)_90px_90px] items-center gap-2">
-                            <input class="input mono" bind:value={x.command} placeholder="Command (default: the image's), e.g. sh -c 'cp /seed/* /alloc/data/'" aria-label="Command of {x.name || 'the task'}" autocomplete="off" />
+                            <CommandInput bind:value={x.command} placeholder="Command (default: the image's), e.g. sh -c 'cp /seed/* /alloc/data/'" aria-label="Command of {x.name || 'the task'}" />
                             <input class="input mono" type="number" min="10" bind:value={x.cpu} aria-label="CPU (MHz)" title="CPU reserved (MHz)" />
                             <input class="input mono" type="number" min="16" bind:value={x.memory_mb} aria-label="Memory (MB)" title="Memory reserved and its limit (MB)" />
                           </div>
-                          <input class="input mono mt-2" bind:value={x.entrypoint} placeholder="Entrypoint (default: the image's), e.g. sh -c" aria-label="Entrypoint of {x.name || 'the task'}" autocomplete="off" />
+                          <CommandInput class="mt-2" bind:value={x.entrypoint} placeholder="Entrypoint (default: the image's), e.g. sh -c" aria-label="Entrypoint of {x.name || 'the task'}" />
                           <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
                             placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
                           <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
@@ -2847,12 +2848,12 @@
                 </div>
                 <div class="sm:col-span-2">
                   <Field label="Command" id="c{c.key}-cmd" error={err(`c${i}.command`)} hint="Runs instead of the image's CMD (the entrypoint stays).">
-                    <input id="c{c.key}-cmd" class="input mono" bind:value={c.command} placeholder="bin/rails db:cleanup" autocomplete="off" aria-invalid={!!err(`c${i}.command`)} />
+                    <CommandInput id="c{c.key}-cmd" bind:value={c.command} placeholder="bin/rails db:cleanup" aria-invalid={!!err(`c${i}.command`)} />
                   </Field>
                 </div>
                 <div class="sm:col-span-2">
                   <Field label="Entrypoint" id="c{c.key}-ep" optional hint="Empty = the first service's entrypoint, or the image's.">
-                    <input id="c{c.key}-ep" class="input mono" bind:value={c.entrypoint} placeholder="sh -c" autocomplete="off" />
+                    <CommandInput id="c{c.key}-ep" bind:value={c.entrypoint} placeholder="sh -c" />
                   </Field>
                 </div>
                 <Field label="CPU" id="c{c.key}-cpu"><Stepper id="c{c.key}-cpu" bind:value={c.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>

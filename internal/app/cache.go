@@ -33,9 +33,9 @@ const (
 	MaxCacheTTL     = 7 * 24 * time.Hour
 	maxCacheExclude = 10
 	// CacheMaxObject is the largest response the edge keeps (bigger ones
-	// pass through uncached); the edge's store holds a fixed number of
-	// entries (the edge job's cache_mb x 8), so this bounds its memory.
-	CacheMaxObject = 128 << 10
+	// pass through uncached). The edge's store is bounded by size (the edge
+	// job's cache_mb), the least used go first.
+	CacheMaxObject = 1 << 20
 )
 
 // On: the cache is turned on.

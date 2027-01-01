@@ -447,7 +447,7 @@ requests without the app (app → Edit → a service → **HTTP cache**):
 - `exclude`: up to 10 path patterns that are never cached (an exact path,
   or `*` at the start or end: `/api/*`, `*.json`), matched on the full
   request path, before any rewrite.
-- Responses larger than 128 KiB pass through without being kept.
+- Responses larger than 1 MiB pass through without being kept.
 - Every response of a cached service carries `X-Flotila-Cache: HIT`,
   `MISS` or `BYPASS` (and the standard `Cache-Status`), so `curl -I` shows
   what happened. `BYPASS` means the request did not use the cache; a
@@ -474,15 +474,20 @@ blue-green deploy waits for promotion, and while no instance is healthy.
 There is no purge button yet: redeploy to empty it.
 
 Each edge node keeps its own cache in memory, shared by every cached
-service and bounded by entries: the edge job's `cache_mb` variable
-(default 128) is added to Caddy's memory and allows `cache_mb × 8`
-responses; the least used go first. The edge buffers a response in memory
+service: the edge job's `cache_mb` variable (default 128) is added to
+Caddy's memory and is how many MB of responses fit; the least used go
+first. The edge buffers a response in memory
 while it decides whether to keep it, so exclude downloads, exports and
 streams.
 
 The cache needs edge image `2.11-6` or later (the `cache-handler` module):
 update the edge on the Components page; until then (the edge job's
-template or image older) a save that turns the cache on is refused.
+template or image older) a save that turns the cache on is refused. Before
+`2.11-8` the edge kept responses only up to 128 KiB.
+
+Pages sent with `Cache-Control: no-cache` are not kept. To let the edge keep
+them while browsers still ask for a fresh copy each time, send
+`public, max-age=0, s-maxage=300`.
 
 ### Maintenance and error pages
 

@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -137,4 +139,95 @@ func appsScale(args []string) error {
 	msg := deployedMsg(out)
 	fmt.Println(strings.ToUpper(msg[:1]) + msg[1:])
 	return nil
+}
+
+// addonScale: flotila addon scale DB [-size S] [-memory MB] [-cpu MHZ]
+// [-max-memory 200mb|off] [-policy P] [-yes]; without a setting it prints
+// the size. Redis and Valkey hold their data in memory: -max-memory is how
+// much of it, -policy what happens then.
+func addonScale(args []string) error {
+	fs := flag.NewFlagSet("addon scale", flag.ContinueOnError)
+	size := fs.String("size", "", "size preset")
+	memory := fs.Int("memory", 0, "memory in MB")
+	cpu := fs.Int("cpu", 0, "CPU in MHz")
+	maxMem := fs.String("max-memory", "", "redis, valkey: the data limit (200mb); off: none")
+	policy := fs.String("policy", "", "redis, valkey: what happens at the limit ("+strings.Join(app.RedisPolicies, ", ")+")")
+	yes := fs.Bool("yes", false, "save without asking")
+	asJSON := jsonFlag(fs)
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errArgs
+	}
+	if *memory < 0 || *cpu < 0 {
+		return usagef("-memory and -cpu: a positive number")
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	r, err := newRecord(c, "addon", pos[0])
+	if err != nil {
+		return err
+	}
+	_, entry, err := r.fetch()
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return fmt.Errorf("no add-on %s", r.label())
+	}
+	r.base = entry
+	kind, _ := entry["kind"].(string)
+	redis := maps.Clone(subMap(entry, "redis"))
+	if *size == "" && *memory == 0 && *cpu == 0 && *maxMem == "" && *policy == "" {
+		if *asJSON {
+			return printJSON(map[string]any{"id": r.id, "kind": kind, "cpu": entry["cpu"], "memory_mb": entry["memory_mb"], "redis": entry["redis"]})
+		}
+		show := func(v any, unit, none string) string {
+			if v == nil {
+				return none
+			}
+			return fmt.Sprint(v) + unit
+		}
+		fmt.Printf("CPU         %s\nMemory      %s\n", show(entry["cpu"], " MHz", "default"), show(entry["memory_mb"], " MB", "default"))
+		if app.RedisLike(kind) {
+			fmt.Printf("Data limit  %s, then %s\n", show(redis["maxmemory"], "", "none"), show(redis["maxmemory_policy"], "", "noeviction"))
+		}
+		return nil
+	}
+	if (*maxMem != "" || *policy != "") && !app.RedisLike(kind) {
+		return usagef("-max-memory and -policy are for redis and valkey; %s is %s", r.label(), kind)
+	}
+	entry = maps.Clone(entry)
+	if *size != "" {
+		if err := setSize(c, r.project, *size, entry, false); err != nil {
+			return err
+		}
+	}
+	if *memory > 0 {
+		entry["memory_mb"] = *memory
+	}
+	if *cpu > 0 {
+		entry["cpu"] = *cpu
+	}
+	if redis == nil {
+		redis = map[string]any{}
+	}
+	switch *maxMem {
+	case "":
+	case "off":
+		delete(redis, "maxmemory")
+	default:
+		redis["maxmemory"] = *maxMem
+	}
+	if *policy != "" {
+		redis["maxmemory_policy"] = *policy
+	}
+	if delete(entry, "redis"); len(redis) > 0 {
+		entry["redis"] = redis
+	}
+	return r.update(entry, *yes, "")
 }

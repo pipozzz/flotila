@@ -449,7 +449,7 @@ POST   /api/cluster/join         {"pool","edge"} → {"command","expires","legac
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
-DELETE /api/cluster/nodes/{id}   remove a node that is down (admin); one whose "machine" flotila made also when
+DELETE /api/cluster/nodes/{id}   remove a node that is down (admin); one whose "machine" flotila or an autoscaling group ("group") made also when
                                  drained, and the machine is deleted (409 while volumes are on it; ?force=true)
 GET    /api/cluster/clouds/{name}  what a cloud account has for a new node: provider, network, locations,
                                  location (suggested), types [{name, cores, memory_gb, disk_gb, prices}], ssh_keys (admin)
@@ -2121,7 +2121,8 @@ DELETE /api/apps/{id}|/api/addons/{id}|/api/projects/{project}[/environments/{en
                                  200 {"dry_run":true,"kind","id","refused","trash":{"days","until"},
                                  "dependents":[{"kind":"app"|"path_route"|"addon"|"dashboard"|
                                  "check"|"status_page"|"alert_rule"|"pipeline"|"gitops","id",
-                                 "detail"}],"contents":[{"kind","id"}],"destroyed":[...],"kept":
+                                 "detail"}],"contents":[{"kind","id"}],"addons":
+                                 [ids: the ones only this app uses, kept by its delete],"destroyed":[...],"kept":
                                  [...],"cost":{"monthly","currency"},"confirm","approval","freeze"}
                                  ([Impact preview](/guide/trash#before-you-delete-impact-preview))
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).

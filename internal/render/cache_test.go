@@ -70,8 +70,8 @@ func TestCacheTemplate(t *testing.T) {
 	edgeInsts(t, cat, api, "10.0.0.2")
 	edgeInsts(t, cat, front, "10.0.0.1")
 	out := renderEdge(t, cat, nil)
-	if !strings.Contains(out, "  cache {\n    otter {\n      configuration {\n        size 1024\n") ||
-		!strings.Contains(out, "max_cacheable_body_bytes 131072") {
+	if !strings.Contains(out, "  cache {\n    otter {\n      configuration {\n        size 1024\n        max_kib 131072\n") ||
+		!strings.Contains(out, "max_cacheable_body_bytes 1048576") {
 		t.Fatalf("global cache store:\n%s", out)
 	}
 	site := edgeSite(t, out, "shop.example.com")

@@ -25,6 +25,9 @@ type NodeMachine struct {
 	Edge     bool      `json:"edge,omitempty"`
 	By       string    `json:"by,omitempty"`
 	At       time.Time `json:"at"`
+	// Group: an autoscaling group made it. Such a machine has no record of
+	// its own: the cloud account lists it (server/autoscaling.go).
+	Group string `json:"group,omitempty"`
 }
 
 func (s *Store) ListMachines() ([]NodeMachine, error) {

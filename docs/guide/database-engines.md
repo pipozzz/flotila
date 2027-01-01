@@ -33,6 +33,12 @@ Qdrant, Redpanda) have their own page:
 
 ## Valkey or Redis
 
+Both keep all data in memory, so the size of one is its **Memory** and, below
+it, the **Data limit** ([`maxmemory`](database-insights.md#memory-limit)). The
+volume holds only a copy for a restart; like every add-on's volume it has no
+size to set and grows up to the free disk of its machine
+([disk usage](volumes.md)).
+
 [Valkey](https://valkey.io) is the open-source fork of Redis 7.2 and
 speaks the same protocol, so `kind: valkey` is redis with another image
 (`valkey/valkey`, run as `valkey-server`, read with `valkey-cli`). A

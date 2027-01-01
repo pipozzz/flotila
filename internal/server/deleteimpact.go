@@ -70,9 +70,12 @@ type deleteImpact struct {
 	Trash      *impactTrash `json:"trash,omitempty"`
 	Dependents []impactDep  `json:"dependents"`
 	Contents   []impactItem `json:"contents,omitempty"`
-	Destroyed  []string     `json:"destroyed"`
-	Kept       []string     `json:"kept"`
-	Cost       *impactCost  `json:"cost,omitempty"` // freed per month
+	// Addons: the add-ons only this app uses. They stay unless they are
+	// deleted too (the UI and the CLI offer it).
+	Addons    []string    `json:"addons,omitempty"`
+	Destroyed []string    `json:"destroyed"`
+	Kept      []string    `json:"kept"`
+	Cost      *impactCost `json:"cost,omitempty"` // freed per month
 	// Confirm: something depends on it, so the UI and the CLI ask to type
 	// its name.
 	Confirm  bool         `json:"confirm"`
@@ -253,6 +256,37 @@ func (sc *impactScan) appDeps(d *deleteImpact, a *app.App) {
 	sc.common(d, a.Environment, a.Name, "app")
 }
 
+// onlyAddons: the add-ons of a's environment that a links to and nothing
+// else uses, an app in the trash (it comes back with its links) or another
+// add-on's refresh included. What cannot be read counts as used.
+func (sc *impactScan) onlyAddons(a *app.App) []string {
+	trash, err := sc.s.store.ListTrash(a.Project)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, db := range sc.dbs {
+		links := func(x *app.App) bool {
+			return slices.ContainsFunc(x.Databases, func(l app.DBLink) bool { return l.DB == db.ID })
+		}
+		if db.Environment != a.Environment || !links(a) ||
+			slices.ContainsFunc(sc.dbs, func(o *app.Database) bool { return o.Refresh != nil && o.Refresh.From == db.ID }) ||
+			slices.ContainsFunc(trash, func(e *store.TrashEntry) bool {
+				if e.Kind != store.TrashApp {
+					return false
+				}
+				x, err := e.App()
+				return err != nil || links(x)
+			}) {
+			continue
+		}
+		if used, err := sc.s.linkedApps(db.ID); err == nil && !slices.ContainsFunc(used, func(id string) bool { return id != a.ID }) {
+			out = append(out, db.ID)
+		}
+	}
+	return out
+}
+
 // checkHost: the lowercase host an http or tcp check's target names.
 func checkHost(target string) string {
 	if u, err := url.Parse(target); err == nil && u.Host != "" {
@@ -367,6 +401,7 @@ func (s *Server) appImpact(w http.ResponseWriter, r *http.Request, id string, re
 			return
 		}
 		sc.appDeps(d, rec)
+		d.Addons = sc.onlyAddons(rec)
 	}
 	days := 0
 	if !purge && store.TrashPath(id) != "" {

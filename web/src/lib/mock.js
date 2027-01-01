@@ -2116,6 +2116,8 @@ function appDetail(id) {
         ...(s.id === 'shop--production--api' && v.port ? { container: { user: '1000:1000', init: true, shm_size_mb: 1024,
           tmpfs: [{ path: '/tmp/chrome', size_mb: 256 }], ulimits: { nofile: '65536:65536' }, extra_hosts: ['ledger.internal:10.20.0.15'],
           read_only: true, cap_drop: ['ALL'], no_new_privileges: true } } : {}),
+        // A start script over several lines, with both kinds of quotes.
+        ...(s.id === 'analytics--production--plausible' ? { command: ['sh', '-c', 'set -e\nusers=$(psql "$DATABASE_URL" -tAc \'select count(*) from users\')\nif [ "$users" = 0 ]; then\n  /entrypoint.sh db createdb\nfi\nexec /entrypoint.sh run'] } : {}),
         // Graceful shutdown: nginx drains on SIGQUIT, the worker finishes its job.
         ...(s.id === 'shop--production--web' ? { shutdown: v.name === 'worker' ? { timeout: '2m' } : { delay: '5s', signal: 'SIGQUIT', timeout: '30s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
@@ -5719,7 +5721,7 @@ const cluster = {
     mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
     mkNode(2, { edge: true }),
     mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
-    mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
+    mkNode(4, { name: 'workers-a3f9c1', machine: { name: 'workers-a3f9c1', cloud: 'production', provider: 'hetzner', id: '58212301', type: 'cax31', location: '', group: 'workers' }, pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
     mkNode(6, { name: 'gpu-l4-1', pool: 'default', server: false, cpu: 15800, memory_mb: 63000, cpu_used: 1000, memory_used_mb: 8192, allocs: 1,
       devices: [{ vendor: 'nvidia', type: 'gpu', model: 'NVIDIA L4', count: 2, healthy: 2, used: 1 }] }),
     mkNode(5, { name: 'nbg1-old', status: 'down', agent: undefined, cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
@@ -8948,7 +8950,7 @@ let edgeGeoMock = { geo: true, geo_db_month: '2026-12', geo_db_url: 'https://dow
 function edgeMock(method, p, body) {
   const now = Date.now()
   if (p === '/api/edge') {
-    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-7', image_version: '2.11-7', job_version: 14, status: 'running', https_port: 443,
+    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-8', image_version: '2.11-8', job_version: 14, status: 'running', https_port: 443,
       settings: structuredClone(edgeSettingsMock), geo: structuredClone(edgeGeoMock),
       nodes: [
         { id: 'n1', name: 'edge-1', address: '10.0.0.11', public_ip: '203.0.113.11', status: 'ready', healthy: true, alloc: '7c1e2f90-aa', alloc_status: 'running', job_version: 14, started: new Date(now - 6 * 864e5).toISOString(), restarts: 0, last_event: 'Task started by client', last_event_at: new Date(now - 6 * 864e5).toISOString() },
@@ -10515,6 +10517,7 @@ function deleteImpactMock(kind, id, env, url) {
           { kind: 'check', id: 'shop--storefront', detail: 'uptime check storefront requests shop.example.com: it goes down' },
           { kind: 'status_page', id: 'shop-status', detail: 'component Storefront of status page Shop status shows that check' })
       }
+      out.addons = (links[id] ?? []).map(([db]) => db).filter((db, i, l) => l.indexOf(db) === i && Object.entries(links).every(([o, l]) => o === id || !l.some(([x]) => x === db)))
       fates('app', (a.volumes ?? []).map((v) => `web/${v}`), days)
       out.cost = { monthly: a.cost ?? 9.8, currency: 'EUR' }
     } else {

@@ -24,11 +24,12 @@ export async function undoApp(id, etag, after) {
 }
 
 // trashed says that an app or add-on went to its project's trash, with Undo
-// (restoring needs the project's admin) for 15 s.
-export function trashed(project, id, message, canRestore, after) {
+// (restoring needs the project's admin) for 15 s. ids: one, or several in the
+// order they are restored (an app after its add-ons).
+export function trashed(project, ids, message, canRestore, after) {
   if (!canRestore) { toast(message); return }
   toast(message, 'ok', 15000, { label: 'Undo', run: async () => {
-    try { await api.restoreTrash(project, id); toast('Restored from the trash: starting again'); after?.() } catch (e) {
+    try { for (const id of [ids].flat()) await api.restoreTrash(project, id); toast('Restored from the trash: starting again'); after?.() } catch (e) {
       if (!e.held) toast(`Not restored: ${e.message}`, 'bad', 8000)
     }
   } })

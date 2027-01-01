@@ -167,6 +167,10 @@ made is drained (system jobs stay, the deadline is `drain_deadline_seconds`).
 When the drain is done, the server is deleted and the node purged from
 Nomad.
 
+To remove one yourself, also while the group is off (a group that is off
+deletes nothing): [drain the node and remove it](cluster.md#remove-a-node) on
+the Cluster page.
+
 **Nodes with data stay.** A database or a service with a volume keeps its
 data on its node's disk, so the group never removes a server that holds a
 volume, not even when it is down: the group page shows it as *holds data,

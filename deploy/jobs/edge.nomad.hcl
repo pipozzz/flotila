@@ -116,7 +116,7 @@ variable "probe_image" {
 }
 
 # Memory for the HTTP cache (services' cache, app.Cache), added to Caddy's:
-# the store holds cache_mb x 8 responses of at most 128 KiB each.
+# the store holds that many MB of responses of at most 1 MiB each.
 variable "cache_mb" {
   type    = number
   default = 128
@@ -218,6 +218,7 @@ job "flotila-edge" {
 
       env {
         FLOTILA_CACHE_ENTRIES = "${var.cache_mb * 8}"
+        FLOTILA_CACHE_KIB     = "${var.cache_mb * 1024}"
       }
 
       # Secrets as env, never in the Caddyfile. A change restarts Caddy
@@ -359,18 +360,20 @@ job "flotila-edge" {
         {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}{{ $cpd = . | regexReplaceAll "^flotila\\.domain=" "" }}{{ end }}{{ end }}{{ end }}
         {{- /* HTTP cache (app.Cache, the cache-handler module): only while a
                service has one, so older edge images keep working. One store
-               in memory per node (otter) of FLOTILA_CACHE_ENTRIES entries
-               (the job's cache_mb x 8) of at most 128 KiB each
-               (app.CacheMaxObject); the least used go first. */}}
+               in memory per node (otter) of FLOTILA_CACHE_KIB (the job's
+               cache_mb) with responses of at most 1 MiB each
+               (app.CacheMaxObject); the least used go first. size (entries)
+               is for images before 2.11-8, which do not read max_kib. */}}
         {{- range services }}{{ if .Tags | contains "flotila" }}{{ with service (printf "%s|any" .Name) }}{{ with (index . 0).ServiceMeta.flotila_cache }}{{ if . | regexMatch "^[0-9][0-9hms]* [0-9a-f]{12}$" }}{{ scratch.Set "cache" true }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}
-        {{- if scratch.Key "cache" }}{{ $ce := env "FLOTILA_CACHE_ENTRIES" }}{{ if not ($ce | regexMatch "^[1-9][0-9]{0,6}$") }}{{ $ce = "1024" }}{{ end }}
+        {{- if scratch.Key "cache" }}{{ $ce := env "FLOTILA_CACHE_ENTRIES" }}{{ if not ($ce | regexMatch "^[1-9][0-9]{0,6}$") }}{{ $ce = "1024" }}{{ end }}{{ $ck := env "FLOTILA_CACHE_KIB" }}{{ if not ($ck | regexMatch "^[1-9][0-9]{0,8}$") }}{{ $ck = "131072" }}{{ end }}
           cache {
             otter {
               configuration {
                 size {{ $ce }}
+                max_kib {{ $ck }}
               }
             }
-            max_cacheable_body_bytes 131072
+            max_cacheable_body_bytes 1048576
             timeout {
               backend 24h
             }

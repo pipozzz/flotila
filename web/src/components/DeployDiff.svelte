@@ -12,13 +12,13 @@
   const clip = (s) => (s && s.length > 80 ? s.slice(0, 80) + '…' : s)
 </script>
 
-<div class="grid gap-3 text-[12.5px]">
+<div class="grid grid-cols-[minmax(0,1fr)] gap-3 text-[12.5px]">
   {#if changes?.length}
     <ul class="divide-y divide-line rounded-lg border border-line">
       {#each changes as c (c.path)}
         <li class="flex flex-wrap items-baseline gap-2 px-3 py-1.5">
           <span class="rounded px-1.5 text-[11px] font-medium {tone[c.kind] ?? 'bg-surface-2 text-muted'}">{c.kind}</span>
-          <span class="mono text-ink">{c.path}</span>
+          <span class="mono min-w-0 break-words text-ink">{c.path}</span>
           {#if isEnv(c.path)}
             <span class="text-faint">value {c.kind}</span>
           {:else if c.kind === 'changed'}
