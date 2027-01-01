@@ -110,10 +110,10 @@
     {#if admin}
       <form class="mt-3 flex flex-wrap items-end gap-2" onsubmit={create}>
         <label class="text-[12px] text-muted">Name
-          <input class="input mono mt-1 h-8 w-40" bind:value={name} required maxlength="31" pattern="[a-z][a-z0-9_]*" placeholder="metabase" />
+          <input class="input mono mt-1 block h-8 w-40" bind:value={name} required maxlength="31" pattern="[a-z][a-z0-9_]*" placeholder="metabase" />
         </label>
         <label class="text-[12px] text-muted">Role
-          <select class="input mt-1 h-8 w-32" bind:value={role}>
+          <select class="input mt-1 block h-8 w-32" bind:value={role}>
             <option value="readonly">readonly</option>
             <option value="readwrite">readwrite</option>
             <option value="owner">owner</option>
@@ -121,7 +121,7 @@
         </label>
         {#if v.kind === 'postgres'}
           <label class="text-[12px] text-muted">Schema <span class="text-faint">optional</span>
-            <input class="input mono mt-1 h-8 w-32" bind:value={schema} maxlength="63" placeholder="public" disabled={role === 'owner'} />
+            <input class="input mono mt-1 block h-8 w-32" bind:value={schema} maxlength="63" placeholder="public" disabled={role === 'owner'} />
           </label>
         {/if}
         <label class="flex h-8 items-center gap-1.5 text-[12px] text-muted"><input type="checkbox" bind:checked={rotateWithDb} />Rotate with the database</label>

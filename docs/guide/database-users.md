@@ -173,10 +173,9 @@ must not go down with the others, on an add-on of its own.
 The Console and Schema tabs have a **Database** list once there is more than the
 main one; `flotila addon query` and `flotila addon schema` take `-database NAME`.
 
-These work with the main database only: query insights, [temporary credentials](#temporary-credentials),
+These work with the main database only: query insights,
 [masking](#data-masking), imports, restoring single tables, the connection
-pooler and <code v-pre>${{db.URL}}</code> references. `flotila dev` skips a
-link with a `database`.
+pooler and <code v-pre>${{db.URL}}</code> references.
 
 ## Temporary credentials
 
@@ -190,6 +189,8 @@ credentials** on the database page (deployer), `flotila addon connect`,
   the `public` schema, Postgres sessions read-only too; MySQL `SELECT`,
   `SHOW VIEW`). Admins of the project may ask for **readwrite** (rows,
   not the schema).
+- It is for one database of the add-on: its main one, or one that an app
+  has for itself (`-database trek`, **Database** in the form).
 - It lasts 15 minutes to a day (default an hour) and takes at most 5
   connections. Postgres also gets `VALID UNTIL`, so the password stops
   working on time on its own.
@@ -205,6 +206,7 @@ credentials** on the database page (deployer), `flotila addon connect`,
 ```sh
 flotila addon connect shop/production/main        # psql (or mysql) through a tunnel; revoked on exit
 flotila addon connect shop/production/main -rw -ttl 30 -m "fix order 1234"
+flotila addon connect shop/production/main -database blog   # one that an app has for itself
 flotila addon connect shop/production/main -print # the URL, for a GUI; Ctrl-C revokes it
 ```
 
