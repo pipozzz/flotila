@@ -18513,7 +18513,7 @@ envVarGroups:
 		}
 		v := uint64(0)
 		pj.Version = &v
-		e := explainFrom(pj, 0, &api.Deployment{JobVersion: 0, Status: "running"},
+		e := explainFrom(pj, pj, 0, &api.Deployment{JobVersion: 0, Status: "running"},
 			[]*api.Evaluation{{ID: "e1", BlockedEval: "e2", FailedTGAllocs: res.FailedTGAllocs}, {ID: "e2", Status: "blocked"}}, nil)
 		if e.Kind != "placement" || !strings.Contains(e.Reason, "1 nvidia/gpu (model A100)") || !strings.Contains(e.Hint, "device plugin") {
 			t.Fatalf("explain %+v", e)

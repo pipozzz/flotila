@@ -275,7 +275,7 @@ func (s *Server) dbCannotStart(id string) string {
 	if err != nil || !startsFailed(allocs) {
 		return ""
 	}
-	e := explainFrom(job, *job.Version, nil, nil, allocs)
+	e := explainFrom(job, job, *job.Version, nil, nil, allocs)
 	if e.Kind == "" {
 		return "its instances fail"
 	}

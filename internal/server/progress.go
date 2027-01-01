@@ -326,7 +326,12 @@ func (s *Server) progress(a *app.App, logs bool) progressView {
 			in.release = rv
 		}
 	}
-	if dep, _, err := s.nomad.Jobs().LatestDeployment(a.ID, nil); err == nil && dep != nil {
+	deps, _, _ := s.nomad.Jobs().Deployments(a.ID, false, nil)
+	if dep := latestDeployment(deps); dep != nil {
+		// Nomad's return to the version before: the deploy is the one that failed.
+		if d := revertedFrom(deps, dep.JobVersion); d != nil {
+			dep = d
+		}
 		in.dep = dep
 		in.verify = s.verifyState(a.ID, dep.JobVersion)
 		for _, g := range dep.TaskGroups {

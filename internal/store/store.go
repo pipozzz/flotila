@@ -36,7 +36,15 @@ type Store struct {
 	specs *jobSpecCache
 	// image, when set, gives the name an image is pulled by now (OnImage).
 	image func(ref string) string
+	// unproven tells whether an app's stored spec never took over
+	// (OnUnproven).
+	unproven func(id string) bool
 }
+
+// OnUnproven sets f to tell whether the version an app's record describes
+// waits for a promotion or was rolled back: a change of such a record keeps
+// the PreviousSpec it has. Set it before the loops start.
+func (s *Store) OnUnproven(f func(id string) bool) { s.unproven = f }
 
 // OnImage sets f to be applied to the image names of app and deploy
 // records as they are read: the build registry's images change their host
@@ -148,7 +156,7 @@ func (s *Store) getSpec(id string, q *api.QueryOptions) (*app.App, error) {
 }
 
 // PreviousSpec is the app's spec before its last change (nil if none),
-// without env.
+// without env: the last one that took over (OnUnproven).
 func (s *Store) PreviousSpec(id string) (*app.App, error) {
 	v, _, err := s.c.Variables().Peek(appPrefix+id, nil)
 	if err != nil {
@@ -241,8 +249,10 @@ func (s *Store) Put(a *app.App) error {
 	}
 	// The spec this one replaces (PreviousSpec): what aborting a canary
 	// deployment puts back. One still waiting for its release command was
-	// never deployed: the one before it stays.
-	if old != nil && old.Items["spec"] != "" && old.Items["spec"] != string(b) && !awaitsRelease(old.Items["spec"]) {
+	// never deployed, and one whose version waits for a promotion or was
+	// rolled back never took over: the one before it stays.
+	if old != nil && old.Items["spec"] != "" && old.Items["spec"] != string(b) && !awaitsRelease(old.Items["spec"]) &&
+		(old.Items["previous"] == "" || s.unproven == nil || !s.unproven(a.ID)) {
 		items["previous"] = old.Items["spec"]
 	} else if old != nil && old.Items["previous"] != "" {
 		items["previous"] = old.Items["previous"]

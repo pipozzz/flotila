@@ -272,7 +272,7 @@
           {#each [...snaps].sort((a, b) => new Date(b.time) - new Date(a.time)) as s (s.id)}{@const newest = s.id === latestId}
             <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
               <span class="relative flex size-2.5 shrink-0 rounded-full {newest ? 'bg-ok' : 'bg-line-strong'}" aria-hidden="true"></span>
-              <span class="min-w-0 flex-1">
+              <span class="row-text">
                 <span class="block text-[13.5px] font-medium">{when(s.time)}{#if newest}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
                 <span class="block text-[12px] text-faint"><span class="mono">{s.short_id}</span> · {since(s.time)}{#if o.showNode}{' '}· node <span class="mono">{s.node || 'unknown'}</span>{/if}</span>
                 {#if s.pin}<span class="mt-1 block text-[12px] text-muted">{#if s.pin.note}<span class="text-ink">{s.pin.note}</span> · {/if}pinned by {s.pin.by} {since(s.pin.at)}</span>{/if}

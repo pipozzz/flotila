@@ -13,6 +13,47 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.111.0] - 2027-01-01
+
+A deploy that failed says so everywhere, and pages no longer scroll
+sideways on a phone.
+
+### Breaking / action needed
+
+- `flotila deploy -wait` now fails (exit status 1) when the new version
+  failed and Nomad went back to the one before. It said the old version "is
+  live" and exited 0, so a CI job could pass on a failed deploy. Upgrade the
+  control plane and the CLI.
+
+### Added
+
+- `flotila approvals show ID`: what a waiting change would change, old and
+  new.
+- A plan says which of its environments are frozen.
+
+### Changed
+
+- The app page shows one banner for a deploy that waits for an approval or a
+  canary's promotion, not two. The canary's says its share of the traffic
+  and when it promotes itself.
+- A change of nothing but the image reads "deploy IMAGE to APP" among the
+  approvals, and asking for the same change twice keeps one request.
+
+### Fixed
+
+- After a failed deploy the app page, Diagnose, the events and the commit
+  status on GitHub and GitLab showed Nomad's return to the old version as a
+  successful deploy.
+- The reason of a failed deploy named the image that runs now, not the one
+  that failed.
+- Aborting a canary that was deployed over another waiting one put back the
+  settings of that one, not of the version that runs.
+- `flotila apply` could not go through a deploy freeze with an admin's
+  override, and scaling by hand was refused during a freeze although it is
+  not a deploy.
+- On a phone the pages for a new image watch, a new autoscaling group and
+  imports, and a few cards with long names, were wider than the screen.
+
 ## [0.110.0] - 2027-01-01
 
 Previews need no DNS of their own and start faster; the backup repository

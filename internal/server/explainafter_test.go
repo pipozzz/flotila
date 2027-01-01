@@ -38,7 +38,7 @@ func TestExplainAfterDeploy(t *testing.T) {
 		{"lost", []*api.AllocationListStub{ended("lost")}, "stopped", "lost with its node n5", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := explainFrom(job, 3, ok, evals, c.allocs)
+			e := explainFrom(job, job, 3, ok, evals, c.allocs)
 			if e.Kind != c.kind || !strings.Contains(e.Reason, c.reason) || e.AfterDeploy != (c.kind != "") || (e.NextTry != nil) != c.next {
 				t.Fatalf("got %+v", e)
 			}

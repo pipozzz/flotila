@@ -81,7 +81,7 @@ func TestExplain(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			e := explainFrom(job, 3, c.dep, c.evals, c.allocs)
+			e := explainFrom(job, job, 3, c.dep, c.evals, c.allocs)
 			if e.Kind != c.kind || !strings.Contains(e.Reason, c.reason) || !strings.Contains(e.Hint, c.hint) {
 				t.Fatalf("got %+v", e)
 			}
@@ -132,7 +132,7 @@ func TestExplainCheckTypes(t *testing.T) {
 			{PortLabel: "metrics", Tags: []string{render.MetricsTag}},
 			{PortLabel: "http", Checks: []api.ServiceCheck{c.check}},
 		}
-		e := explainFrom(job, 3, &api.Deployment{JobVersion: 3, Status: "running"}, nil, []*api.AllocationListStub{al})
+		e := explainFrom(job, job, 3, &api.Deployment{JobVersion: 3, Status: "running"}, nil, []*api.AllocationListStub{al})
 		if e.Kind != "health_check" || e.Check != c.typ || !strings.Contains(e.Reason, c.reason) || !strings.Contains(e.Hint, c.hint) {
 			t.Errorf("%s: %+v", c.typ, e)
 		}
@@ -144,7 +144,7 @@ func TestExplainOOMMemoryMax(t *testing.T) {
 	mx := 1024
 	job.TaskGroups[0].Tasks[0].Resources.MemoryMaxMB = &mx
 	failed := &api.Deployment{ID: "d1", JobVersion: 3, Status: "failed", CreateIndex: 5}
-	e := explainFrom(job, 3, failed, nil, []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 137,
+	e := explainFrom(job, job, 3, failed, nil, []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 137,
 		Details: map[string]string{"oom_killed": "true"}})})
 	if e.Kind != "oom" || !strings.Contains(e.Reason, "256 MB reserved, up to 1024 MB") || !strings.Contains(e.Hint, "memory_max_mb") {
 		t.Fatalf("got %+v", e)

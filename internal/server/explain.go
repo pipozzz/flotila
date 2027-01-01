@@ -115,7 +115,17 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := explainFrom(job, v, dep, evals, allocs)
+	spec := job
+	if *job.Version != v { // what that version asked for, not the one that runs now
+		if vs, _, _, err := s.nomad.Jobs().Versions(a.ID, false, nil); err == nil {
+			for _, j := range vs {
+				if j.Version != nil && *j.Version == v {
+					spec = j
+				}
+			}
+		}
+	}
+	e := explainFrom(job, spec, v, dep, evals, allocs)
 	if job.Version != nil && *job.Version == v {
 		s.volumeNodeDown(e, a, job, allocs)
 	}
@@ -146,8 +156,9 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 
 // explainFrom classifies, most specific cause first: an instance that
 // cannot be placed, an image that cannot be pulled, an OOM kill, a crash,
-// a failing health check, then the progress deadline on its own.
-func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api.Evaluation, allocs []*api.AllocationListStub) *explanation {
+// a failing health check, then the progress deadline on its own. job is the
+// job as it is now, spec the version to explain.
+func explainFrom(job, spec *api.Job, version uint64, dep *api.Deployment, evals []*api.Evaluation, allocs []*api.AllocationListStub) *explanation {
 	e := &explanation{Version: version}
 	if dep != nil {
 		e.Status = dep.Status
@@ -170,13 +181,13 @@ func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api
 	sort.Slice(mine, func(i, j int) bool { return mine[i].CreateIndex > mine[j].CreateIndex })
 	for _, check := range []func(*explanation, *api.Job, *api.AllocationListStub) bool{configFailure, imageFailure, oomFailure, crashFailure} {
 		for _, al := range mine {
-			if check(e, job, al) {
+			if check(e, spec, al) {
 				return e
 			}
 		}
 	}
 	for _, al := range mine {
-		if healthFailure(e, job, dep, al) {
+		if healthFailure(e, spec, dep, al) {
 			return e
 		}
 	}

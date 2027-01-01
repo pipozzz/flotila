@@ -98,6 +98,7 @@
 @layer base {
   html { color-scheme: light; -webkit-tap-highlight-color: transparent; }
   html.dark { color-scheme: dark; }
+  fieldset { min-width: 0; } /* browsers make one as wide as its content */
   body {
     @apply bg-bg text-ink font-sans antialiased;
     font-feature-settings: "ss01", "cv11";

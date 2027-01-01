@@ -457,6 +457,10 @@ func (s *Server) findEvents(from time.Time) []event {
 	if err != nil {
 		slog.Warn("notify: deployments", "err", err)
 	}
+	byJob := map[string][]*api.Deployment{}
+	for _, d := range deps {
+		byJob[d.JobID] = append(byJob[d.JobID], d)
+	}
 	for _, d := range deps {
 		p, ours := project[d.JobID]
 		t := time.Unix(0, max(d.ModifyTime, d.CreateTime)) // ModifyTime is 0 until first change
@@ -468,6 +472,9 @@ func (s *Server) findEvents(from time.Time) []event {
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_failed", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, deployEnd(d.StatusDescription)) + s.failedReason(d), Time: t, version: d.JobVersion, versioned: true})
 		case "successful":
+			if revertedFrom(byJob[d.JobID], d.JobVersion) != nil {
+				continue // the failed deploy's event says which version runs again
+			}
 			e := event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t, version: d.JobVersion, versioned: true}
 			if lead, ok := s.deployLead(d, t); ok {

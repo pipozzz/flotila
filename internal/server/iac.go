@@ -1180,6 +1180,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			pl.Changes = append(pl.Changes, change{Kind: "addon", ID: id, Action: "delete", Fields: []string{"data kept on disk"}})
 		}
 	}
+	if !overridesFreeze(r) {
+		pl.Notes = append(pl.Notes, s.freezeNotes(pl)...)
+	}
 	h := sha256.New()
 	json.NewEncoder(h).Encode(pl.Changes)
 	for _, c := range pl.Changes {
@@ -1485,6 +1488,10 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 // apps, deleted env groups, deleted databases (apps link databases and
 // take env groups).
 func (s *Server) runPlan(r *http.Request, pl *plan) bool {
+	q := "" // an admin's way through a deploy freeze, for each change
+	if overridesFreeze(r) {
+		q = overrideFreezeQuery
+	}
 	heldBy := map[string]string{} // app/database ID → the approval its create waits for
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
@@ -1508,15 +1515,15 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 		case c.Kind == "addon" && c.Action == "delete":
 			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/addons/", c.ID, "", nil)
 		case c.Kind == "addon":
-			e = s.internal(r, http.MethodPut, g("db.put", s.putDB), "/api/addons/", c.ID, "", c.body)
+			e = s.internal(r, http.MethodPut, g("db.put", s.putDB), "/api/addons/", c.ID, q, c.body)
 		case c.Kind == "env_group" && c.Action == "delete":
 			e = s.internalGroup(r, http.MethodDelete, g("group.delete", s.deleteEnvGroup), c.group, nil)
 		case c.Kind == "env_group":
 			e = s.internalGroup(r, http.MethodPut, g("group.put", s.putEnvGroup), c.group, c.body)
 		case c.Kind == "app" && c.Action == "delete":
-			e = s.internal(r, http.MethodDelete, g("app.delete", s.deleteApp), "/api/apps/", c.ID, "", nil)
+			e = s.internal(r, http.MethodDelete, g("app.delete", s.deleteApp), "/api/apps/", c.ID, q, nil)
 		default:
-			e = s.internal(r, http.MethodPut, g("app.put", s.putApp), "/api/apps/", c.ID, "", c.body)
+			e = s.internal(r, http.MethodPut, g("app.put", s.putApp), "/api/apps/", c.ID, q, c.body)
 		}
 		if e != "" {
 			c.Error = e
@@ -1545,6 +1552,9 @@ func (s *Server) internalGroup(r *http.Request, method string, h http.HandlerFun
 	target := "/api/projects/" + url.PathEscape(g.Project) + "/env-groups/" + url.PathEscape(g.Name)
 	if g.Environment != "" {
 		target += "?environment=" + url.QueryEscape(g.Environment)
+	}
+	if overridesFreeze(r) {
+		target += cond(g.Environment == "", "?", "&") + overrideFreezeQuery
 	}
 	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), method, target, bytes.NewReader(b))
 	req.SetPathValue("project", g.Project)
