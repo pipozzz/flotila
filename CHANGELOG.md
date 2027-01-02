@@ -13,6 +13,17 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Never blocked** on Edge → CrowdSec: addresses and ranges CrowdSec leaves
+  alone, with *Add my address*; saving lifts their bans (#1022).
+
+### Changed
+
+- CrowdSec no longer bans an address for a few 403 or 404 answers on admin
+  pages (`http-admin-interface-probing`): setting up an app's own admin page
+  did that. The Local API and the agents restart once after the upgrade.
+
 ## [0.119.0] - 2027-01-01
 
 An app's own database inside a shared add-on gets the same tools as the main

@@ -330,14 +330,15 @@ POST   /api/edge/dns/sync        check the edge nodes and update the records now
 GET|PUT /api/edge/pages         {"unknown_app":"<html>…"} (admin): the edge's page for hosts
                                  without an app ("" = the default); 422 for {$…}, {env.…},
                                  {file.…} or FLOTILA_PAGE; see [Edge](/guide/edge#maintenance-and-error-pages)
-GET|PUT /api/crowdsec           {"enabled","community","enroll_key"} (admin): CrowdSec at
-                                 the edge; enroll_key is write-only ("-" removes it); GET adds
-                                 edge_image(_ok), lapi, healthy, agents, edge_nodes,
+GET|PUT /api/crowdsec           {"enabled","community","enroll_key","allow"} (admin): CrowdSec at
+                                 the edge; a PUT keeps what it omits; enroll_key is write-only
+                                 ("-" removes it); allow: up to 20 addresses or CIDRs never
+                                 blocked; GET adds your_address, edge_image(_ok), lapi, healthy, agents, edge_nodes,
                                  collections, decisions, scenarios (alerts of the last 24 h),
                                  see [CrowdSec](/guide/edge#crowdsec)
 GET    /api/crowdsec/decisions   addresses blocked now (not the community blocklist) (admin)
 POST   /api/crowdsec/decisions   {"value": IP or CIDR, "duration":"24h", "reason"} block by
-                                 hand (admin)
+                                 hand (admin); 422 for an address never blocked
 DELETE /api/crowdsec/decisions/{id}  unblock: removes every decision on that
                                  decision's address (admin)
 GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)

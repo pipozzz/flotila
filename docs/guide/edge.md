@@ -871,7 +871,10 @@ What runs (namespace `flotila-system`, image `crowdsecurity/crowdsec`):
   collections `crowdsecurity/caddy`, `crowdsecurity/http-cve` and
   `crowdsecurity/base-http-scenarios`, and reports to the Local API.
   Requests to the build registry's domain are left out: Docker's normal
-  ones look like password guessing. The nodes need Docker volumes enabled
+  ones look like password guessing. One scenario is taken out,
+  `http-admin-interface-probing`: it bans an address after three 403 or 404
+  answers under paths like `/admin`, which an app's own admin page gives while
+  you set it up. The nodes need Docker volumes enabled
   in the Nomad client (`bootstrap.sh` does that), as for central logs.
 - The edge (image 2.11-3 or newer) gets the bouncer's key
   (`CROWDSEC_API_KEY` in `nomad/jobs/flotila-edge`) and, once the Local API
@@ -889,6 +892,11 @@ Settings:
   [CrowdSec console](https://app.crowdsec.net) (Security Engines → Enroll)
   to see alerts and decisions there; `"-"` forgets the key. Needs
   `community`.
+
+- `allow`: up to 20 addresses or ranges that are never blocked, **Never
+  blocked** on the page, with **Add my address**. Saving the list lifts the
+  bans on them, also a banned range that contains one. The list stays when
+  CrowdSec moves to another node or is turned off and on.
 
 The page lists the addresses blocked now (by the agents and by admins; the
 community blocklist is not listed), with **Unblock**, and **Block an

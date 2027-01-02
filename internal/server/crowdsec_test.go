@@ -24,6 +24,23 @@ func TestEdgeImageOK(t *testing.T) {
 	}
 }
 
+func TestCrowdSecAllow(t *testing.T) {
+	got, err := normalizeCrowdSecAllow([]string{"2001:DB8::1", "203.0.113.9/24", "198.51.100.7/32", "198.51.100.7 "})
+	if err != nil || strings.Join(got, " ") != "198.51.100.7 2001:db8::1 203.0.113.0/24" {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, bad := range []string{"::/0", "0.0.0.0/0", "example.com", "1.2.3.4;id"} {
+		if _, err := normalizeCrowdSecAllow([]string{bad}); err == nil || !strings.HasPrefix(err.Error(), "allow: ") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	for v, want := range map[string]string{"203.0.113.77": "203.0.113.0/24", "198.51.100.0/24": "198.51.100.7", "198.51.100.8": "", "2001:db8::/32": "2001:db8::1"} {
+		if a := allowOverlap(got, v); a != want {
+			t.Errorf("%s: %q, want %q", v, a, want)
+		}
+	}
+}
+
 func TestCrowdSecJobs(t *testing.T) {
 	o := render.CrowdSecOpts{Image: "crowdsecurity/crowdsec:v1.8.2"}
 	l := render.CrowdSecLAPI(o)

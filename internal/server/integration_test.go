@@ -5926,8 +5926,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		root.must(400, "GET", "/api/crowdsec/alerts?since=2y", nil)
 
+		// The never blocked list: applied without a restart, lifts the ban.
+		root.must(422, "PUT", "/api/crowdsec", map[string]any{"allow": []string{"0.0.0.0/0"}})
+		c = root.must(200, "PUT", "/api/crowdsec", map[string]any{"allow": []string{"198.51.100.20", "192.0.2.77/24"}})
+		if get(c, "enabled") != true || fmt.Sprint(get(c, "allow")) != "[192.0.2.0/24 198.51.100.20]" {
+			t.Fatalf("allow: %v", c)
+		}
+		root.must(422, "POST", "/api/crowdsec/decisions", map[string]any{"value": "192.0.2.5"})
+		deadline = time.Now().Add(3 * time.Minute)
+		for len(root.must(200, "GET", "/api/crowdsec/decisions", nil).([]any)) != 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("the ban on an address now never blocked is still there")
+			}
+			time.Sleep(3 * time.Second)
+		}
+
 		c = root.must(200, "PUT", "/api/crowdsec", map[string]any{"enabled": false})
-		if get(c, "enabled") != false || edgeKey() != "" {
+		if get(c, "enabled") != false || edgeKey() != "" || len(get(c, "allow").([]any)) != 2 {
 			t.Fatalf("off again: %v %q", c, edgeKey())
 		}
 		if _, _, err := nc.Jobs().Info(render.CrowdSecLAPIJob, &api.QueryOptions{Namespace: render.SystemNamespace}); !isNotFound(err) {

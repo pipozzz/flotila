@@ -135,6 +135,7 @@ type crowdsecView struct {
 	*store.CrowdSec
 	EdgeImage   string   `json:"edge_image,omitempty"`
 	EdgeImageOK bool     `json:"edge_image_ok"`
+	YourAddress string   `json:"your_address,omitempty"`
 	LAPI        string   `json:"lapi,omitempty"` // address, when running
 	Healthy     bool     `json:"healthy"`
 	Error       string   `json:"error,omitempty"`
@@ -152,7 +153,7 @@ type crowdsecView struct {
 func (s *Server) getCrowdSec(w http.ResponseWriter, r *http.Request) {
 	c, err := s.store.GetCrowdSec()
 	if errors.Is(err, store.ErrNotFound) {
-		c, err = &store.CrowdSec{Community: true}, nil
+		c, err = &store.CrowdSec{Community: true, Allow: []string{}}, nil
 	}
 	if err != nil {
 		httpErr(w, 500, err)
@@ -165,6 +166,9 @@ func (s *Server) getCrowdSec(w http.ResponseWriter, r *http.Request) {
 		Name   string `json:"name"`
 		Alerts int    `json:"alerts"`
 	}{}
+	if a := s.requestAddr(r); a.IsValid() {
+		v.YourAddress = a.String()
+	}
 	v.EdgeImage = s.edgeImage(ctx)
 	v.EdgeImageOK = edgeImageOK(v.EdgeImage)
 	if !c.Enabled {
@@ -216,13 +220,50 @@ func (s *Server) getCrowdSec(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// putCrowdSec: PUT /api/crowdsec {enabled, community, enroll_key}. An
-// empty enroll_key keeps the stored one, "-" removes it.
+// normalizeCrowdSecAllow checks the addresses never blocked.
+func normalizeCrowdSecAllow(in []string) ([]string, error) {
+	list, err := normalizeAllowIPs(in)
+	if err != nil {
+		return nil, errors.New("allow" + strings.TrimPrefix(err.Error(), "allow_ips"))
+	}
+	out := []string{}
+	for _, v := range list {
+		p := netip.MustParsePrefix(v)
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("allow: %s is every address; turn CrowdSec off instead", v)
+		}
+		if p.IsSingleIP() {
+			v = p.Addr().String()
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// allowOverlap is the entry of the never blocked list that v, an address or
+// a range, shares addresses with ("": none).
+func allowOverlap(allow []string, v string) string {
+	p, err := parseAllowIP(v)
+	if err != nil {
+		return ""
+	}
+	for _, a := range allow {
+		if q, err := parseAllowIP(a); err == nil && q.Overlaps(p) {
+			return a
+		}
+	}
+	return ""
+}
+
+// putCrowdSec: PUT /api/crowdsec {enabled, community, enroll_key, allow}.
+// Omitted ones keep what is stored; an empty enroll_key does too, "-"
+// removes it.
 func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Enabled   bool   `json:"enabled"`
-		Community *bool  `json:"community"`
-		EnrollKey string `json:"enroll_key"`
+		Enabled   *bool     `json:"enabled"`
+		Community *bool     `json:"community"`
+		EnrollKey string    `json:"enroll_key"`
+		Allow     *[]string `json:"allow"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b); err != nil {
 		httpErr(w, 400, err)
@@ -232,16 +273,30 @@ func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("enroll_key: the key from the CrowdSec console (app.crowdsec.net, Security Engines, Enroll)"))
 		return
 	}
+	var allow []string
+	if b.Allow != nil {
+		var err error
+		if allow, err = normalizeCrowdSecAllow(*b.Allow); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	c, err := s.store.GetCrowdSec()
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		c = &store.CrowdSec{Community: true}
+		c = &store.CrowdSec{Community: true, Allow: []string{}}
 	case err != nil:
 		httpErr(w, 500, err)
 		return
 	}
+	if b.Enabled != nil {
+		c.Enabled = *b.Enabled
+	}
 	if b.Community != nil {
 		c.Community = *b.Community
+	}
+	if b.Allow != nil {
+		c.Allow = allow
 	}
 	switch b.EnrollKey {
 	case "":
@@ -256,7 +311,7 @@ func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	if b.Enabled {
+	if c.Enabled {
 		if img := s.edgeImage(ctx); !edgeImageOK(img) {
 			httpErr(w, 422, fmt.Errorf("the edge runs %s, which has no CrowdSec bouncer: update the edge first (deploy/install.sh, edge image 2.11-3 or newer)", img))
 			return
@@ -265,7 +320,6 @@ func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 	if c.BouncerKey == "" {
 		c.BouncerKey, c.Password = secret(), secret()
 	}
-	c.Enabled = b.Enabled
 	c.Updated, c.UpdatedBy = time.Now().UTC(), who(r).Name
 	c.EnrollKeySet = c.EnrollKey != ""
 	if err := s.store.PutCrowdSec(c); err != nil {
@@ -276,7 +330,7 @@ func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	slog.Info("crowdsec", "enabled", c.Enabled, "community", c.Community, "by", who(r).Name)
+	slog.Info("crowdsec", "enabled", c.Enabled, "community", c.Community, "allow", len(c.Allow), "by", who(r).Name)
 	s.getCrowdSec(w, r)
 }
 
@@ -309,6 +363,9 @@ func (s *Server) applyCrowdSec(c *store.CrowdSec) error {
 	}
 	if err := s.store.PutJobVar(render.SystemNamespace, render.CrowdSecLAPIJob, lapi); err != nil {
 		return fmt.Errorf("LAPI variable: %w", err)
+	}
+	if err := s.store.PutJobVar(render.SystemNamespace, render.CrowdSecAllowVar, map[string]string{"allow": strings.Join(c.Allow, "\n")}); err != nil {
+		return fmt.Errorf("allowlist variable: %w", err)
 	}
 	if err := s.store.PutJobVar(render.SystemNamespace, render.CrowdSecAgentJob, map[string]string{"AGENT_PASSWORD": c.Password}); err != nil {
 		return fmt.Errorf("agent variable: %w", err)
@@ -399,6 +456,13 @@ func (s *Server) crowdsecBan(w http.ResponseWriter, r *http.Request) {
 	} else {
 		httpErr(w, 422, errors.New("value: an IP address or a range (CIDR)"))
 		return
+	}
+	// The Local API would answer 201 and drop the decision.
+	if c, err := s.store.GetCrowdSec(); err == nil {
+		if a := allowOverlap(c.Allow, b.Value); a != "" {
+			httpErr(w, 422, fmt.Errorf("value: %s is on the never blocked list (%s); take it off first", b.Value, a))
+			return
+		}
 	}
 	if b.Duration == "" {
 		b.Duration = "24h"

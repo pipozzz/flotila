@@ -17,6 +17,7 @@ type CrowdSec struct {
 	Enabled      bool      `json:"enabled"`
 	Community    bool      `json:"community"` // Central API: share signals, get the community blocklist
 	EnrollKeySet bool      `json:"enroll_key_set"`
+	Allow        []string  `json:"allow"` // addresses and CIDRs never blocked
 	Updated      time.Time `json:"updated,omitzero"`
 	UpdatedBy    string    `json:"updated_by,omitempty"`
 
@@ -40,6 +41,9 @@ func (s *Store) GetCrowdSec() (*CrowdSec, error) {
 	}
 	c.BouncerKey, c.Password, c.EnrollKey = v.Items["bouncer_key"], v.Items["password"], v.Items["enroll_key"]
 	c.EnrollKeySet = c.EnrollKey != ""
+	if c.Allow == nil {
+		c.Allow = []string{}
+	}
 	c.Index = v.ModifyIndex
 	return &c, nil
 }
