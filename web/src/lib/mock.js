@@ -5599,7 +5599,7 @@ let edgeDNS = {
 }
 const hrs = (h) => new Date(Date.now() + h * 3600e3).toISOString()
 let crowdsec = {
-  enabled: true, community: true, enroll_key_set: false, updated: ago(86400 * 5), updated_by: 'admin',
+  enabled: true, community: true, enroll_key_set: false, allow: ['192.0.2.10'], your_address: '198.51.100.23', updated: ago(86400 * 5), updated_by: 'admin',
   edge_image: 'ghcr.io/pipozzz/flotila-caddy:2.11-3', edge_image_ok: true, lapi: '10.0.0.4:24811', healthy: true,
   agents: 2, edge_nodes: 3, collections: ['crowdsecurity/caddy', 'crowdsecurity/http-cve', 'crowdsecurity/base-http-scenarios'],
   scenarios: [{ name: 'crowdsecurity/http-probing', alerts: 14 }, { name: 'crowdsecurity/http-sensitive-files', alerts: 5 }, { name: 'crowdsecurity/http-cve-2021-41773', alerts: 1 }],
@@ -6606,7 +6606,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/crowdsec') {
     if (method === 'PUT') {
       if (body.enroll_key && body.enroll_key !== '-' && !/^[A-Za-z0-9]{10,64}$/.test(body.enroll_key)) fail(422, 'enroll_key: the key from the CrowdSec console (app.crowdsec.net, Security Engines, Enroll)')
-      crowdsec = { ...crowdsec, enabled: !!body.enabled, community: body.community ?? crowdsec.community, updated: new Date().toISOString(), updated_by: me.name,
+      crowdsec = { ...crowdsec, enabled: body.enabled ?? crowdsec.enabled, allow: body.allow ?? crowdsec.allow, community: body.community ?? crowdsec.community, updated: new Date().toISOString(), updated_by: me.name,
         enroll_key_set: body.enroll_key === '-' ? false : body.enroll_key ? true : crowdsec.enroll_key_set }
     }
     return structuredClone(crowdsec)

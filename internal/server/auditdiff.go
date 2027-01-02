@@ -67,8 +67,18 @@ var auditDiffRoutes = map[string]auditSnap{
 	"PUT /api/security/anomalies/policy": snapGet((*Server).getAnomalyPolicy, "detectors"),
 	"PUT /api/backups/repository":        snapGet((*Server).getBackupRepo, "snapshots", "snapshots_encrypted", "backups", "test"),
 	"PUT /api/scanning":                  snapGet((*Server).getScanning, "default_image", "job", "scanning", "started", "requested"),
+	"PUT /api/crowdsec":                  snapCrowdSec,
 	"PUT /api/pricing":                   snapGet((*Server).getPricing),
 	"DELETE /api/pricing":                snapGet((*Server).getPricing),
+}
+
+// snapCrowdSec: the setting without how it runs (the GET asks the Local API).
+func snapCrowdSec(s *Server, r *http.Request) (any, error) {
+	c, err := s.store.GetCrowdSec()
+	if errors.Is(err, store.ErrNotFound) {
+		return &store.CrowdSec{Community: true}, nil
+	}
+	return c, err
 }
 
 func snapApp(s *Server, r *http.Request) (any, error) {

@@ -60,6 +60,24 @@
     } catch (err) { toast(err.message, 'bad') } finally { saving = false }
   }
 
+  let allowOpen = $state(false)
+  let allowText = $state('')
+  let allowErr = $state('')
+  const entries = $derived(allowText.split(/[\s,]+/).filter(Boolean))
+  function openAllow() { allowText = (c.allow ?? []).join('\n'); allowErr = ''; allowOpen = true }
+  async function saveAllow(e) {
+    e?.preventDefault()
+    const bad = entries.find((v) => !ipRe.test(v))
+    allowErr = bad ? `${bad} is not an IP address or a range.` : ''
+    if (allowErr) return
+    saving = true
+    try {
+      c = await api.putCrowdSec({ allow: entries })
+      toast(c.enabled ? 'Saved; bans on these addresses are lifted within a minute or two' : 'Saved')
+      allowOpen = false; load()
+    } catch (err) { allowErr = err.message } finally { saving = false }
+  }
+
   let unblock = $state(null)
   let unblockOpen = $state(false)
   async function doUnblock() {
@@ -132,6 +150,14 @@
         </div>
       {/if}
 
+      <div class="card mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+        <div class="row-text">
+          <p class="text-[13px] font-medium">Never blocked</p>
+          <p class="text-[12.5px] text-muted">{#if c.allow?.length}<span class="mono break-all">{c.allow.join(' · ')}</span>{:else}No addresses. Add yours, so that working on your own apps cannot lock you out.{/if}</p>
+        </div>
+        <button type="button" class="btn-ghost border border-line" onclick={openAllow}>{c.allow?.length ? 'Edit' : 'Add addresses'}</button>
+      </div>
+
       <div class="card mt-4 overflow-x-auto">
         <table class="w-full text-left text-[13px]">
           <caption class="sr-only">Blocked addresses</caption>
@@ -202,6 +228,23 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (banOpen = false)}>Cancel</button>
     <button type="submit" form="cs-ban" class="btn-danger">Block</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={allowOpen} title="Never blocked">
+  {#snippet children()}
+    <form id="cs-allow" class="grid gap-3 text-ink" onsubmit={saveAllow} novalidate>
+      <Field label="Addresses and ranges" id="cs-allow-v" error={allowErr} hint="One per line, up to 20. CrowdSec never blocks them, whatever they do, and bans on them are lifted.">
+        <textarea id="cs-allow-v" class="input mono h-32 w-full py-2 text-[12.5px]" bind:value={allowText} placeholder={'203.0.113.7\n198.51.100.0/24'} spellcheck="false" aria-invalid={!!allowErr}></textarea>
+      </Field>
+      {#if c?.your_address && !entries.includes(c.your_address)}
+        <button type="button" class="btn-ghost justify-self-start border border-line" onclick={() => (allowText = [...entries, c.your_address].join('\n'))}><Icon name="plus" class="size-3.5" />Add my address <span class="mono">{c.your_address}</span></button>
+      {/if}
+    </form>
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (allowOpen = false)}>Cancel</button>
+    <button type="submit" form="cs-allow" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
   {/snippet}
 </Modal>
 

@@ -18,6 +18,15 @@ const (
 	CrowdSecService = "flotila-crowdsec"
 	// CrowdSecCollections are what the agents install from the hub.
 	CrowdSecCollections = "crowdsecurity/caddy crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+	// crowdsecDisabled is taken out of them again: http-admin-interface-probing
+	// bans whoever gets three 403s or 404s on paths with /admin in them, and
+	// every app here has admin pages (/ghost/api/admin/...), which answer that
+	// while they are set up. Scanners still meet http-probing and the rest.
+	crowdsecDisabled = "crowdsecurity/http-admin-interface-probing"
+	// CrowdSecAllowVar is the job of the variable with the addresses never
+	// blocked (item allow, a line each), apart from the LAPI's secrets: those
+	// are its env, and a change of them restarts it.
+	CrowdSecAllowVar = CrowdSecLAPIJob + "/lapi"
 )
 
 // CrowdSecOpts are the settings of the two jobs.
@@ -38,7 +47,9 @@ func stickyDisk(mb int) *api.EphemeralDisk {
 
 // CrowdSecLAPIJob renders the Local API: its database on the sticky
 // ephemeral disk, the bouncer key and the machine password from its
-// variable (BOUNCER_KEY_edge, AGENT_PASSWORD, optional ENROLL_KEY).
+// variable (BOUNCER_KEY_edge, AGENT_PASSWORD, optional ENROLL_KEY). The
+// addresses never blocked come as the file local/allow, which the task keeps
+// its allowlist to (crowdsecLAPIStart).
 func CrowdSecLAPI(o CrowdSecOpts) *api.Job {
 	job := api.NewServiceJob(CrowdSecLAPIJob, CrowdSecLAPIJob, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
@@ -59,11 +70,45 @@ func CrowdSecLAPI(o CrowdSecOpts) *api.Job {
 	if !o.Community {
 		t.Env["DISABLE_ONLINE_API"] = "true"
 	}
-	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(CrowdSecLAPIJob)), DestPath: ptr("secrets/lapi.env"), Envvars: ptr(true)}}
+	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	t.SetConfig("args", []string{crowdsecLAPIStart})
+	t.Templates = []*api.Template{
+		{EmbeddedTmpl: ptr(ownVar(CrowdSecLAPIJob)), DestPath: ptr("secrets/lapi.env"), Envvars: ptr(true)},
+		{EmbeddedTmpl: ptr(`{{ if nomadVarExists "nomad/jobs/` + CrowdSecAllowVar + `" }}{{ with nomadVar "nomad/jobs/` + CrowdSecAllowVar + `" }}{{ .allow }}{{ end }}{{ end }}
+`), DestPath: ptr("local/allow"), ChangeMode: ptr("noop")},
+	}
 	tg.Tasks = []*api.Task{t}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
 }
+
+// crowdsecLAPIStart runs the image's entrypoint and beside it a loop that
+// makes CrowdSec's allowlist "flotila" match local/allow: at the start (the
+// database may be new: the job moved without its disk) and after a change,
+// again until it worked. Adding an address also lifts the bans on it.
+const crowdsecLAPIStart = `sync_allow() {
+  list=$(cscli allowlists inspect flotila -o raw 2>/dev/null) || {
+    cscli allowlists create flotila -d "never blocked (flotila)" || return 1
+    list=
+  }
+  have=$(echo "$list" | tail -n +2 | cut -d, -f3)
+  add= del=
+  for v in $1; do echo "$have" | grep -qxF "$v" || add="$add $v"; done
+  for v in $have; do echo "$1" | grep -qxF "$v" || del="$del $v"; done
+  [ -z "$add" ] || cscli allowlists add flotila $add || return 1
+  [ -z "$del" ] || cscli allowlists remove flotila $del || return 1
+}
+(
+  done=unset
+  while sleep 3; do
+    want=$(cat /local/allow) || continue
+    [ "$want" = "$done" ] && continue
+    cscli lapi status >/dev/null 2>&1 || continue
+    sync_allow "$want" && done=$want && echo "flotila: the list of addresses never blocked is applied"
+  done
+) &
+exec /bin/bash /docker_start.sh
+`
 
 // CrowdSecAgent renders the agents: one per edge node, reading the access
 // log lines of the edge's Caddy containers (names caddy-<alloc>) through
@@ -103,7 +148,7 @@ func crowdsecAgentGroup(o CrowdSecOpts, viaVolume bool) *api.TaskGroup {
 		binds = append([]string{"/var/run/docker.sock:/var/run/docker.sock:ro"}, binds...)
 	}
 	t.SetConfig("volumes", binds)
-	t.Env = map[string]string{"DISABLE_LOCAL_API": "true", "AGENT_USERNAME": "flotila", "COLLECTIONS": CrowdSecCollections}
+	t.Env = map[string]string{"DISABLE_LOCAL_API": "true", "AGENT_USERNAME": "flotila", "COLLECTIONS": CrowdSecCollections, "DISABLE_SCENARIOS": crowdsecDisabled}
 	// Never start the agent without the Local API's address: it would
 	// dial 0.0.0.0:8080 and exit 1. While the LAPI is gone from Consul
 	// (it moves), the template renders no URL and restarts the task; the
