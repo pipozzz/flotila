@@ -98,6 +98,12 @@ test('view options survive a blocked storage', () => {
   const broken = { getItem() { throw new Error('x') }, setItem() { throw new Error('x') } }
   saveView({ wrap: true, time: 'relative' }, broken)
   assert.deepEqual(loadView(broken), { wrap: false, time: 'absolute' })
+  // A phone wraps lines until the user chooses otherwise.
+  const fresh = { getItem: () => null }
+  assert.equal(loadView(fresh, true).wrap, true)
+  assert.equal(loadView(fresh, false).wrap, false)
+  saveView({ wrap: false, time: 'absolute' }, store)
+  assert.equal(loadView(store, true).wrap, false)
 })
 
 test('plain text with a leading timestamp', () => {

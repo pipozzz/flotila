@@ -75,27 +75,29 @@
   {:else if !m}
     <div class="h-24 animate-pulse bg-surface-2/50"></div>
   {:else}
-    <table class="w-full text-[12.5px]">
-      <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Member</th><th scope="col">Node</th><th scope="col">Role</th><th scope="col">Lag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-      <tbody class="divide-y divide-line">
-        {#each m.members as x (x.member)}
-          {@const s = roleOf(x)}
-          <tr>
-            <td class="px-5 py-2"><span class="mono">{x.group}</span>{#if x.alloc}<span class="mono ml-2 text-faint">{x.alloc}</span>{/if}</td>
-            <td class="mono px-5 py-2 text-muted">{x.node || '–'}</td>
-            <td class="px-5 py-2"><span class="inline-flex items-center gap-1.5 {s.h === 'ok' ? 'text-ok' : s.h === 'warn' ? 'text-warn' : 'text-faint'}"><Icon name={x.role === 'primary' ? 'db' : s.h === 'warn' ? 'alert' : s.h === 'ok' ? 'check' : 'clock'} class="size-3.5" />{s.t}</span>
-              {#if x.error}<span class="block text-[11.5px] text-faint">{x.error}</span>{/if}</td>
-            <td class="mono px-5 py-2 text-muted">{x.role === 'replica' ? `${pg ? `${bytes(x.lag_bytes ?? 0)} · ` : ''}${(x.lag_seconds ?? 0).toFixed(1)} s` : ''}</td>
-            <td class="px-5 py-2 text-right">
-              {#if can.admin(id) && !x.primary}
-                <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} onclick={() => { pick = { what: 'resync', member: x.member }; open = true }}><Icon name="rotate" class="size-3.5" />Resync</button>
-                <button type="button" class="btn-outline h-7 text-[12px]" disabled={busy} onclick={() => { pick = { what: 'promote', member: x.member }; open = true }}><Icon name="rocket" class="size-3.5" />Promote</button>
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="overflow-x-auto">
+      <table class="w-full text-[12.5px]">
+        <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Member</th><th scope="col">Node</th><th scope="col">Role</th><th scope="col">Lag</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody class="divide-y divide-line">
+          {#each m.members as x (x.member)}
+            {@const s = roleOf(x)}
+            <tr>
+              <td class="px-5 py-2"><span class="mono">{x.group}</span>{#if x.alloc}<span class="mono ml-2 text-faint">{x.alloc}</span>{/if}</td>
+              <td class="mono whitespace-nowrap px-5 py-2 text-muted">{x.node || '–'}</td>
+              <td class="px-5 py-2"><span class="inline-flex items-center gap-1.5 {s.h === 'ok' ? 'text-ok' : s.h === 'warn' ? 'text-warn' : 'text-faint'}"><Icon name={x.role === 'primary' ? 'db' : s.h === 'warn' ? 'alert' : s.h === 'ok' ? 'check' : 'clock'} class="size-3.5" />{s.t}</span>
+                {#if x.error}<span class="block text-[11.5px] text-faint">{x.error}</span>{/if}</td>
+              <td class="mono whitespace-nowrap px-5 py-2 text-muted">{x.role === 'replica' ? `${pg ? `${bytes(x.lag_bytes ?? 0)} · ` : ''}${(x.lag_seconds ?? 0).toFixed(1)} s` : ''}</td>
+              <td class="whitespace-nowrap px-5 py-2 text-right">
+                {#if can.admin(id) && !x.primary}
+                  <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} onclick={() => { pick = { what: 'resync', member: x.member }; open = true }}><Icon name="rotate" class="size-3.5" />Resync</button>
+                  <button type="button" class="btn-outline h-7 text-[12px]" disabled={busy} onclick={() => { pick = { what: 'promote', member: x.member }; open = true }}><Icon name="rocket" class="size-3.5" />Promote</button>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </section>
 

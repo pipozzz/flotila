@@ -181,9 +181,9 @@
         {@const r = roleOf(u.role)}
         {@const self = u.name === session.me.name}
         <li>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 md:grid md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_minmax(0,11rem)_auto]">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 lg:grid lg:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_minmax(0,11rem)_auto]">
             <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/80 to-info/80 text-[14px] font-semibold text-accent-ink">{u.name[0]?.toUpperCase()}</span>
-            <div class="min-w-0 flex-1 basis-48 md:basis-auto">
+            <div class="min-w-0 flex-1 basis-48 lg:basis-auto">
               <p class="flex items-center gap-2 text-[14px] font-medium {u.disabled ? 'text-faint line-through' : ''}">{u.name}{#if self}<span class="chip !text-[10.5px] no-underline">you</span>{/if}
                 {#if u.disabled}<span class="chip !text-[10.5px] text-bad">disabled</span>{/if}
                 {#if u.scim}<span class="chip !text-[10.5px]" title="Managed by SCIM from {provOf(u.scim)?.title || u.scim}">SCIM</span>{/if}

@@ -209,9 +209,9 @@
       <MissingComponent what="central logs and the log collector" />
     </div>
   {:else}
-    <form class="card mt-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" onsubmit={search}>
+    <form class="card mt-6 grid grid-cols-2 gap-3 p-4 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" onsubmit={search}>
       {#if can.admin()}
-        <label class="grid gap-1 text-[12px] text-muted">Logs of
+        <label class="grid gap-1 text-[12px] text-muted max-sm:col-span-2">Logs of
           <select class="input" bind:value={f.scope}>
             <option value="apps">Apps and databases</option><option value="platform">Platform (flotila, edge, builds…)</option><option value="all">Everything</option>
           </select>
@@ -240,13 +240,13 @@
           <option value="">Any</option><option value="error">Errors</option><option value="warn">Warnings and errors</option><option value="info">Info and worse</option>
         </select>
       </label>
-      <label class="grid gap-1 text-[12px] text-muted sm:col-span-2">Text
-        <input class="input" bind:value={f.q} placeholder="contains, any case" maxlength="200" />
-      </label>
       <label class="grid gap-1 text-[12px] text-muted">Time
         <select class="input" bind:value={f.range} disabled={live}>
           {#each [['15m', 'Last 15 min'], ['1h', 'Last hour'], ['6h', 'Last 6 hours'], ['24h', 'Last day'], ['7d', 'Last 7 days']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
         </select>
+      </label>
+      <label class="grid gap-1 text-[12px] text-muted col-span-2">Text
+        <input class="input" bind:value={f.q} placeholder="contains, any case" maxlength="200" />
       </label>
       <div class="flex items-end gap-2">
         <button type="submit" class="btn-primary" disabled={loading}><Icon name="search" class="size-3.5" />Search</button>
@@ -297,7 +297,7 @@
           {@const hit = !!f.at && e.time === f.at}
           <LogLine line={e.line} time={e.time} {wrap} {timeMode} {now} highlight={hit} id={hit && !entries.slice(0, i).some((x) => x.time === f.at) ? 'log-at' : undefined}>
             {#snippet meta()}
-              <button type="button" class="shrink-0 text-left font-mono text-info hover:underline" title="Only this {e.app ? 'app' : 'job'}"
+              <button type="button" class="shrink-0 text-left font-mono text-info hover:underline max-sm:min-w-0 max-sm:flex-1 max-sm:truncate" title="Only this {e.app ? 'app' : 'job'}"
                 onclick={() => e.app ? (f.project = e.project, f.environment = e.environment, only('app', e.app)) : null}>{where(e)}{e.service && e.service !== e.app ? `·${e.service}` : ''}</button>
               {#if e.trace_id}<a class="shrink-0 font-sans text-[11.5px] text-info hover:underline" href={href.traces({ trace: e.trace_id })} title="Trace {e.trace_id}">trace</a>{/if}
             {/snippet}

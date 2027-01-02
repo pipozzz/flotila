@@ -35,22 +35,24 @@
   {:else if !d.apps.length}
     <p class="px-5 py-6 text-[13px] text-faint">No requests in this range.</p>
   {:else}
-    <table class="w-full text-[13px]">
-      <thead><tr class="text-left text-[11.5px] text-faint"><th class="px-5 py-2 font-medium">App</th><th class="px-3 py-2 text-right font-medium">Requests</th><th class="px-3 py-2 text-right font-medium">5xx</th><th class="px-3 py-2 text-right font-medium">p95</th><th class="px-5 py-2 text-right font-medium">Sent</th></tr></thead>
-      <tbody>
-        {#each d.apps as a (a.app)}
-          <tr class="border-t border-line/60">
-            <td class="max-w-0 px-5 py-2">
-              <a class="truncate text-accent hover:underline" href={href.app(a.app, 'traffic')}>{name(a.app)}</a>
-              <div class="mt-1 h-1 rounded-full bg-surface-2"><div class="h-1 rounded-full bg-accent/60" style="width:{Math.max(1, (a.requests / peak) * 100)}%"></div></div>
-            </td>
-            <td class="px-3 py-2 text-right tabular-nums">{n(a.requests)}</td>
-            <td class="px-3 py-2 text-right tabular-nums {a.status_5xx ? 'text-bad' : 'text-faint'}">{a.status_5xx ? n(a.status_5xx) : '–'}</td>
-            <td class="px-3 py-2 text-right tabular-nums">{a.p95_ms >= 1000 ? `${(a.p95_ms / 1000).toFixed(2)} s` : `${Math.round(a.p95_ms)} ms`}</td>
-            <td class="px-5 py-2 text-right tabular-nums">{bytes(a.bytes)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="overflow-x-auto">
+      <table class="w-full text-[13px]">
+        <thead><tr class="text-left text-[11.5px] text-faint"><th class="px-5 py-2 font-medium">App</th><th class="px-3 py-2 text-right font-medium">Requests</th><th class="px-3 py-2 text-right font-medium">5xx</th><th class="px-3 py-2 text-right font-medium">p95</th><th class="px-5 py-2 text-right font-medium">Sent</th></tr></thead>
+        <tbody>
+          {#each d.apps as a (a.app)}
+            <tr class="border-t border-line/60">
+              <td class="max-w-0 px-5 py-2">
+                <a class="truncate text-accent hover:underline" href={href.app(a.app, 'traffic')}>{name(a.app)}</a>
+                <div class="mt-1 h-1 rounded-full bg-surface-2"><div class="h-1 rounded-full bg-accent/60" style="width:{Math.max(1, (a.requests / peak) * 100)}%"></div></div>
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">{n(a.requests)}</td>
+              <td class="px-3 py-2 text-right tabular-nums {a.status_5xx ? 'text-bad' : 'text-faint'}">{a.status_5xx ? n(a.status_5xx) : '–'}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{a.p95_ms >= 1000 ? `${(a.p95_ms / 1000).toFixed(2)} s` : `${Math.round(a.p95_ms)} ms`}</td>
+              <td class="px-5 py-2 text-right tabular-nums">{bytes(a.bytes)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </section>

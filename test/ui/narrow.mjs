@@ -4,7 +4,8 @@
 // run when the document scrolls sideways: something wider than the screen
 // that is not inside its own horizontally scrolling box (a table wrapper,
 // a code block, a tab bar). The offending elements are named so the fix is
-// easy to find. The app and database pages are checked with each of their
+// easy to find. So does a control or a table column cut off where nothing
+// scrolls, and a table cell squeezed into a few letters a line. The app and database pages are checked with each of their
 // tabs, and the main dialogs must fill the screen.
 //
 //   (cd web && npm ci && npm run build) && node test/ui/narrow.mjs
@@ -215,6 +216,34 @@ const slivers = `(() => {
   return out
 })()`
 
+// Cut off: a control or a table column past the edge of a box that hides
+// what does not fit (overflow hidden) with no scrolling box in between:
+// nobody can reach it. Then table cells squeezed so much that their words
+// break into letters. Visually hidden elements are left out.
+const cutOff = `(() => {
+  const out = new Set()
+  const name = (el) => (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().replace(/\\s+/g, ' ').slice(0, 30)
+  for (const el of document.querySelectorAll('main button, main a[href], main input, main select, main th, main td')) {
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2 || el.closest('.sr-only')) continue
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const st = getComputedStyle(p), o = st.overflowX
+      if (o === 'auto' || o === 'scroll') break
+      if ((o === 'hidden' || o === 'clip') && st.textOverflow !== 'ellipsis' && r.right > p.getBoundingClientRect().right + 4) { out.add('cut off: ' + el.tagName.toLowerCase() + ' "' + name(el) + '"'); break }
+    }
+  }
+  for (const el of document.querySelectorAll('main td, main td *')) {
+    for (const n of el.childNodes) {
+      const text = n.nodeType === 3 ? n.textContent.trim() : ''
+      if (text.length < 4) continue
+      const range = document.createRange(); range.selectNodeContents(n)
+      const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size
+      if (lines >= 3 && text.length / lines < 4) out.add('squeezed cell: "' + text.slice(0, 30) + '" in ' + lines + ' lines')
+    }
+  }
+  return [...out]
+})()`
+
 // Touch targets: visible controls smaller than 44 × 44 px (inline links in
 // running text are exempt, as WCAG 2.5.5 allows).
 const targets = `(() => {
@@ -294,8 +323,8 @@ try {
     if (r.scroll > r.width + 1 || r.bad.length) {
       fail(pg.name, `page ${r.scroll} px wide at ${r.width}: ${r.bad.join('; ') || '(no element found)'}`)
     } else {
-      const thin = await js(slivers)
-      if (thin.length) fail(pg.name, `squeezed text: ${thin.slice(0, 4).join('; ')}`)
+      const thin = [...await js(slivers), ...await js(cutOff)]
+      if (thin.length) fail(pg.name, `squeezed or cut off: ${thin.slice(0, 6).join('; ')}`)
       else console.log(`ok   ${pg.name}`)
     }
     if (opt.shots) {

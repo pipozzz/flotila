@@ -112,25 +112,27 @@
           {#if tb.note}<span class="text-[11.5px] text-faint">{tb.note}</span>{/if}
         </div>
         {#if tb.rows.length}
-          <table class="w-full text-[12.5px]">
-            <thead><tr class="text-left text-[11.5px] text-faint"><th class="px-4 py-1.5 font-medium">{tb.col}</th>{#if tb.errors}<th class="px-2 py-1.5 text-right font-medium">5xx</th>{/if}<th class="px-4 py-1.5 text-right font-medium">Requests</th></tr></thead>
-            <tbody>
-              {#each tb.rows as r (r.key)}
-                {@const share = v.totals.requests ? r.count / v.totals.requests : 0}
-                <tr class="border-t border-line/60">
-                  <td class="max-w-0 px-4 py-1.5">
-                    <div class="flex items-center gap-2">
-                      <span class="truncate {tb.mono ? 'mono' : ''}" title={r.key}>{r.key || '(none)'}</span>
-                      {#if tb.bot && r.bot}<span class="chip shrink-0 text-[10.5px]">bot</span>{/if}
-                    </div>
-                    <div class="mt-1 h-1 rounded-full bg-surface-2"><div class="h-1 rounded-full bg-accent/60" style="width:{Math.max(1, share * 100)}%"></div></div>
-                  </td>
-                  {#if tb.errors}<td class="px-2 py-1.5 text-right tabular-nums {r.errors ? 'text-bad' : 'text-faint'}">{r.errors ? n(r.errors) : '–'}</td>{/if}
-                  <td class="px-4 py-1.5 text-right tabular-nums" title={pct(r.count, v.totals.requests)}>{n(r.count)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[12.5px]">
+              <thead><tr class="text-left text-[11.5px] text-faint"><th class="px-4 py-1.5 font-medium">{tb.col}</th>{#if tb.errors}<th class="px-2 py-1.5 text-right font-medium">5xx</th>{/if}<th class="px-4 py-1.5 text-right font-medium">Requests</th></tr></thead>
+              <tbody>
+                {#each tb.rows as r (r.key)}
+                  {@const share = v.totals.requests ? r.count / v.totals.requests : 0}
+                  <tr class="border-t border-line/60">
+                    <td class="max-w-0 px-4 py-1.5">
+                      <div class="flex items-center gap-2">
+                        <span class="truncate {tb.mono ? 'mono' : ''}" title={r.key}>{r.key || '(none)'}</span>
+                        {#if tb.bot && r.bot}<span class="chip shrink-0 text-[10.5px]">bot</span>{/if}
+                      </div>
+                      <div class="mt-1 h-1 rounded-full bg-surface-2"><div class="h-1 rounded-full bg-accent/60" style="width:{Math.max(1, share * 100)}%"></div></div>
+                    </td>
+                    {#if tb.errors}<td class="px-2 py-1.5 text-right tabular-nums {r.errors ? 'text-bad' : 'text-faint'}">{r.errors ? n(r.errors) : '–'}</td>{/if}
+                    <td class="px-4 py-1.5 text-right tabular-nums" title={pct(r.count, v.totals.requests)}>{n(r.count)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
         {:else}
           <p class="px-4 py-6 text-center text-[12px] text-faint">Nothing in this range.</p>
         {/if}

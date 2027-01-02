@@ -5,7 +5,7 @@
 
   let { level = $bindable(''), wrap = $bindable(false), time = $bindable('absolute'), showTime = true, showLevel = true, idp = 'lv', dense = false } = $props()
   const ctl = $derived(dense ? 'h-8 rounded-lg border border-line bg-surface px-2 text-[13px]' : 'h-7 rounded-md border border-line bg-surface px-1.5 text-[12px]')
-  $effect(() => saveView({ wrap, time }))
+  const save = () => saveView({ wrap, time })
 </script>
 
 <div class="inline-flex flex-wrap items-center gap-2">
@@ -21,7 +21,7 @@
   {/if}
   {#if showTime}
     <button type="button" class="btn-ghost {dense ? '' : 'h-7 px-2 text-[12px]'}" aria-pressed={time === 'relative'} title="Show times relative to now"
-      onclick={() => (time = time === 'relative' ? 'absolute' : 'relative')}>Relative times</button>
+      onclick={() => { time = time === 'relative' ? 'absolute' : 'relative'; save() }}>Relative times</button>
   {/if}
-  <button type="button" class="btn-ghost {dense ? '' : 'h-7 px-2 text-[12px]'}" aria-pressed={wrap} onclick={() => (wrap = !wrap)}>Wrap</button>
+  <button type="button" class="btn-ghost {dense ? '' : 'h-7 px-2 text-[12px]'}" aria-pressed={wrap} onclick={() => { wrap = !wrap; save() }}>Wrap</button>
 </div>
