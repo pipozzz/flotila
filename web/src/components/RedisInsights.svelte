@@ -126,28 +126,32 @@
         </div>
       </div>
       {#if !(d.keyspace ?? []).length}<p class="px-5 py-4 text-[13px] text-muted">No keys.</p>{:else}
-        <table class="w-full text-[12.5px]">
-          <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Database</th><th class="px-3 py-2 text-right font-medium">Keys</th><th class="px-3 py-2 text-right font-medium">With a TTL</th><th class="px-5 py-2 text-right font-medium">Average TTL</th></tr></thead>
-          <tbody>
-            {#each d.keyspace as k (k.db)}
-              <tr class="border-t border-line"><td class="mono px-5 py-2">db {k.db}</td><td class="px-3 py-2 text-right tabular-nums">{num(k.keys)}</td><td class="px-3 py-2 text-right tabular-nums">{num(k.expires)}</td><td class="px-5 py-2 text-right tabular-nums">{k.avg_ttl_ms ? secs(Math.round(k.avg_ttl_ms / 1000)) : '—'}</td></tr>
-            {/each}
-          </tbody>
-        </table>
+        <div class="overflow-x-auto">
+          <table class="w-full text-[12.5px]">
+            <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Database</th><th class="px-3 py-2 text-right font-medium">Keys</th><th class="px-3 py-2 text-right font-medium">With a TTL</th><th class="px-5 py-2 text-right font-medium">Average TTL</th></tr></thead>
+            <tbody>
+              {#each d.keyspace as k (k.db)}
+                <tr class="border-t border-line"><td class="mono px-5 py-2">db {k.db}</td><td class="px-3 py-2 text-right tabular-nums">{num(k.keys)}</td><td class="px-3 py-2 text-right tabular-nums">{num(k.expires)}</td><td class="px-5 py-2 text-right tabular-nums">{k.avg_ttl_ms ? secs(Math.round(k.avg_ttl_ms / 1000)) : '—'}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       {/if}
       {#if scan}
         <div class="border-t border-line px-5 py-3 text-[12px] text-muted">
           Biggest keys of db {scan.db}: {num(scan.scanned)} of {num(scan.total)} keys measured in {scan.ms} ms{scan.sampled ? ' — a sample: the scan stops after 2 seconds or 20,000 keys, so bigger keys may exist.' : ', all of them.'}
         </div>
         {#if !scan.keys.length}<p class="px-5 pb-4 text-[13px] text-muted">No keys.</p>{:else}
-          <table class="w-full text-[12.5px]">
-            <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Key</th><th class="px-3 py-2 font-medium">Type</th><th class="px-3 py-2 text-right font-medium">TTL</th><th class="px-5 py-2 text-right font-medium">Memory</th></tr></thead>
-            <tbody>
-              {#each scan.keys as k (k.key)}
-                <tr class="border-t border-line"><td class="mono max-w-[60ch] px-5 py-2"><span class="line-clamp-1 break-all" title={k.key}>{k.key}</span></td><td class="px-3 py-2 text-muted">{k.type}</td><td class="px-3 py-2 text-right tabular-nums">{ttl(k.ttl_ms)}</td><td class="px-5 py-2 text-right tabular-nums">{bytes(k.bytes)}</td></tr>
-              {/each}
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[12.5px]">
+              <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Key</th><th class="px-3 py-2 font-medium">Type</th><th class="px-3 py-2 text-right font-medium">TTL</th><th class="px-5 py-2 text-right font-medium">Memory</th></tr></thead>
+              <tbody>
+                {#each scan.keys as k (k.key)}
+                  <tr class="border-t border-line"><td class="mono max-w-[60ch] px-5 py-2"><span class="line-clamp-1 break-all" title={k.key}>{k.key}</span></td><td class="px-3 py-2 text-muted">{k.type}</td><td class="px-3 py-2 text-right tabular-nums">{ttl(k.ttl_ms)}</td><td class="px-5 py-2 text-right tabular-nums">{bytes(k.bytes)}</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
         {/if}
       {/if}
     </section>

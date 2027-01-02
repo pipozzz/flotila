@@ -219,9 +219,10 @@ export function preview(fields, max = 4) {
 }
 
 // Viewer options kept per browser (wrap, time mode, level); never needed.
-const KEY = 'flotila.logview'
-export function loadView(store = globalThis.localStorage) {
-  try { const v = JSON.parse(store?.getItem(KEY) ?? '{}'); return { wrap: !!v.wrap, time: v.time === 'relative' ? 'relative' : 'absolute' } } catch { return { wrap: false, time: 'absolute' } }
+const KEY = 'flotila.logview2' // saved only when the user changes one
+// Until the user chooses, lines wrap on a phone: a cut line shows nothing there.
+export function loadView(store = globalThis.localStorage, narrow = !!globalThis.matchMedia?.('(width < 40rem)').matches) {
+  try { const v = JSON.parse(store?.getItem(KEY) ?? '{}'); return { wrap: v.wrap == null ? narrow : !!v.wrap, time: v.time === 'relative' ? 'relative' : 'absolute' } } catch { return { wrap: narrow, time: 'absolute' } }
 }
 export function saveView(v, store = globalThis.localStorage) {
   try { store?.setItem(KEY, JSON.stringify({ wrap: !!v.wrap, time: v.time })) } catch {}

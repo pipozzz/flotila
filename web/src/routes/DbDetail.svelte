@@ -314,10 +314,12 @@
       {#if u.tables?.length}
         <details class="border-t border-line px-5 py-2.5 text-[12.5px]" open={u.status === 'failed'}>
           <summary class="cursor-pointer text-muted">{u.tables.length} tables checked{u.tables.some((t) => t.source !== t.target) ? ` · ${u.tables.filter((t) => t.source !== t.target).length} differ` : ' · row counts match'}</summary>
-          <table class="mt-2 w-full max-w-xl text-left">
-            <thead><tr class="text-faint"><th class="py-1 font-medium">Table</th><th class="py-1 text-right font-medium">{src.name}</th><th class="py-1 text-right font-medium">{detail.addon.name}</th></tr></thead>
-            <tbody>{#each u.tables as t (t.name)}<tr class={t.source !== t.target ? 'text-bad' : ''}><td class="mono py-0.5">{t.name}</td><td class="mono py-0.5 text-right">{t.source < 0 ? '–' : t.source}</td><td class="mono py-0.5 text-right">{t.target < 0 ? '–' : t.target}</td></tr>{/each}</tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="mt-2 w-full max-w-xl text-left">
+              <thead><tr class="text-faint"><th class="py-1 font-medium">Table</th><th class="py-1 text-right font-medium">{src.name}</th><th class="py-1 text-right font-medium">{detail.addon.name}</th></tr></thead>
+              <tbody>{#each u.tables as t (t.name)}<tr class={t.source !== t.target ? 'text-bad' : ''}><td class="mono py-0.5">{t.name}</td><td class="mono py-0.5 text-right">{t.source < 0 ? '–' : t.source}</td><td class="mono py-0.5 text-right">{t.target < 0 ? '–' : t.target}</td></tr>{/each}</tbody>
+            </table>
+          </div>
         </details>
       {/if}
       {#if u.status === 'ready'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Check passed. Point the apps here below; {src.name} keeps running until you delete it.</p>{/if}
@@ -440,19 +442,21 @@
             {/if}
           </div>
           {#if allocs.filter((a) => a.status !== 'complete').length}
-            <table class="w-full text-[12.5px]">
-              <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
-              <tbody class="divide-y divide-line">
-                {#each allocs.filter((a) => a.status !== 'complete') as a (a.id)}
-                  <tr>
-                    <td class="mono px-5 py-2">{a.id}{#if detail?.addon?.replicas || detail?.addon?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
-                    <td class="mono px-5 py-2 text-muted">{a.node}</td>
-                    <td class="px-5 py-2"><Health health={instanceHealth(a)} /></td>
-                    <td class="mono px-5 py-2 text-muted">v{a.version}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+            <div class="overflow-x-auto">
+              <table class="w-full text-[12.5px]">
+                <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
+                <tbody class="divide-y divide-line">
+                  {#each allocs.filter((a) => a.status !== 'complete') as a (a.id)}
+                    <tr>
+                      <td class="mono px-5 py-2">{a.id}{#if detail?.addon?.replicas || detail?.addon?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
+                      <td class="mono px-5 py-2 text-muted">{a.node}</td>
+                      <td class="px-5 py-2"><Health health={instanceHealth(a)} /></td>
+                      <td class="mono px-5 py-2 text-muted">v{a.version}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
           {:else}
             <p class="px-5 py-4 text-[13px] text-faint">Not running.</p>
           {/if}

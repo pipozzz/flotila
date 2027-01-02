@@ -26,8 +26,8 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Inbox</span>
   </nav>
-  <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="row-text">
+  <div class="mt-3 flex items-center gap-3">
+    <div class="min-w-0 flex-1">
       <h1 class="inline text-[26px] font-semibold tracking-tight">Inbox</h1>
       <HelpLink class="ml-1" key="page.inbox" />
     </div>

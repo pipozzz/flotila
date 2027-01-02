@@ -134,7 +134,7 @@
                 <span class="block text-[11.5px] text-faint">{plural(s.count, 'instance')}{s.autoscaled ? ', autoscaled' : ''}{#if s.oom_kills}{' '}· <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
               </td>
               {#each [[s.cpu, false], [s.memory, true]] as [x, mem], i (i)}
-                <td class="px-3 py-2 tabular-nums">
+                <td class="px-3 py-2 tabular-nums max-sm:min-w-36">
                   {#if x.suggested !== x.reserved}
                     <span class="text-faint line-through">{fmt(x.reserved, mem)}</span> → <span class={tone[x.verdict]}>{fmt(x.suggested, mem)}</span>
                   {:else}{fmt(x.reserved, mem)}{/if}

@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.120.0] - 2027-01-02
+
+flotila on a phone: logs you can read, and no button or column cut off.
+CrowdSec gets addresses it never blocks.
+
+### Breaking / action needed
+
+- Nothing to do. CrowdSec's Local API and agents restart once after the
+  upgrade. The log views forget a saved *Wrap* and *Relative times* once.
+
 ### Added
 
 - **Never blocked** on Edge → CrowdSec: addresses and ranges CrowdSec leaves
@@ -22,7 +32,23 @@ the full text with links to the docs.
 
 - CrowdSec no longer bans an address for a few 403 or 404 answers on admin
   pages (`http-admin-interface-probing`): setting up an app's own admin page
-  did that. The Local API and the agents restart once after the upgrade.
+  did that.
+- Logs on a phone: the message has the full width under its time and level
+  and wraps until you turn *Wrap* off; the filters of the log search sit two
+  in a row, and a line's source and buttons no longer take a line of their
+  own.
+- On a phone, the unread count sits on the bell and *Mark all read* next to
+  the title of the Inbox.
+
+### Fixed
+
+- On a phone, *Promote* and *Resync* of a database replica, *Delete* of a
+  build image, *Revoke* of an API token and *Remove* of a sign-in provider
+  were cut off with no way to reach them. Sixteen tables (replicas,
+  instances, volume sizes, insights, traffic and others) now scroll
+  sideways inside their card.
+- Table columns no longer shrink to a few letters a line, and the users list
+  and the *Columns* menu fit a tablet.
 
 ## [0.119.0] - 2027-01-01
 

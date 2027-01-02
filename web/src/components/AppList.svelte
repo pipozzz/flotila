@@ -188,7 +188,7 @@
     </select>
     <details class="relative" bind:this={colsBox} onkeydown={(e) => { if (e.key === 'Escape' && colsBox.open) { colsBox.open = false; colsBox.querySelector('summary')?.focus() } }}>
       <summary class="btn-ghost h-8 cursor-pointer list-none text-[13px] [&::-webkit-details-marker]:hidden"><Icon name="eye" class="size-3.5" />Columns</summary>
-      <fieldset class="absolute left-0 z-20 mt-1 grid w-56 max-sm:fixed max-sm:inset-x-4 max-sm:w-auto gap-1 rounded-lg border border-line bg-surface p-2 shadow-lg">
+      <fieldset class="absolute left-0 z-20 mt-1 grid w-56 md:max-lg:left-auto md:max-lg:right-0 max-sm:fixed max-sm:inset-x-4 max-sm:w-auto gap-1 rounded-lg border border-line bg-surface p-2 shadow-lg">
         <legend class="sr-only">Columns to show</legend>
         {#each COLUMNS as c (c.key)}
           <label class="flex items-center gap-2 rounded px-1.5 py-1 text-[13px] hover:bg-surface-2" title={c.title}>
