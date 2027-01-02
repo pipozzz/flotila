@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.121.0] - 2027-01-02
+
+A shorter app form: on a phone the page for editing an app with four cron
+jobs is about half as long.
+
+### Breaking / action needed
+
+- Nothing.
+
+### Changed
+
+- The app form: cron jobs fold like services. A saved one shows its schedule
+  and command on one line; one with an error opens by itself when you save.
+- The app form: the four sources and the backup choices sit two by two,
+  add-ons you have not linked sit side by side on a wider screen, and the
+  text above the environment variables is two sentences. *Insert reference*
+  lists what a value can take from other apps, databases and secret stores.
+
 ## [0.120.0] - 2027-01-02
 
 flotila on a phone: logs you can read, and no button or column cut off.

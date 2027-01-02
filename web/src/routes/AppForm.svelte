@@ -442,7 +442,9 @@
     { key: 'blue_green', label: 'Blue-green', help: 'A full set of new instances, reachable with the canary header or cookie; promote switches all traffic at once.' },
   ]
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
+  // open: a saved entry starts folded (its schedule and command on one line).
   const cronRow = (c = {}) => ({
+    open: !c.command,
     key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
     command: formatCommand(c.command), entrypoint: formatCommand(c.entrypoint), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
     max_duration: c.max_duration ?? '', grace: c.grace ?? '',
@@ -1127,6 +1129,7 @@
         for (const g of svcGroups) if (groupErr(i, g.key)) { s.open = true; s.grp[g.key] = true }
         if (errors[`s${i}.name`] || errors[`s${i}.port`] || errors[`s${i}.tcp`] || errors[`s${i}.udp`] || errors[`s${i}.count`]) s.open = true
       })
+      cron.forEach((c, i) => { if (Object.keys(errors).some((k) => k.startsWith(`c${i}.`))) c.open = true })
       if (errors.buildArgs || errors.buildSecrets) srcOpen.build = true
       tick().then(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"], .text-bad[id$="-err"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
       return
@@ -1502,7 +1505,7 @@
         <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
         <div class="mt-5 grid gap-5">
           {#if editing}{@render nameField()}{/if}
-          <Choice label="Deploy from" bind:value={mode} options={[
+          <Choice label="Deploy from" pairs bind:value={mode} options={[
             { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
             { value: 'git', title: 'Git repository', sub: ghConnected.length ? 'Builds on every push' : 'BuildKit build, webhook', icon: 'branch' },
             { value: 'upload', title: 'Local directory', sub: 'flotila deploy -dir', icon: 'upload' },
@@ -2798,15 +2801,23 @@
         </div>
         <div class="mt-4 space-y-4">
           {#each cron as c, i (c.key)}
-            <article class="card animate-rise p-5">
-              <div class="flex items-center gap-3">
-                <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {c.on ? 'text-accent' : 'text-faint'}"><Icon name="clock" /></span>
-                <span class="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{c.name || 'new cron job'}</span>
-                <Toggle bind:checked={c.on} label="Run on schedule" />
-                <span class="w-16 text-[12.5px] text-muted">{c.on ? 'On' : 'Suspended'}</span>
+            <article class="card animate-rise">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5">
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left max-sm:basis-full" aria-expanded={c.open} onclick={() => (c.open = !c.open)}>
+                  <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 {c.on ? 'text-accent' : 'text-faint'}"><Icon name="clock" /></span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-[14.5px] font-semibold">{c.name || 'new cron job'}</span>
+                    {#if !c.open}<span class="mono block truncate text-[12px] text-faint">{c.schedule || `after ${c.after.map((x) => x.entry).join(', ')}`} · {c.command}</span>{/if}
+                  </span>
+                  {#if tried && Object.keys(errors).some((k) => k.startsWith(`c${i}.`))}<span class="ml-1 size-1.5 shrink-0 rounded-full bg-bad" role="img" aria-label="has errors"></span>{/if}
+                  <span class="ml-auto text-faint transition-transform {c.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
+                </button>
+                <Toggle bind:checked={c.on} label="Run {c.name || 'the cron job'} on schedule" />
+                <span class="w-16 text-[12.5px] text-muted max-sm:flex-1">{c.on ? 'On' : 'Suspended'}</span>
                 <button type="button" class="btn-ghost size-8 px-0 hover:!text-bad" aria-label="Remove cron job {c.name}" onclick={() => cron.splice(i, 1)}><Icon name="x" /></button>
               </div>
-              <div class="mt-4 grid gap-5 sm:grid-cols-2">
+              {#if c.open}
+              <div class="grid gap-5 border-t border-line p-5 sm:grid-cols-2">
                 <Field label="Name" id="c{c.key}-name" error={err(`c${i}.name`)}>
                   <input id="c{c.key}-name" class="input mono" bind:value={c.name} maxlength="30" placeholder="cleanup" aria-invalid={!!err(`c${i}.name`)} />
                 </Field>
@@ -2865,6 +2876,7 @@
                   <input id="c{c.key}-grace" class="input mono" bind:value={c.grace} placeholder="10m" autocomplete="off" aria-invalid={!!err(`c${i}.grace`)} />
                 </Field>
               </div>
+              {/if}
             </article>
           {:else}
             <p class="rounded-xl border border-dashed border-line px-4 py-3 text-[13px] text-faint">No cron jobs. Add one for cleanups, reports or syncs on a schedule.</p>
@@ -2880,15 +2892,15 @@
           <HelpLink class="ml-1" key="app.databases" />
         </div>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
-        <div class="mt-4 space-y-2">
+        <div class="mt-4 grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 min-[1400px]:grid-cols-3">
           {#each envDbs as d (d.id)}
             {@const k = dbKind[d.kind] ?? { short: '?', color: '#64748b', label: d.kind }}
             {@const l = links[d.id]}
             {#if l}
-              <div class="flex flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors {l.on ? 'border-accent/50 bg-accent/[.04]' : 'border-line'}">
+              <div class="flex flex-wrap items-center gap-3 rounded-xl border px-3 transition-colors {l.on ? 'border-accent/50 bg-accent/[.04]' : 'border-line'} {l.on || l.ro?.on ? 'col-span-full py-3' : 'py-2'}">
                 <Toggle bind:checked={l.on} label="Link {d.name}" />
                 <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
-                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium">{d.name}</span><span class="block text-[12px] text-faint">{k.label} {d.version}</span></span>
+                <span class="min-w-0 flex-1"><span class="block truncate text-[14px] font-medium">{d.name}</span><span class="block truncate text-[12px] text-faint" title="{k.label} {d.version}">{k.label} {d.version}</span></span>
                 {#if l.on}
                   <label class="sr-only" for="dbenv-{d.id}">Variable for {d.name}</label>
                   <input id="dbenv-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.env} />
@@ -2971,12 +2983,12 @@
               </div>
             {/if}
           {:else}
-            {#if !newDb}<p class="rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted">There is no database in this environment yet. Add one here: it is created when you save, before the app.</p>{/if}
+            {#if !newDb}<p class="col-span-full rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted">There is no database in this environment yet. Add one here: it is created when you save, before the app.</p>{/if}
           {/each}
           {#if newDb}
             {@const nk = dbKind[newDb.kind]}
             {@const comp = linkCompanions(newDb.kind, newDb.env.trim())}
-            <div class="rounded-xl border border-accent/50 bg-accent/[.04] p-3" role="group" aria-labelledby="nd-title">
+            <div class="col-span-full rounded-xl border border-accent/50 bg-accent/[.04] p-3" role="group" aria-labelledby="nd-title">
               <div class="flex items-center gap-3">
                 <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{nk?.color ?? '#64748b'}">{nk?.short ?? '?'}</span>
                 <div class="min-w-0 flex-1"><h3 id="nd-title" class="text-[14px] font-medium">New {nk?.service ? 'service' : 'database'}</h3><p class="text-[12px] text-faint">Created when you save, before the app{nk?.noBackup ? '' : ', with daily backups'}; change it later on its page.</p></div>
@@ -3009,7 +3021,7 @@
               {#if comp.length}<p class="mt-2 text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
             </div>
           {:else}
-            <button type="button" class="btn-outline h-9" onclick={addNewDb}><Icon name="plus" class="size-3.5" />New add-on</button>
+            <button type="button" class="btn-outline col-span-full h-9 justify-self-start" onclick={addNewDb}><Icon name="plus" class="size-3.5" />New add-on</button>
           {/if}
         </div>
       </section>
@@ -3020,7 +3032,7 @@
           <h2 id="h-env" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Environment variables</h2>
           <HelpLink class="ml-1" key="app.env" />
         </div>
-        <p class="mt-1 text-[13px] text-muted">Stored encrypted in the cluster, never in the app's deploy settings. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, another app's address inside the cluster: <code class="mono">{'http://${{api.HOSTPORT}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
+        <p class="mt-1 text-[13px] text-muted">Stored encrypted; values are not shown again after saving.{#if envMode === 'replace'} <b class="font-medium">Insert reference</b> takes a value from a database, another app or a secret store.{/if}</p>
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
             <p class="text-[13px] font-medium">Env groups</p>
@@ -3097,7 +3109,7 @@
         </div>
         <p class="mt-1 text-[13px] text-muted">The services' volumes, or data outside flotila. Databases created in flotila have their own backups.</p>
         <div class="mt-4">
-          <Choice label="What to back up" bind:value={backup.kind} options={[
+          <Choice label="What to back up" pairs bind:value={backup.kind} options={[
             { value: '', title: 'Nothing', sub: 'No backup', icon: 'x' },
             { value: 'volumes', title: 'Service volumes', sub: 'Every volume via restic', icon: 'shield' },
             { value: 'postgres', title: 'External Postgres', sub: 'pg_dump via URL', icon: 'db' },
