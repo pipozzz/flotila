@@ -34,7 +34,7 @@ There are two lists:
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 | `replicas` | PostgreSQL, MySQL, MariaDB and MongoDB databases have [replicas](/guide/database-replicas), so losing one machine does not stop them; `environments: [production]` limits it to production |
 | `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
-| `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |
+| `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases, and the [pool the project chose for its builds](/guide/placement#a-pool-for-builds), may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |
 | `secret_scan` | `warn` or `block`: git apps [scan their builds for committed secrets](/guide/builds#secret-scanning) at least this way (`source.secret_scan.mode`; off counts below warn) |
 | `capacity` | the instances of a saved app or database fit the free resources of their node pools' ready nodes (a pool an autoscaling group can grow passes); without the rule this is only a warning; see [Capacity](/guide/cluster#capacity) |
 | `container` | [container hardening](/guide/concepts#hardening) of every service and sidecar: `non_root`, `read_only`, `no_new_privileges`, `cap_drop_all`; see [Container hardening](#container-hardening) |

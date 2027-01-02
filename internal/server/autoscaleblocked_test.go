@@ -33,7 +33,7 @@ func TestBlockedSystemJobsNeedNoNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ps, err := (&Server{nomad: nc}).observePool(t.Context(), &store.ScalingGroup{Name: "w", NodePool: "default"}, &volCloud{})
+	ps, err := (&Server{nomad: nc, store: store.New(nc)}).observePool(t.Context(), &store.ScalingGroup{Name: "w", NodePool: "default"}, &volCloud{})
 	if err != nil || ps.obs.Blocked != 1 {
 		t.Fatalf("%v, blocked %+v", err, ps)
 	}

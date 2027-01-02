@@ -38,7 +38,7 @@ func TestBuildArchs(t *testing.T) {
 		"no build node":   {services: []app.Service{in("s390")}, err: "set source.platforms to linux/s390x"},
 		"volumes on both": {services: []app.Service{web, {Name: "db"}}, volumes: map[string]string{"web": "a", "db": "b"}, err: "different architectures"},
 	} {
-		must, prefer, err := buildArchs(&app.App{Services: c.services}, mixedNodes(), c.volumes)
+		must, prefer, err := buildArchs(&app.App{Services: c.services}, mixedNodes(), c.volumes, app.DefaultPool)
 		if c.err != "" {
 			if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Errorf("%s: %v", name, err)
@@ -51,7 +51,7 @@ func TestBuildArchs(t *testing.T) {
 	}
 	// A tie, and nodes that take no work, do not count.
 	nodes := map[string]nodeArch{"a": {"default", "arm64", true}, "b": {"default", "amd64", false}}
-	if must, prefer, err := buildArchs(&app.App{Services: []app.Service{web}}, nodes, nil); err != nil || must != nil || prefer != "arm64" {
+	if must, prefer, err := buildArchs(&app.App{Services: []app.Service{web}}, nodes, nil, app.DefaultPool); err != nil || must != nil || prefer != "arm64" {
 		t.Errorf("x86 node drained: %v %q %v", must, prefer, err)
 	}
 }

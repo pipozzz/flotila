@@ -85,7 +85,7 @@ func TestAutoscalingKeepsVolumes(t *testing.T) {
 				c.servers = append(c.servers, autoscale.Server{ID: "srv-" + name, Name: name, Created: time.Now().Add(-time.Hour)})
 			}
 		}
-		(&Server{nomad: nc}).runGroup(t.Context(), g, c, true)
+		(&Server{nomad: nc, store: store.New(nc)}).runGroup(t.Context(), g, c, true)
 		return c, drains
 	}
 	group := func(desired int) *store.ScalingGroup {

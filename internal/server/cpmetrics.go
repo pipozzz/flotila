@@ -124,7 +124,7 @@ type cpLoop struct {
 // cpLoops are the loops started in cmd/flotila/main.go, by the name loopRun
 // gets. lease: the store's lease path without "flotila/" and "lease".
 var cpLoops = map[string]*cpLoop{
-	"reconcile":             {prefixes: []string{"reconcile", "release", "pitr", "upgrade", "drill", "runs", "uploads"}},
+	"reconcile":             {prefixes: []string{"reconcile", "build queue", "release", "pitr", "upgrade", "drill", "runs", "uploads"}},
 	"notify":                {prefixes: []string{"notify"}},
 	"rollouts":              {prefixes: []string{"rollout", "rollouts"}},
 	"verify":                {prefixes: []string{"verify"}},

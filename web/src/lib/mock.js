@@ -4380,6 +4380,7 @@ function deployMock(t, b) {
 }
 
 let dbPoolMock = 'default'
+let buildSettingsMock = { pool: 'default', max_running: 0, running: 1, waiting: 0 }
 
 // ---- cluster autoscaling ----
 const minsAgo = (n) => new Date(Date.now() - n * 6e4).toISOString()
@@ -6478,6 +6479,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (n.status === 'ready' && n.eligible && !n.drain) pl.ready++
     }
     ;(by[dbPoolMock] ??= { name: dbPoolMock, nodes: 0, ready: 0 }).databases = true
+    ;(by[buildSettingsMock.pool] ??= { name: buildSettingsMock.pool, nodes: 0, ready: 0 }).builds = true
     return Object.values(by)
   }
   if (p === '/api/cluster/rebalance') {
@@ -6504,6 +6506,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     cluster.scheduler.pending = body.algorithm
     setTimeout(() => { cluster.scheduler.algorithm = body.algorithm; delete cluster.scheduler.pending }, 3000)
     return { algorithm: body.algorithm }
+  }
+  if (p === '/api/cluster/builds') {
+    if (method === 'PUT') {
+      if (body.max_running != null && !(Number.isInteger(body.max_running) && body.max_running >= 0 && body.max_running <= 100)) fail(422, 'max_running must be 0-100 (0: no limit)')
+      buildSettingsMock = { ...buildSettingsMock, ...body, pool: (body.pool ?? buildSettingsMock.pool) || 'default' }
+    }
+    const pool_ready = buildSettingsMock.pool === 'default' || cluster.nodes.some((n) => n.pool === buildSettingsMock.pool && n.status === 'ready' && n.eligible && !n.drain)
+    return { ...buildSettingsMock, pool_ready }
   }
   if (p === '/api/cluster/database-pool') { dbPoolMock = body.pool || 'default'; return { pool: dbPoolMock } }
   if (p === '/api/cluster/upgrade' && method === 'GET') { tickUpgrade(); return { upgrade: structuredClone(upgrade), latest: { nomad: '2.1.2', consul: '2.1.2', flotila: '0.5.0' }, flotila_version: '0.4.0' } }
@@ -7296,6 +7306,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (!(Number.isInteger(body.idle_days) && body.idle_days >= 0 && body.idle_days <= 90)) fail(422, 'idle_days must be 0-90 (0: no app_idle events or digest section)')
       pr.idle_days = body.idle_days === 14 ? undefined : body.idle_days
     }
+    if (body.builds !== undefined) pr.builds = body.builds?.pool ? { pool: body.builds.pool } : undefined
     if (body.costs !== undefined) {
       const ca = body.costs?.anomalies
       if (ca?.min_daily != null && !(ca.min_daily >= 0 && ca.min_daily <= 1e6)) fail(422, 'costs.anomalies.min_daily must be between 0 and 1000000')

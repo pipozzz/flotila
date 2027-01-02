@@ -726,6 +726,8 @@ type BuildOpts struct {
 	// (nil: any); PreferArch: it rather runs on one of this.
 	Archs      []string
 	PreferArch string
+	// Pool: the node pool the build runs in ("": the default one).
+	Pool string
 }
 
 // A build's size: the full reservation, and the least it is given where a
@@ -824,6 +826,10 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		job.Meta["flotila.platforms"] = strings.Join(ps, ",")
 	}
 
+	if o.Pool != "" && o.Pool != app.DefaultPool {
+		job.NodePool = ptr(o.Pool)
+		job.Meta["flotila.pool"] = o.Pool
+	}
 	if c := archsConstraint(o.Archs); c != nil {
 		job.Constraints = append(job.Constraints, c)
 	}
@@ -886,14 +892,21 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	if upload == "" {
 		task.Templates = append(task.Templates, sshTemplates(a)...)
 	}
-	cpu, mem := cmp.Or(o.CPU, BuildCPU), cmp.Or(o.MemoryMB, BuildMemoryMB)
+	tg.Tasks = []*api.Task{task}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	SizeBuild(job, cmp.Or(o.CPU, BuildCPU), cmp.Or(o.MemoryMB, BuildMemoryMB))
+	return job
+}
+
+// SizeBuild sets what a build's job reserves. It may use up to
+// BuildMemoryMB whatever it reserves.
+func SizeBuild(job *api.Job, cpu, mem int) {
+	task := job.TaskGroups[0].Tasks[0]
+	delete(task.Config, "memory_hard_limit")
 	if mem < BuildMemoryMB {
 		task.SetConfig("memory_hard_limit", BuildMemoryMB)
 	}
 	task.Resources = &api.Resources{CPU: ptr(cpu), MemoryMB: ptr(mem)}
-	tg.Tasks = []*api.Task{task}
-	job.TaskGroups = []*api.TaskGroup{tg}
-	return job
 }
 
 // buildkitRoot is where a build's BuildKit keeps its data.

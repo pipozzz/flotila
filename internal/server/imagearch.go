@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -93,13 +94,13 @@ func (s *Server) placeBuild(a *app.App, o *render.BuildOpts) error {
 		}
 	}
 	var err error
-	o.Archs, o.PreferArch, err = buildArchs(a, nodes, volumes)
+	o.Archs, o.PreferArch, err = buildArchs(a, nodes, volumes, cmp.Or(o.Pool, app.DefaultPool))
 	return err
 }
 
 // buildArchs are the architectures a's build must run on (nil: any) and
 // the one it rather runs on.
-func buildArchs(a *app.App, nodes map[string]nodeArch, volumes map[string]string) (must []string, prefer string, err error) {
+func buildArchs(a *app.App, nodes map[string]nodeArch, volumes map[string]string, pool string) (must []string, prefer string, err error) {
 	all := archsOfNodes(nodes)
 	allowed := slices.Clone(all)
 	count := map[string]int{}
@@ -123,15 +124,17 @@ func buildArchs(a *app.App, nodes map[string]nodeArch, volumes map[string]string
 		return nil, "", fmt.Errorf("the app's services run on nodes of different architectures: list them in source.platforms, so that the build makes an image for each")
 	}
 	can := slices.DeleteFunc(slices.Clone(allowed), func(ar string) bool {
+		known := false
 		for _, n := range nodes {
-			if n.pool == app.DefaultPool && n.arch == ar {
+			if n.pool == pool && n.arch == ar {
 				return false
 			}
+			known = known || n.pool == pool
 		}
-		return true
+		return known // a pool without nodes yet may get any
 	})
 	if len(can) == 0 {
-		return nil, "", fmt.Errorf("the app runs on %s nodes only, and no node that builds (pool %s) is one: set source.platforms to %s", strings.Join(allowed, " or "), app.DefaultPool, app.PlatformOf(allowed[0]))
+		return nil, "", fmt.Errorf("the app runs on %s nodes only, and no node that builds (pool %s) is one: set source.platforms to %s", strings.Join(allowed, " or "), pool, app.PlatformOf(allowed[0]))
 	}
 	if len(can) < len(all) {
 		must = can

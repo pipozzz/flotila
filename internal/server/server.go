@@ -33,10 +33,11 @@ import (
 var uiFS embed.FS
 
 type Server struct {
-	aliasNodes nodeAliasCache // nodes with the flotila-alias plugin (volumealias.go)
-	nomad      *api.Client
-	store      *store.Store
-	token      string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
+	buildQueueMu sync.Mutex     // one pass over the build queue at a time (buildqueue.go)
+	aliasNodes   nodeAliasCache // nodes with the flotila-alias plugin (volumealias.go)
+	nomad        *api.Client
+	store        *store.Store
+	token        string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
 	// dev: FLOTILA_DEV=true; without a token and users, requests are an
 	// admin (never in production: main.go refuses to start without a token).
 	dev   bool
@@ -487,6 +488,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cluster/rebalance", s.need(A, s.getRebalance))        // the moves that would even out the nodes, the last run (rebalance.go)
 	mux.HandleFunc("POST /api/cluster/rebalance", s.need(A, s.startRebalance))     // {moves}: start them
 	mux.HandleFunc("DELETE /api/cluster/rebalance", s.need(A, s.stopRebalance))    // stop after the move under way
+	mux.HandleFunc("GET /api/cluster/builds", s.need(A, s.getBuildSettings))       // where builds run, how many at once, running and waiting (buildqueue.go)
+	mux.HandleFunc("PUT /api/cluster/builds", s.need(A, s.putBuildSettings))       // {pool, max_running}
 	mux.HandleFunc("PUT /api/cluster/database-pool", s.need(A, s.putDatabasePool)) // {pool}: where new databases go
 	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect))     // an image's config: ports, volumes, user, health (?image=&project=)
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
@@ -1966,6 +1969,7 @@ func (s *Server) stopApp(name string, rec *app.App) ([]string, int, error) {
 	s.purgeJob(render.RestoreJobID(name), sysW)
 	s.purgeJob(render.SnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
+	s.store.DeleteQueuedBuild(name)
 	if err := s.purgeJob(render.BuildJobID(name), sysW); err != nil { // its token stays (removeBuilds)
 		return nil, 502, err
 	}

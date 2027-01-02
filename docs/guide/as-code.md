@@ -95,6 +95,8 @@ environments:
 - `idle_days`: the window of the [idle app report](/guide/costs#idle-apps)
   (0-90, default 14, 0: no `app_idle` events or digest section; left out:
   kept; admins only).
+- `builds`: `pool`, the [node pool of the project's builds](/guide/placement#a-pool-for-builds)
+  (left out: kept; `{}` removes it; admins only).
 - `signatures` ([image signatures](/guide/signatures)), `access`
   ([just-in-time access](/guide/access)), `digest`
   ([digest](/guide/notifications#digests)), `pipeline`

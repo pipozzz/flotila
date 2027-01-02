@@ -516,6 +516,30 @@ the node has it. A build no node has room for stays *queued* and the Builds
 tab and `flotila builds` say what it waits for; it starts by itself once
 something is scaled down or a node joins.
 
+## Builds at once
+
+By default every build starts as soon as a node has room for it. **Cluster →
+Node pools → Builds run in … at most** limits how many run at the same time in the
+whole cluster (`PUT /api/cluster/builds {"max_running": 2}`, admin; 0: no
+limit).
+
+The others wait in the order their apps asked. A waiting build is `queued` on the
+Builds tab and in `flotila deploy`, with the reason: *waiting for its turn:
+2 of at most 2 builds at once are running*.
+
+- An app builds one commit at a time. A newer build replaces the app's
+  waiting one, which the Builds tab keeps as *skipped*, and has its
+  place in the line.
+- The line is stored in the cluster, so it survives an upgrade or the loss of a
+  control-plane replica. An
+  [uploaded directory](#from-a-local-directory) is the exception: it lies on the replica that took it,
+  and its build fails when that replica is gone. Run `flotila deploy` again.
+- During a [lockdown](/guide/hardening#lockdown) waiting builds stay where
+  they are.
+
+To keep builds off the nodes your apps run on, give them
+[a node pool](/guide/placement#a-pool-for-builds).
+
 ## When a build fails
 
 A failed build says why at the top of its log on the app's **Builds** tab:

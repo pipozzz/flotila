@@ -17,6 +17,12 @@ the full text with links to the docs.
 
 - **Never blocked** on Edge → CrowdSec: addresses and ranges CrowdSec leaves
   alone, with *Add my address*; saving lifts their bans (#1022).
+- Builds can run on nodes of their own: **Cluster → Node pools → Builds run in**
+  picks the node pool, a project may pick another one in its settings (`builds.pool`,
+  Terraform `build_pool`). An autoscaling group with `min` 0 adds a server when a build
+  waits and removes it afterwards (#1057).
+- A limit on builds at once. The others wait in line, and the Builds tab and
+  `flotila deploy` say what for (#1057).
 
 ### Changed
 

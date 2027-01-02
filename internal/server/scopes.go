@@ -627,6 +627,8 @@ var routeScopes = map[string]string{
 	"GET /api/cluster/rebalance":                                 scopeRead,
 	"POST /api/cluster/rebalance":                                scopeAdmin,
 	"DELETE /api/cluster/rebalance":                              scopeAdmin,
+	"GET /api/cluster/builds":                                    scopeRead,
+	"PUT /api/cluster/builds":                                    scopeAdmin,
 	"PUT /api/cluster/database-pool":                             scopeAdmin,
 	"PUT /api/cluster/apps-domain":                               scopeAdmin,
 	"DELETE /api/edge/dns":                                       scopeAdmin,

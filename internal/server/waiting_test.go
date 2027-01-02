@@ -25,7 +25,7 @@ func TestBuildSize(t *testing.T) {
 		{"full, autoscaled", []app.CapNode{node("default", 850, 1038)}, true, 1000, 2048},
 		{"room in another pool only", []app.CapNode{node("gpu", 8000, 32000), node("default", 900, 700)}, false, 900, 640},
 	} {
-		if cpu, mem := buildSize(c.nodes, c.grows); cpu != c.cpu || mem != c.mem {
+		if cpu, mem := buildSize(c.nodes, app.DefaultPool, c.grows); cpu != c.cpu || mem != c.mem {
 			t.Errorf("%s: %d MHz, %d MB", c.name, cpu, mem)
 		}
 	}

@@ -1037,6 +1037,9 @@ type Project struct {
 	// Costs: cost settings (anomaly detection, app/costanomaly.go).
 	// Omitted in a PUT keeps them; {} removes them.
 	Costs *CostSettings `json:"costs,omitempty"`
+	// Builds: where the project's builds run (app/buildpool.go). Omitted
+	// in a PUT keeps it; {} removes it.
+	Builds *BuildSettings `json:"builds,omitempty"`
 	// Archived: the project is archived (app/archive.go): set and cleared
 	// by POST .../archive and .../unarchive only; a PUT keeps it.
 	Archived *Archive `json:"archived,omitempty"`
@@ -1174,6 +1177,9 @@ func (p *Project) Validate() error {
 	if err := p.Costs.Validate(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := p.Builds.Validate(); err != nil {
+		errs = append(errs, err)
+	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)
@@ -1245,6 +1251,9 @@ type ProjectFile struct {
 	Digest     *Digest          `json:"digest,omitempty"`
 	Pipeline   *Pipeline        `json:"pipeline,omitempty"`
 	Costs      *CostSettings    `json:"costs,omitempty"`
+	// Builds: the node pool of the project's builds; omitted keeps it, {}
+	// removes it (admins only).
+	Builds *BuildSettings `json:"builds,omitempty"`
 	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
 	// with --prune a listed set removes the dashboards it leaves out.
 	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`
