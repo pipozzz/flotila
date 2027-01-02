@@ -239,27 +239,15 @@ Deploying the template gives an equivalent app under the new name.
 ## Registries
 
 A registry is a repository of templates that flotila fetches, so a new
-template needs no new flotila release. Admins add one on the Templates page
-(*Registries*, above the gallery) or with the API:
+template needs no new flotila release. New clusters have the
+[official one](#the-official-registry). Admins add others on the Templates
+page (*Registries*, above the gallery) or with the API:
 
 ```
 PUT /api/template-registries/official
 {"url": "https://github.com/pipozzz/flotila-templates", "ref": "main",
  "public_key": "qhGru9XXLsTEfC0nfHoO2oM6Dyjyk4pvogNY3nQ5iTc=", "refresh_hours": 24}
 ```
-
-That one is the official registry,
-[pipozzz/flotila-templates](https://github.com/pipozzz/flotila-templates):
-the built-in templates plus new ones and updates between flotila releases,
-with an index signed by its CI. The Templates page offers it with
-*Add the official registry*. The built-in templates stay in flotila as the
-offline fallback.
-
-Its website, [pipozzz.github.io/flotila-templates](https://pipozzz.github.io/flotila-templates/),
-lists and searches every template with its params, databases and source.
-*Open in my flotila* there opens your cluster at
-`#/templates?deploy=official:<name>`: the Templates page with *Use…* for that
-template, or a note when the cluster has no official registry yet.
 
 - `url`: a GitHub repository (read at `ref`: a branch, tag or commit;
   default `main`), or any http(s) URL of a folder that serves
@@ -269,7 +257,8 @@ template, or a note when the cluster has no official registry yet.
 - `public_key` (optional): an ed25519 key; `index.json.sig` must verify
   with it, or the refresh fails.
 - `refresh_hours`: how often a background refresh runs (default 24; `0`
-  only on demand, `POST /api/template-registries/{name}/refresh`).
+  only on demand, `POST /api/template-registries/{name}/refresh`). A failed
+  one is tried again after an hour.
 
 flotila keeps a copy of every registry template in Nomad Variables: the
 gallery and deploys never wait on the registry, and a failed refresh keeps
@@ -283,6 +272,30 @@ Registry templates are deployed as `registry:name`
 custom template, then a registry template, then a built-in one, so a
 registry that ships `ghost` replaces the built-in Ghost (which comes back
 when the registry is removed). The label stays `template=ghost` either way.
+
+### The official registry
+
+[pipozzz/flotila-templates](https://github.com/pipozzz/flotila-templates) has
+the built-in templates plus over 200 more, and updates between flotila
+releases, with an index signed by its CI. A new cluster has it from the first
+start. An upgrade never adds it to an existing one: use *Add the official
+registry* on the Templates page or in
+[Setup](/guide/getting-started#first-run-setup), or the request above.
+
+Once a day the control plane downloads the index, the changed templates and
+the projects' stars from GitHub (`raw.githubusercontent.com`) and checks the
+index's signature; logos are fetched when the gallery shows them. These are
+plain requests with nothing about the cluster in them. To stop them, remove
+the registry on the Templates page or with
+`DELETE /api/template-registries/official`: it stays removed after upgrades.
+Without internet access the refresh fails and is tried again every hour, and
+the built-in templates work as before.
+
+Its website, [pipozzz.github.io/flotila-templates](https://pipozzz.github.io/flotila-templates/),
+lists and searches every template with its params, databases and source.
+*Open in my flotila* there opens your cluster at
+`#/templates?deploy=official:<name>`: the Templates page with *Use…* for that
+template, or a note when the cluster has no official registry yet.
 
 ### Logos and stars
 

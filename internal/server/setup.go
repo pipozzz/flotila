@@ -36,6 +36,7 @@ var setupSteps = []struct{ ID, Title, Group string }{
 	{"notifications", "Notification channel", "production"},
 	{"registry", "Build registry", "production"},
 	{"apps_domain", "Apps domain", "production"},
+	{"templates", "Official templates", "production"},
 }
 
 // setupStepAliases: step IDs of earlier releases. "project" (a first
@@ -131,6 +132,21 @@ func (s *Server) setupFacts(id identity) (map[string]bool, map[string]string, bo
 	} else {
 		detail["apps_domain"] = "none: every web app needs its own domain and DNS record"
 	}
+	if regs, err := s.store.ListTemplateRegistries(); err != nil {
+		detail["templates"] = "could not check: " + err.Error()
+	} else if i := slices.IndexFunc(regs, isOfficialRegistry); i < 0 {
+		detail["templates"] = "only the built-in ones"
+	} else {
+		done["templates"] = true
+		switch r := regs[i]; {
+		case r.RefreshedAt.IsZero() && r.Error != "":
+			detail["templates"] = "could not fetch them yet: " + r.Error
+		case r.RefreshedAt.IsZero():
+			detail["templates"] = "being fetched"
+		default:
+			detail["templates"] = fmt.Sprintf("%d templates", r.Templates)
+		}
+	}
 	if ids, err := s.store.List(); err != nil {
 		detail["first_app"] = "could not check: " + err.Error()
 	} else {
@@ -218,7 +234,7 @@ func (s *Server) patchSetup(w http.ResponseWriter, r *http.Request) {
 	for id, state := range body.Steps {
 		step, ok := setupStepID(id)
 		if !ok {
-			httpErr(w, 422, fmt.Errorf("steps: %q is not a step (admin, first_app, backups, notifications, registry, apps_domain)", id))
+			httpErr(w, 422, fmt.Errorf("steps: %q is not a step (admin, first_app, backups, notifications, registry, apps_domain, templates)", id))
 			return
 		}
 		if state != "skipped" && state != "todo" {

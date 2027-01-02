@@ -22019,7 +22019,7 @@ envVarGroups:
 		}
 		v := root.must(200, "GET", "/api/setup", nil)
 		steps, _ := get(v, "steps").([]any)
-		if len(steps) != 6 || get(v, "total") != float64(6) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
+		if len(steps) != 7 || get(v, "total") != float64(7) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
 			t.Fatalf("setup: %v", v)
 		}
 		state := func(v any, id string) any {

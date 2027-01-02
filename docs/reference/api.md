@@ -72,7 +72,8 @@ POST   /api/cli-auth/{code}/approve  {"expires_in" (default 90d, at most the tok
                                  CLI; audited, event `cli_login`; 409 decided already
 POST   /api/cli-auth/{code}/deny the CLI's next poll gets 403
 GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, first_app,
-                                 backups, notifications, registry, apps_domain),"title","group"
+                                 backups, notifications, registry, apps_domain,
+                                 templates),"title","group"
                                  (start: admin, first_app; production: the rest),"state" (done:
                                  the cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],
                                  "done" (done or skipped),"total","complete","dismissed":{"at",

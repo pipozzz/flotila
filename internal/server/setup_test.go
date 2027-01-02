@@ -115,7 +115,7 @@ func TestSetupSteps(t *testing.T) {
 	// A fresh cluster: nothing done, nobody has an account.
 	w := callAs(s.getSetup, rootID, "GET", "/api/setup", "")
 	v := decodeSetup(t, w)
-	if !v.NoUsers || v.Done != 0 || v.Total != 6 || v.Complete || len(v.Steps) != 6 || v.Steps[0].ID != "admin" {
+	if !v.NoUsers || v.Done != 0 || v.Total != 7 || v.Complete || len(v.Steps) != 7 || v.Steps[0].ID != "admin" {
 		t.Fatalf("fresh: %+v", v)
 	}
 	// The admin account, then the first app; the rest make it production-ready.
@@ -123,7 +123,7 @@ func TestSetupSteps(t *testing.T) {
 	for _, st := range v.Steps {
 		order = append(order, st.ID+":"+st.Group)
 	}
-	if got := strings.Join(order, " "); got != "admin:start first_app:start backups:production notifications:production registry:production apps_domain:production" {
+	if got := strings.Join(order, " "); got != "admin:start first_app:start backups:production notifications:production registry:production apps_domain:production templates:production" {
 		t.Fatalf("order: %s", got)
 	}
 	for id, st := range stepState(v) {
@@ -188,10 +188,13 @@ func TestSetupSteps(t *testing.T) {
 	if err := s.store.PutAppsDomain(&app.AppsDomain{Domain: "apps.example.com"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.store.PutTemplateRegistry(&store.TemplateRegistry{Name: "tpl", URL: officialRegistryURL + "/"}); err != nil {
+		t.Fatal(err)
+	}
 	w = callAs(s.getSetup, rootID, "GET", "/api/setup", "")
 	v = decodeSetup(t, w)
 	got := stepState(v)
-	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["first_app"] != "done" || got["registry"] != "todo" || got["apps_domain"] != "done" || v.Done != 5 || v.Complete {
+	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["first_app"] != "done" || got["registry"] != "todo" || got["apps_domain"] != "done" || got["templates"] != "done" || v.Done != 6 || v.Complete {
 		t.Fatalf("after: %+v", v)
 	}
 	if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), `"pw"`) {

@@ -429,7 +429,7 @@ try {
     signedIn = true
     await click('Sign in and set up')
     await see('Set up flotila')
-    await see(real ? /^[0-3] of 6 done or skipped$/ : '0 of 6 done or skipped')
+    await see(real ? /^[0-4] of 7 done or skipped$/ : '1 of 7 done or skipped')
     await see('Get started')
     await see('Make it production-ready')
   })

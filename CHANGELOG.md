@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- Nothing. Existing clusters do not get the official template registry by
+  upgrading: the setup checklist offers it as a new step, which can be skipped.
+
+### Added
+
+- A new cluster has the
+  [official template registry](https://flotila.dev/guide/templates#the-official-registry)
+  from the start: over 200 templates more than the built-in ones, fetched from
+  GitHub once a day with the signature checked. Removing it stops the requests,
+  and an upgrade does not bring it back (#1055).
+
+### Changed
+
+- A failed refresh of a template registry is tried again after an hour instead
+  of a whole `refresh_hours`.
+
 ## [0.121.0] - 2027-01-02
 
 A shorter app form: on a phone the page for editing an app with four cron

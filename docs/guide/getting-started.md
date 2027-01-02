@@ -246,7 +246,7 @@ emergencies (**Users** → **Hardening** → *Break-glass only*): see
 ### First-run setup
 
 The Setup page (Admin → **Setup** in the sidebar, or search for it with
-⌘K) lists six steps in two groups; each one can be done now, done later
+⌘K) lists seven steps in two groups; each one can be done now, done later
 elsewhere, or skipped with **Skip for now** (and **Undo skip**).
 
 **Get started**: your admin account, then **Deploy your first app** right
@@ -270,6 +270,7 @@ then a wait until it runs).
 | Notification channel | a channel exists (Slack, Discord, Teams, Mattermost, Google Chat or a webhook here; every kind on Notifications) | Notifications |
 | Build registry | builds have a registry to push to (bootstrap.sh installs one unless `--no-registry`) | here, the app form, Components |
 | Apps domain | the cluster has an [apps domain](/guide/domains#the-apps-domain): web apps without a domain get `<name>-<env>-<project>.<apps domain>`; the step shows the DNS record to create and checks it | Edge, `bootstrap.sh --apps-domain` |
+| Official templates | the cluster has the [official template registry](/guide/templates#the-official-registry): new clusters have it from the start, older ones add it here; removing it skips the step | here, Templates |
 
 Whether a step is done is read from the cluster each time, so work done
 on another page, with the CLI or by another admin counts. Until every
