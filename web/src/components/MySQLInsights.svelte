@@ -104,14 +104,16 @@
     <section class="card overflow-hidden" aria-labelledby="h-t">
       <h2 id="h-t" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Largest tables</h2>
       {#if !(d.tables ?? []).length}<p class="px-5 py-4 text-[13px] text-muted">No tables.</p>{:else}
-        <table class="w-full text-[12.5px]">
-          <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Table</th><th class="px-3 py-2 font-medium">Engine</th><th class="px-3 py-2 text-right font-medium">Rows</th><th class="px-3 py-2 text-right font-medium">Data</th><th class="px-5 py-2 text-right font-medium">Indexes</th></tr></thead>
-          <tbody>
-            {#each d.tables as t (t.name)}
-              <tr class="border-t border-line"><td class="mono px-5 py-2">{t.name}</td><td class="px-3 py-2 text-muted">{t.engine}</td><td class="px-3 py-2 text-right tabular-nums">~{t.rows}</td><td class="px-3 py-2 text-right tabular-nums">{bytes(t.table_bytes)}</td><td class="px-5 py-2 text-right tabular-nums">{bytes(t.index_bytes)}</td></tr>
-            {/each}
-          </tbody>
-        </table>
+        <div class="overflow-x-auto">
+          <table class="w-full text-[12.5px]">
+            <thead class="text-left text-muted"><tr><th class="px-5 py-2 font-medium">Table</th><th class="px-3 py-2 font-medium">Engine</th><th class="px-3 py-2 text-right font-medium">Rows</th><th class="px-3 py-2 text-right font-medium">Data</th><th class="px-5 py-2 text-right font-medium">Indexes</th></tr></thead>
+            <tbody>
+              {#each d.tables as t (t.name)}
+                <tr class="border-t border-line"><td class="mono px-5 py-2">{t.name}</td><td class="px-3 py-2 text-muted">{t.engine}</td><td class="px-3 py-2 text-right tabular-nums">~{t.rows}</td><td class="px-3 py-2 text-right tabular-nums">{bytes(t.table_bytes)}</td><td class="px-5 py-2 text-right tabular-nums">{bytes(t.index_bytes)}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       {/if}
     </section>
 
@@ -120,28 +122,32 @@
         <div class="border-b border-line px-5 py-3"><h2 id="h-i" class="text-[14px] font-semibold">Unused indexes</h2><p class="text-[12px] text-muted">Not used since {engine} started; they still slow down writes. Primary keys and unique indexes are left out.</p></div>
         {#if d.unused_indexes == null}<p class="px-5 py-4 text-[13px] text-muted">Needs <span class="mono">performance_schema</span>.</p>
         {:else if !d.unused_indexes.length}<p class="px-5 py-4 text-[13px] text-muted">None.</p>{:else}
-          <table class="w-full text-[12.5px]">
-            <tbody>
-              {#each d.unused_indexes as i (i.table + '.' + i.name)}
-                <tr class="border-t border-line first:border-t-0"><td class="mono px-5 py-2">{i.name}</td><td class="mono px-3 py-2 text-muted">on {i.table} ({cols(i.columns)})</td></tr>
-              {/each}
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[12.5px]">
+              <tbody>
+                {#each d.unused_indexes as i (i.table + '.' + i.name)}
+                  <tr class="border-t border-line first:border-t-0"><td class="mono px-5 py-2">{i.name}</td><td class="mono px-3 py-2 text-muted">on {i.table} ({cols(i.columns)})</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
         {/if}
       </section>
       <section class="card overflow-hidden" aria-labelledby="h-r">
         <div class="border-b border-line px-5 py-3"><h2 id="h-r" class="text-[14px] font-semibold">Redundant indexes</h2><p class="text-[12px] text-muted">Their columns lead another index of the table, which answers the same lookups.</p></div>
         {#if !(d.redundant_indexes ?? []).length}<p class="px-5 py-4 text-[13px] text-muted">None.</p>{:else}
-          <table class="w-full text-[12.5px]">
-            <tbody>
-              {#each d.redundant_indexes as i (i.table + '.' + i.name)}
-                <tr class="border-t border-line align-top first:border-t-0">
-                  <td class="px-5 py-2"><span class="mono">{i.name}</span> <span class="mono text-muted">({cols(i.columns)})</span><div class="text-[11.5px] text-faint">on {i.table}, covered by <span class="mono">{i.by}</span> ({cols(i.by_columns)})</div></td>
-                  <td class="px-5 py-2 text-right"><button type="button" class="btn-ghost h-7 px-2 text-[12px]" title={i.drop} onclick={() => copy(i.drop)}><Icon name="copy" class="size-3" />Copy DROP</button></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[12.5px]">
+              <tbody>
+                {#each d.redundant_indexes as i (i.table + '.' + i.name)}
+                  <tr class="border-t border-line align-top first:border-t-0">
+                    <td class="px-5 py-2"><span class="mono">{i.name}</span> <span class="mono text-muted">({cols(i.columns)})</span><div class="text-[11.5px] text-faint">on {i.table}, covered by <span class="mono">{i.by}</span> ({cols(i.by_columns)})</div></td>
+                    <td class="px-5 py-2 text-right"><button type="button" class="btn-ghost h-7 px-2 text-[12px]" title={i.drop} onclick={() => copy(i.drop)}><Icon name="copy" class="size-3" />Copy DROP</button></td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
         {/if}
       </section>
     </div>

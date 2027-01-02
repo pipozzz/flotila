@@ -162,9 +162,9 @@
     <li class="px-4 py-4 text-[13px] text-faint">{#if error}Not loaded.{:else}<Skeleton kind="lines" rows={2} />{/if}</li>
   {:else}
     {#each tokens as t (t.id)}
-      <li class="flex items-center gap-3 px-4 py-3">
+      <li class="flex flex-wrap items-center gap-3 px-4 py-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
-        <span class="min-w-0 flex-1">
+        <span class="row-text">
           <span class="block truncate text-[13.5px] font-medium">{t.name}</span>
           <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length}{' '}· only {t.projects.join(', ')}{/if}{#if t.role}{' '}· at most {t.role}{/if}{#if t.scopes?.length}{' '}· <span title="Scopes: what the token may do">scopes {t.scopes.join(', ')}</span>{/if}{#if t.allow_ips?.length}{' '}· <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
             · {#if t.last_used}<span title={new Date(t.last_used).toLocaleString()}>used {ago(t.last_used)}</span>{:else}not used yet{/if}</span>

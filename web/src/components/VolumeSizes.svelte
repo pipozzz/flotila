@@ -30,28 +30,30 @@
     {#if error}
       <ErrorState error={error} retry={() => load()} what="the volume sizes" compact class="m-3" />
     {:else}
-      <table class="w-full text-[12.5px]">
-        <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Volume</th><th scope="col">Node</th><th scope="col">Size</th><th scope="col">Growth</th><th scope="col" class="w-48">30 days</th></tr></thead>
-        <tbody class="divide-y divide-line">
-          {#each v.volumes as x (x.name)}
-            <tr>
-              <td class="px-5 py-2"><span class="font-medium">{label(x)}</span><span class="mono block text-[11px] text-faint">{x.name}</span></td>
-              <td class="mono px-5 py-2 text-muted">{x.shared ? 'shared storage' : x.node || '—'}</td>
-              <td class="px-5 py-2 tabular-nums">
-                {#if x.bytes != null}{bytes(x.bytes)}{:else}<span class="text-faint">not measured yet</span>{/if}
-                {#if x.error}<span class="block text-[11.5px] text-warn" title={x.error}>last try failed</span>{/if}
-              </td>
-              <td class="px-5 py-2 tabular-nums {x.growth_per_day > 0 ? 'text-warn' : 'text-muted'}">{growth(x.growth_per_day)}</td>
-              <td class="px-5 py-2">
-                {#if x.history?.length > 1}
-                  {@const vals = x.history.map((p) => p.bytes)}
-                  <Sparkline values={vals} max={Math.max(...vals) * 1.1 || 1} height={28} tone="info" />
-                {:else}<span class="text-faint">—</span>{/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <div class="overflow-x-auto">
+        <table class="w-full text-[12.5px]">
+          <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Volume</th><th scope="col">Node</th><th scope="col">Size</th><th scope="col">Growth</th><th scope="col" class="w-48">30 days</th></tr></thead>
+          <tbody class="divide-y divide-line">
+            {#each v.volumes as x (x.name)}
+              <tr>
+                <td class="px-5 py-2"><span class="font-medium">{label(x)}</span><span class="mono block text-[11px] text-faint">{x.name}</span></td>
+                <td class="mono px-5 py-2 text-muted">{x.shared ? 'shared storage' : x.node || '—'}</td>
+                <td class="px-5 py-2 tabular-nums">
+                  {#if x.bytes != null}{bytes(x.bytes)}{:else}<span class="text-faint">not measured yet</span>{/if}
+                  {#if x.error}<span class="block text-[11.5px] text-warn" title={x.error}>last try failed</span>{/if}
+                </td>
+                <td class="px-5 py-2 tabular-nums {x.growth_per_day > 0 ? 'text-warn' : 'text-muted'}">{growth(x.growth_per_day)}</td>
+                <td class="px-5 py-2">
+                  {#if x.history?.length > 1}
+                    {@const vals = x.history.map((p) => p.bytes)}
+                    <Sparkline values={vals} max={Math.max(...vals) * 1.1 || 1} height={28} tone="info" />
+                  {:else}<span class="text-faint">—</span>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
   </section>
 {/if}

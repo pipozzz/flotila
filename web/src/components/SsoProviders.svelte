@@ -134,7 +134,7 @@
           {#if p.scim}<p class="mt-0.5 flex min-w-0 items-center gap-1 text-[12px] text-muted">SCIM <span class="mono truncate">{p.scim_url}</span><Copy text={p.scim_url} label="Copy SCIM URL" /></p>{/if}
         </div>
         <span class="flex min-w-0 items-center gap-1 text-[12px] text-muted"><span class="mono truncate">{p.callback}</span><Copy text={p.callback} label="Copy callback URL" /></span>
-        <div class="ml-auto flex items-center gap-1">
+        <div class="ml-auto flex flex-wrap justify-end items-center gap-1">
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => enableScim(p)} title={p.scim ? 'A new SCIM token; the old one stops working' : 'Let the provider manage accounts and teams'}>{p.scim ? 'New SCIM token' : 'Enable SCIM'}</button>
           {#if p.scim}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => disableScim(p)}>SCIM off</button>{/if}
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(p)}><Icon name="settings" class="size-3.5" />Edit</button>

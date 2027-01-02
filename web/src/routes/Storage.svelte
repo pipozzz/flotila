@@ -298,8 +298,8 @@
                 </td>
                 <td class="px-3 py-2.5 text-muted">{role(h)}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.postgres ? `Postgres ${h.postgres}` : '—'}{#if due(h)}<span class="block min-w-36 text-[12px] {h.updates_security || h.reboot ? 'text-warn' : 'text-faint'}">{due(h)}</span>{/if}</td>
-                <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if h.load}{h.load.cpu_percent}% CPU<span class="block">{Math.round(100 - (100 * h.load.memory_free) / h.load.memory_size)}% memory</span>{:else}—{/if}</td>
-                <td class="px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
+                <td class="whitespace-nowrap px-3 py-2.5 text-[12.5px] text-muted">{#if h.load}{h.load.cpu_percent}% CPU<span class="block">{Math.round(100 - (100 * h.load.memory_free) / h.load.memory_size)}% memory</span>{:else}—{/if}</td>
+                <td class="whitespace-nowrap px-3 py-2.5 text-[12.5px] text-muted">{h.disk_size ? `${bytes(h.disk_free)} of ${bytes(h.disk_size)}` : '—'}</td>
                 <td class="px-3 py-2.5">
                   {#if s.managed}<div class="flex justify-end gap-1">
                     {#if !updating && h.sync?.role === 'sync_standby' && h.sync.state === 'streaming'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => makePrimary(h)} aria-label="Make {h.name} the primary">Make primary</button>{/if}
@@ -378,7 +378,7 @@
             {#each volumes as v (v.name)}
               <tr>
                 <td class="px-5 py-2.5">{#if v.app}{#if v.unused || v.state === 'deleting'}{v.app.replaceAll('--', '/')}{:else}<a class="hover:underline" href={href.app(v.app)}>{v.app.replaceAll('--', '/')}</a>{/if}<span class="text-muted"> · {v.service} / {v.volume}</span>{/if}<span class="mono block text-[11.5px] text-faint">{v.name}</span></td>
-                <td class="px-3 py-2.5 tabular-nums text-muted">{v.bytes != null ? bytes(v.bytes) : '—'}{#if v.limit_bytes}{' '}<span class="text-faint">of {bytes(v.limit_bytes)}</span>{/if}</td>
+                <td class="whitespace-nowrap px-3 py-2.5 tabular-nums text-muted">{v.bytes != null ? bytes(v.bytes) : '—'}{#if v.limit_bytes}{' '}<span class="text-faint">of {bytes(v.limit_bytes)}</span>{/if}</td>
                 <td class="px-3 py-2.5">{#if v.state === 'held'}{@render chip('In use', tone.ok)}{:else if v.state === 'fencing'}{@render chip('Being taken', tone.warn)}{:else if v.state === 'deleting'}{@render chip('Being deleted', 'bg-surface-2 text-muted')}{:else}{@render chip('Not mounted', 'bg-surface-2 text-muted')}{/if}{#if v.unused}<span class="block text-[12px] text-warn">No app has it</span>{/if}</td>
                 <td class="px-3 py-2.5 text-muted">{#if v.state === 'deleting'}—{:else}{#each on(v) as h (h.node)}<span class="block py-1.5">{h.node_name}</span>{:else}—{/each}{/if}{#if v.waiting_node && !on(v).some((h) => h.node === v.waiting_node)}<span class="block text-[12px] text-warn">{v.waiting_node_name} waits for it</span>{/if}</td>
                 <td class="px-3 py-2.5 text-right">{#if v.state !== 'deleting'}{#each on(v) as h (h.node)}<span class="block">{#if h.state === 'held'}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px]" onclick={() => detach(v, h)} aria-label="Take {v.name} from {h.node_name}">Take from node</button>{/if}</span>{/each}{/if}{#if v.unused}<button type="button" class="btn-ghost h-8 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => removeVolume(v)} aria-label="Delete {v.name}">Delete</button>{/if}</td>

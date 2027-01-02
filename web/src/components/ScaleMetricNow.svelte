@@ -9,7 +9,7 @@
   const state = $derived(now?.value == null ? 'none' : now.value > metric.target * 1.1 ? 'above' : now.value < metric.target * 0.9 ? 'below' : 'near')
 </script>
 
-<span class="inline-flex min-w-0 items-center gap-1.5" title={now?.query ? `PromQL: ${now.query}` : ''}>
+<span class="inline-flex min-w-0 items-center gap-1.5 max-sm:flex-wrap" title={now?.query ? `PromQL: ${now.query}` : ''}>
   <Icon name={metric.queue ? 'list' : 'chart'} class="size-3 shrink-0" />
   <span class="min-w-0 truncate"><span class="mono">{what}</span>: target {fmt(metric.target)}/instance</span>
   {#if !loaded}

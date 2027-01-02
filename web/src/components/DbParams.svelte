@@ -38,20 +38,22 @@
   {:else}
     {#if v.live_error}<p class="border-b border-line px-5 py-2.5 text-[12.5px] text-muted">Current values unavailable: {v.live_error}</p>{/if}
     {#if set.length}
-      <table class="w-full text-[13px]">
-        <thead class="text-left text-[12px] text-faint">
-          <tr><th class="px-5 py-2 font-medium">Parameter</th><th class="px-3 py-2 font-medium">Set</th><th class="px-5 py-2 font-medium">Running</th></tr>
-        </thead>
-        <tbody class="divide-y divide-line border-t border-line">
-          {#each set as p (p.name)}
-            <tr>
-              <td class="mono px-5 py-2 font-medium" title={p.help}>{p.name}</td>
-              <td class="mono px-3 py-2">{p.value}</td>
-              <td class="mono px-5 py-2 text-muted">{p.current ?? '—'}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <div class="overflow-x-auto">
+        <table class="w-full text-[13px]">
+          <thead class="text-left text-[12px] text-faint">
+            <tr><th class="px-5 py-2 font-medium">Parameter</th><th class="px-3 py-2 font-medium">Set</th><th class="px-5 py-2 font-medium">Running</th></tr>
+          </thead>
+          <tbody class="divide-y divide-line border-t border-line">
+            {#each set as p (p.name)}
+              <tr>
+                <td class="mono px-5 py-2 font-medium" title={p.help}>{p.name}</td>
+                <td class="mono px-3 py-2">{p.value}</td>
+                <td class="mono px-5 py-2 text-muted">{p.current ?? '—'}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {:else}
       <p class="px-5 py-4 text-[13px] text-muted">None set: the engine's defaults{v.kind === 'postgres' || v.kind === 'mysql' || v.kind === 'mariadb' ? ' and the image\'s configuration' : ''}.</p>
     {/if}

@@ -786,21 +786,23 @@
                   </div>
                 {/if}
                 {#if mine.length}
-                  <table class="w-full border-t border-line text-[12.5px]">
-                    <caption class="sr-only">Instances of service {s.name}</caption>
-                    <thead><tr class="text-left [&>th]:label [&>th]:px-5 max-sm:[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
-                    <tbody class="divide-y divide-line">
-                      {#each mine as a (a.id)}
-                        <tr>
-                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3">{a.id}</td>
-                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">{a.node}</td>
-                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={instanceHealth(a, sum?.updating)} />
-                            {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
-                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">v{a.version}</td>
-                        </tr>
-                      {/each}
-                    </tbody>
-                  </table>
+                  <div class="overflow-x-auto">
+                    <table class="w-full border-t border-line text-[12.5px]">
+                      <caption class="sr-only">Instances of service {s.name}</caption>
+                      <thead><tr class="text-left [&>th]:label [&>th]:px-5 max-sm:[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
+                      <tbody class="divide-y divide-line">
+                        {#each mine as a (a.id)}
+                          <tr>
+                            <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3">{a.id}</td>
+                            <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">{a.node}</td>
+                            <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={instanceHealth(a, sum?.updating)} />
+                              {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
+                            <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">v{a.version}</td>
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  </div>
                 {/if}
               </article>
             {:else}

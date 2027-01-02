@@ -57,34 +57,36 @@
   {:else if !v.registry}
     <p class="px-5 py-3 text-[13px] text-faint">No build registry: builds are off. An admin installs the Build registry on the Components page (or sets FLOTILA_REGISTRY).</p>
   {:else}
-    <table class="w-full text-[12.5px]">
-      <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Tag</th><th scope="col">Size</th><th scope="col">Built</th><th scope="col">Kept</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-      <tbody class="divide-y divide-line">
-        {#each shown as x (x.tag)}
-          <tr>
-            <td class="px-5 py-2"><span class="mono font-medium">{x.tag}</span><span class="mono block text-[11px] text-faint" title={x.digest}>{short(x.digest)}{#if x.platforms?.length}<span title="An image index: one image per platform"> · {x.platforms.join(', ')}</span>{/if}</span></td>
-            <td class="px-5 py-2 tabular-nums text-muted">{x.size ? bytes(x.size) : '—'}</td>
-            <td class="px-5 py-2 text-muted">{x.created ? ago(x.created) : '—'}</td>
-            <td class="max-sm:min-w-52 px-5 py-2">
-              {#if x.kept === 'in use'}
-                <span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">in use</span>
-                <span class="block text-[11.5px] text-faint">{x.in_use.join('; ')}</span>
-              {:else if x.kept === 'newest'}<span class="text-muted">newest {v.keep}</span>
-              {:else if x.kept === 'shared'}<span class="text-muted" title="Another kept tag points to the same image">shared</span>
-              {:else if x.kept}<span class="text-muted">{x.kept}</span>
-              {:else}<span class="text-warn">deleted at the next run</span>{/if}
-            </td>
-            <td class="px-5 py-2 text-right">
-              {#if can.admin(id) && !x.in_use}
-                <button type="button" class="btn-ghost size-7 px-0" aria-label="Delete image {x.tag}" onclick={() => { del = x; delOpen = true }}><Icon name="x" class="size-3.5" /></button>
-              {/if}
-            </td>
-          </tr>
-        {:else}
-          <tr><td colspan="5" class="px-5 py-6 text-center text-[13px] text-faint">No build images yet.</td></tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="overflow-x-auto">
+      <table class="w-full text-[12.5px]">
+        <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Tag</th><th scope="col">Size</th><th scope="col">Built</th><th scope="col">Kept</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody class="divide-y divide-line">
+          {#each shown as x (x.tag)}
+            <tr>
+              <td class="px-5 py-2"><span class="mono font-medium">{x.tag}</span><span class="mono block text-[11px] text-faint" title={x.digest}>{short(x.digest)}{#if x.platforms?.length}<span title="An image index: one image per platform"> · {x.platforms.join(', ')}</span>{/if}</span></td>
+              <td class="px-5 py-2 tabular-nums text-muted">{x.size ? bytes(x.size) : '—'}</td>
+              <td class="px-5 py-2 text-muted">{x.created ? ago(x.created) : '—'}</td>
+              <td class="max-sm:min-w-52 px-5 py-2">
+                {#if x.kept === 'in use'}
+                  <span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">in use</span>
+                  <span class="block text-[11.5px] text-faint">{x.in_use.join('; ')}</span>
+                {:else if x.kept === 'newest'}<span class="text-muted">newest {v.keep}</span>
+                {:else if x.kept === 'shared'}<span class="text-muted" title="Another kept tag points to the same image">shared</span>
+                {:else if x.kept}<span class="text-muted">{x.kept}</span>
+                {:else}<span class="text-warn">deleted at the next run</span>{/if}
+              </td>
+              <td class="px-5 py-2 text-right">
+                {#if can.admin(id) && !x.in_use}
+                  <button type="button" class="btn-ghost size-7 px-0" aria-label="Delete image {x.tag}" onclick={() => { del = x; delOpen = true }}><Icon name="x" class="size-3.5" /></button>
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="5" class="px-5 py-6 text-center text-[13px] text-faint">No build images yet.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
     <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-2.5 text-[12px] text-muted">
       {#if images.length > 10}
         <button type="button" class="text-accent hover:underline" onclick={() => (showAll = !showAll)}>{showAll ? 'Show the newest 10' : `Show all ${images.length}`}</button>
