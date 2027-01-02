@@ -94,6 +94,7 @@ export const help = {
   'card.savedQueries': { topic: 'Saved queries', doc: 'guide/database-insights#saved-queries' },
   'card.envGroups': { topic: 'Env groups', doc: 'guide/env#env-groups' },
   'card.previews': { topic: 'Pull request previews', doc: 'guide/previews' },
+  'card.buildPool': { topic: 'A pool for builds', doc: 'guide/placement#a-pool-for-builds' },
   'card.costs': { topic: 'Cost estimates', doc: 'guide/costs' },
   'card.policies': { topic: 'Policies', doc: 'guide/policies' },
   'card.freezes': { topic: 'Deploy freezes', doc: 'guide/freezes' },

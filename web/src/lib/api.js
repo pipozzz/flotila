@@ -584,6 +584,8 @@ export const api = {
   startRebalance: (moves) => req('POST', '/api/cluster/rebalance', { moves }),
   stopRebalance: () => req('DELETE', '/api/cluster/rebalance'),
   putScheduler: (algorithm) => req('PUT', '/api/cluster/scheduler', { algorithm }),
+  buildSettings: () => req('GET', '/api/cluster/builds'),
+  putBuildSettings: (body) => req('PUT', '/api/cluster/builds', body), // {pool, max_running}
   putDatabasePool: (pool) => req('PUT', '/api/cluster/database-pool', { pool }),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
   // Archiving a project (archive.go): {project, archived|null, unarchived, preview (not archived: what an archive stops)}.

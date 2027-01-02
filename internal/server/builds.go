@@ -112,16 +112,15 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 			return "", err
 		}
 	}
-	o := s.buildOpts()
-	o.NoCache, o.By, o.CacheFrom = noCache, by, s.previewCacheFrom(a)
-	if err := s.placeBuild(a, &o); err != nil {
+	o, conf, err := s.buildOptsFor(a)
+	if err != nil {
 		return "", err
 	}
-	s.sizeBuild(&o)
+	o.NoCache, o.By, o.CacheFrom = noCache, by, s.previewCacheFrom(a)
 	if !noCache { // a rebuild from scratch scans every file
 		o.ScanBase = s.secretScanBase(a)
 	}
-	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, o), sysW); err != nil {
+	if err := s.submitBuild(a, render.BuildJob(a, id, ref, o), o, conf, ""); err != nil {
 		return "", err
 	}
 	slog.Info("build started", "app", a.ID, "build", id, "ref", ref)
@@ -153,6 +152,7 @@ func (s *Server) removeBuilds(name string) error {
 	}
 	s.store.DeleteGitHubReported(name)
 	s.store.DeleteGitHubDeployment(name)
+	s.store.DeleteQueuedBuild(name)
 	s.store.DeleteSkippedBuilds(name)
 	s.store.DeleteBaseImages(name)
 	s.store.DeleteSecretScans(name)
@@ -191,7 +191,7 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errUploadOnly) || errors.As(err, &fe) {
 		httpErr(w, 409, err)
 		return
-	} else if errors.As(err, &bse) {
+	} else if errors.As(err, &bse) || errors.As(err, new(buildPoolError)) {
 		httpErr(w, 422, err)
 		return
 	} else if err != nil {
@@ -256,6 +256,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	versions, _, _, err := s.nomad.Jobs().Versions(id, false, sysQ)
 	if err != nil {
 		if isNotFound(err) {
+			if q := s.queuedView(from); q != nil { // the app's first
+				return []buildView{*q}, nil
+			}
 			return nil, nil
 		}
 		return nil, err
@@ -314,6 +317,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 		if i > 0 && out[i].Status == "queued" {
 			out[i].Status, out[i].Reason = "skipped", "a newer build took its place before it started"
 		}
+	}
+	if q := s.queuedView(from); q != nil && !slices.ContainsFunc(out, func(b buildView) bool { return b.ID == q.ID }) {
+		out = append([]buildView{*q}, out...)
 	}
 	return out, nil
 }
@@ -690,6 +696,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 	defer t.Stop()
 	for {
 		s.loopRun("reconcile", func() {
+			s.runBuildQueue(time.Now().UTC())
 			s.reconcileOnce()
 			s.reconcileReleases()
 			s.reconcilePITR()

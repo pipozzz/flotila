@@ -334,6 +334,7 @@ type projectModel struct {
 	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
 	IdleDays      types.Int64         `tfsdk:"idle_days"`
 	Costs         *costsModel         `tfsdk:"costs"`
+	BuildPool     types.String        `tfsdk:"build_pool"`
 	Digest        *digestModel        `tfsdk:"digest"`
 	Archived      types.Bool          `tfsdk:"archived"`
 }
@@ -392,9 +393,12 @@ type apiProject struct {
 	Logs     *struct {
 		Exclude []apiLogExclusion `json:"exclude,omitempty"`
 	} `json:"logs,omitempty"`
-	IdleDays *int64     `json:"idle_days,omitempty"`
-	Costs    *apiCosts  `json:"costs,omitempty"`
-	Digest   *apiDigest `json:"digest,omitempty"`
+	IdleDays *int64    `json:"idle_days,omitempty"`
+	Costs    *apiCosts `json:"costs,omitempty"`
+	Builds   *struct {
+		Pool string `json:"pool,omitempty"`
+	} `json:"builds,omitempty"`
+	Digest *apiDigest `json:"digest,omitempty"`
 	// Archived: set while the project is archived (only read).
 	Archived *struct {
 		At string `json:"at"`
@@ -523,7 +527,9 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				}},
 			"archived": schema.BoolAttribute{Optional: true,
 				Description: "Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project."},
-			"costs":  costsSchema(),
+			"costs": costsSchema(),
+			"build_pool": schema.StringAttribute{Optional: true,
+				Description: "Node pool the project's builds run in, instead of the cluster's (docs: Placement, A pool for builds); \"\" removes it. A node or an autoscaling group must serve the pool. Omitted keeps what the project has. Setting it needs the admin role in the project."},
 			"digest": digestSchema(),
 			"idle_days": schema.Int64Attribute{Optional: true,
 				Description: "Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project."},
@@ -726,6 +732,13 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if !m.IdleDays.IsNull() && !m.IdleDays.IsUnknown() {
 		b["idle_days"] = m.IdleDays.ValueInt64()
+	}
+	if !m.BuildPool.IsNull() && !m.BuildPool.IsUnknown() { // omitted keeps it
+		builds := map[string]any{}
+		if v := m.BuildPool.ValueString(); v != "" {
+			builds["pool"] = v
+		}
+		b["builds"] = builds
 	}
 	if m.Costs != nil { // omitted keeps them
 		b["costs"] = costsBody(m.Costs)
@@ -1043,6 +1056,13 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	}
 	if !m.Archived.IsNull() { // only when managed here
 		m.Archived = types.BoolValue(p.Archived != nil)
+	}
+	if !m.BuildPool.IsNull() { // only when managed here
+		pool := ""
+		if p.Builds != nil {
+			pool = p.Builds.Pool
+		}
+		m.BuildPool = types.StringValue(pool)
 	}
 	m.Costs = costsState(p.Costs, m.Costs)     // only when managed here
 	m.Digest = digestState(p.Digest, m.Digest) // likewise

@@ -49,6 +49,7 @@
   import SecretRotation from '../components/SecretRotation.svelte'
   import EnvMatrix from '../components/EnvMatrix.svelte'
   import IdleApps from '../components/IdleApps.svelte'
+  import ProjectBuildPool from '../components/ProjectBuildPool.svelte'
   import ProjectSecurity from '../components/ProjectSecurity.svelte'
   import AccessReview from '../components/AccessReview.svelte'
   import GitOps from '../components/GitOps.svelte'
@@ -457,6 +458,11 @@
         {#if shown('schedules')}
         <div id="ps-schedules" class="scroll-mt-16 outline-none" tabindex="-1">
           <EnvSchedules {project} environments={p.environments.filter((e) => !isPreview(e))} protectedEnvs={(p.protected ?? []).map((x) => x.environment)} bind:schedules={envScheds} />
+        </div>
+        {/if}
+        {#if shown('build-pool')}
+        <div id="ps-build-pool" class="scroll-mt-16 outline-none" tabindex="-1">
+          <ProjectBuildPool {p} save={(builds, msg) => put({ builds }, msg)} />
         </div>
         {/if}
         {#if shown('pinned-backups')}

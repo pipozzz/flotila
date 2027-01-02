@@ -28224,6 +28224,104 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("build queue", func(t *testing.T) {
+		// Builds at once and the builds' node pool (#1057): over the limit,
+		// or without a node in the pool, a build waits in flotila's queue
+		// and says why; a newer one of the app replaces it.
+		root.t = t
+		const pr = "itbqueue"
+		a, b := pr+"--prod--a", pr+"--prod--b"
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer func() {
+			root.call("PUT", "/api/cluster/builds", map[string]any{"pool": "", "max_running": 0})
+			s.store.PutBuildConfig(store.BuildConfig{})
+			root.call("DELETE", "/api/apps/"+a+"?purge=true", nil)
+			root.call("DELETE", "/api/apps/"+b+"?purge=true", nil)
+			root.call("DELETE", "/api/projects/"+pr, nil)
+		}()
+		root.must(422, "PUT", "/api/cluster/builds", map[string]any{"pool": "no-such-pool"})
+		root.must(422, "PUT", "/api/cluster/builds", map[string]any{"max_running": 101})
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"builds": map[string]any{"pool": "no-such-pool"}})
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"builds": map[string]any{"pool": "default"}}); get(p, "builds", "pool") != "default" {
+			t.Fatalf("project builds: %v", p)
+		}
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{}); get(p, "builds", "pool") != "default" {
+			t.Fatalf("omitted, not kept: %v", p)
+		}
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"builds": map[string]any{}}); get(p, "builds") != nil {
+			t.Fatalf("{} did not remove it: %v", p)
+		}
+
+		// A running build: a job like a build's that sleeps.
+		app := map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web", "builder": "dockerfile"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		fake := api.NewBatchJob(render.BuildJobID(a), render.BuildJobID(a), "", 60)
+		fake.Namespace = ptrTo(render.SystemNamespace)
+		fake.Datacenters = []string{"*"}
+		fake.Meta = map[string]string{"flotila": "build", "flotila.app": a, "flotila.build": "20270101-100000-aaaa", "flotila.image": "busybox:1.37"}
+		tg := api.NewTaskGroup("build", 1)
+		task := api.NewTask("build", "docker")
+		task.Config = map[string]any{"image": "busybox:1.37", "command": "sleep", "args": []string{"600"}}
+		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+		tg.AddTask(task)
+		fake.AddTaskGroup(tg)
+		if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Jobs().Deregister(render.BuildJobID(a), true, &api.WriteOptions{Namespace: render.SystemNamespace})
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			if j, _, err := nc.Jobs().Info(render.BuildJobID(a), sysq); err == nil && *j.Status == "running" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the fake build does not run")
+			}
+		}
+		if v := root.must(200, "PUT", "/api/cluster/builds", map[string]any{"max_running": 1}); get(v, "pool") != "default" || get(v, "pool_ready") != true || get(v, "running").(float64) < 1 {
+			t.Fatalf("settings: %v", v)
+		}
+		builds := func() []any {
+			l, _ := root.must(200, "GET", "/api/apps/"+b+"/builds", nil).([]any)
+			return l
+		}
+		root.must(200, "PUT", "/api/apps/"+b, app) // its first build
+		first := builds()
+		if len(first) != 1 || get(first[0], "status") != "queued" || !strings.Contains(fmt.Sprint(get(first[0], "reason")), "waiting for its turn") {
+			t.Fatalf("over the limit: %v", first)
+		}
+		if _, _, err := nc.Jobs().Info(render.BuildJobID(b), sysq); err == nil {
+			t.Fatal("the waiting build is in Nomad")
+		}
+		time.Sleep(1100 * time.Millisecond) // builds are listed by ID: its time in seconds
+		second := get(root.must(200, "POST", "/api/apps/"+b+"/build", map[string]any{}), "build_id")
+		if l := builds(); len(l) != 2 || get(l[0], "status") != "queued" || get(l[0], "id") != second || get(l[1], "status") != "skipped" {
+			t.Fatalf("a newer build: %v", l)
+		}
+		if v := root.must(200, "GET", "/api/cluster/builds", nil); get(v, "waiting") != 1.0 {
+			t.Fatalf("waiting: %v", v)
+		}
+		if v := root.must(200, "PUT", "/api/cluster/builds", map[string]any{"max_running": 0}); get(v, "waiting") != 0.0 {
+			t.Fatalf("no limit any more: %v", v)
+		}
+		if j, _, err := nc.Jobs().Info(render.BuildJobID(b), sysq); err != nil || j.Meta["flotila.build"] != second {
+			t.Fatalf("not started: %v", err)
+		}
+
+		// A pool whose nodes are gone (the API refuses one that never had any).
+		if err := s.store.PutBuildConfig(store.BuildConfig{Pool: "itbuilds"}); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "POST", "/api/apps/"+b+"/build", map[string]any{})
+		if l := builds(); get(l[0], "status") != "queued" || !strings.Contains(fmt.Sprint(get(l[0], "reason")), `node pool "itbuilds" has no ready node`) {
+			t.Fatalf("no node: %v", l[0])
+		}
+		root.must(204, "DELETE", "/api/apps/"+b+"?purge=true", nil)
+		if left, _ := s.store.QueuedBuild(b); left != nil {
+			t.Fatal("a deleted app's build still waits")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/addons/"+cache, nil) // still linked
@@ -28281,7 +28379,7 @@ var itMove = map[string]int{
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
 	"apps domain": 2, "extra ports": 2, "browser security headers": 3,
-	"backup anomalies": 1, "auto size": 1, "databases in an add-on": 1,
+	"backup anomalies": 1, "auto size": 1, "databases in an add-on": 1, "build queue": 1,
 	"verify alerts": 2, "db health alerts": 2, "mask secrets in logs": 2,
 	"pinned backups": 3, "volume seed": 3,
 }

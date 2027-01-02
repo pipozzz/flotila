@@ -111,16 +111,15 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	o := s.buildOpts()
+	o, conf, err := s.buildOptsFor(a)
 	o.By = starter(r)
-	if err := s.placeBuild(a, &o); err != nil {
+	if err != nil {
 		os.Remove(path)
 		httpErr(w, 422, err)
 		return
 	}
-	s.sizeBuild(&o)
 	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, o)
-	if _, _, err := s.nomad.Jobs().Register(job, sysW); err != nil {
+	if err := s.submitBuild(a, job, o, conf, token); err != nil {
 		os.Remove(path)
 		httpErr(w, 502, err)
 		return
@@ -196,6 +195,12 @@ func (s *Server) sweepSources() {
 	entries, err := os.ReadDir(s.sourceDir())
 	if err != nil {
 		return
+	}
+	if len(entries) > 0 {
+		s.keepQueuedSources(func(token string) {
+			now := time.Now()
+			os.Chtimes(filepath.Join(s.sourceDir(), token+".tar.gz"), now, now)
+		})
 	}
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > sourceTTL {

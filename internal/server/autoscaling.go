@@ -824,6 +824,7 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 			ps.obs.Blocked++
 		}
 	}
+	ps.obs.Blocked += s.buildsWaitingForNode(g.NodePool) // flotila's own queue (buildqueue.go)
 	if ps.servers, err = c.List(ctx, g.Name); err != nil {
 		return nil, err
 	}

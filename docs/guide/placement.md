@@ -92,6 +92,35 @@ the default pool. Existing databases stay where their data is until you
 [move them](#move-a-database). A [`node_pools` policy](/guide/policies#node-pools) must allow
 the pool to the projects that create databases.
 
+### A pool for builds
+
+A build takes up to a whole CPU and 2 GiB of memory for a few minutes. On nodes
+of their own, builds take nothing from running apps:
+
+1. Add a node with **Cluster → Add node → More capacity** in a pool of its
+   own, for example `builds`, or make an
+   [autoscaling group](/guide/autoscaling) with that `node_pool` and `min` 0.
+   The group then adds a server when a build waits and removes it
+   once it is idle.
+2. Choose the pool under **Cluster → Node pools → Builds run in**
+   (`PUT /api/cluster/builds {"pool": "builds"}`, admin). It counts from the
+   next build on.
+
+A project can use another pool: **Settings → General → Build nodes**, or
+`builds: {pool: team-builds}` in `flotila.yaml` (an admin of the project). A
+[`node_pools` policy](/guide/policies#node-pools) that refuses pools must allow
+it. The cluster's own pool is the cluster admin's choice, so no policy has to
+list it.
+
+Without a ready node in the pool a build stays `queued` and says so; it starts by itself
+when a node joins. The nodes must have the architecture the app's own nodes
+have, or the app lists its [platforms](/guide/builds#multi-platform-builds).
+The build cache is in the registry, so a new node builds as
+fast as an old one.
+
+For the number of builds at once, see
+[Builds at once](/guide/builds#builds-at-once).
+
 ### Move a database
 
 **⋯ → Move…** on the database's page (the project's admins) takes a

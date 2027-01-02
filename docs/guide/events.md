@@ -40,6 +40,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `scheduler_changed` | an admin switched [where new instances go](/guide/cluster#fill-or-spread) (`detail`: `binpack` or `spread`) |
 | `cluster_rebalanced` | a [rebalance](/guide/cluster#rebalance) ended (`detail`: how many moved) |
 | `database_pool_changed` | an admin changed the [pool of new databases](/guide/placement#a-pool-for-databases) (`detail`: the pool) |
+| `build_settings_changed` | an admin changed the [pool of builds](/guide/placement#a-pool-for-builds) or [how many run at once](/guide/builds#builds-at-once) (`detail`: both) |
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |
 | `network_isolation_changed` | an admin changed the [network isolation](/guide/network-isolation) mode or its trusted jobs (`detail`: what changed) |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |

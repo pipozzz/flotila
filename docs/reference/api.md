@@ -406,6 +406,14 @@ PUT    /api/cluster/database-pool  {"pool":"db"} (admin): the pool of new databa
                                  ("default" turns it off; existing ones stay); 422 for a pool
                                  without a node; event database_pool_changed; see
                                  [A pool for databases](/guide/placement#a-pool-for-databases)
+GET    /api/cluster/builds       {"pool","max_running","running","waiting","pool_ready"} (admin): where
+                                 builds run, how many at once and what runs and waits now
+PUT    /api/cluster/builds       {"pool"?:"builds","max_running"?:0-100} (admin; omitted keeps it): the
+                                 node pool of builds ("default" resets it) and how many run at once
+                                 (0: no limit); 422 for a pool without a node or autoscaling group;
+                                 event build_settings_changed; see
+                                 [A pool for builds](/guide/placement#a-pool-for-builds) and
+                                 [Builds at once](/guide/builds#builds-at-once)
 GET    /api/images/inspect       ?image=&project= an image's config read from its registry with the
                                  stored credentials (the cluster's architecture picked from an index):
                                  digest, platform(s), size, user, working_dir, exposed_ports, volumes,
@@ -755,6 +763,9 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "costs":{"anomalies":{"enabled":true,"min_daily":1}}: cost
                                  anomaly detection (an admin of the project; omitted keeps it,
                                  {} removes it), see [Cost anomalies](/guide/costs#cost-anomalies)
+                                 "builds":{"pool":"team-builds"}: the node pool of the project's
+                                 builds (an admin of the project; omitted keeps it, {} removes
+                                 it), see [A pool for builds](/guide/placement#a-pool-for-builds)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned

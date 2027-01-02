@@ -313,6 +313,9 @@ func projectDoc(p *app.Project) map[string]any {
 	if p.Costs != nil {
 		doc["costs"] = p.Costs
 	}
+	if p.Builds != nil {
+		doc["builds"] = p.Builds
+	}
 	return doc
 }
 
@@ -338,6 +341,9 @@ func dropEmptySettings(p *app.Project) {
 	}
 	if p.Costs.Empty() {
 		p.Costs = nil
+	}
+	if p.Builds.Empty() {
+		p.Builds = nil
 	}
 }
 
@@ -702,7 +708,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
 	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs, IdleDays: d.IdleDays, Backups: d.Backups, Secrets: d.Secrets,
-		Signatures: d.Signatures, Access: d.Access, Digest: d.Digest, Pipeline: d.Pipeline, Costs: d.Costs}
+		Signatures: d.Signatures, Access: d.Access, Digest: d.Digest, Pipeline: d.Pipeline, Costs: d.Costs, Builds: d.Builds}
 	if want.Signatures != nil {
 		sp := *want.Signatures
 		sp.PublicKey = "" // the cluster's own
@@ -786,6 +792,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		setting("digest", d.Digest == nil, old.Digest, left.Digest, func() { want.Digest = old.Digest })
 		setting("pipeline", d.Pipeline == nil, old.Pipeline, left.Pipeline, func() { want.Pipeline = old.Pipeline })
 		setting("costs", d.Costs == nil, old.Costs, left.Costs, func() { want.Costs = old.Costs })
+		setting("builds", d.Builds == nil, old.Builds, left.Builds, func() { want.Builds = old.Builds })
 		oldSigs := old.Signatures
 		if oldSigs != nil {
 			sp := *oldSigs

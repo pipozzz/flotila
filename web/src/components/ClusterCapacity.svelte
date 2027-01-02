@@ -42,6 +42,18 @@
   const loadPools = () => api.pools().then((ps) => { pools = ps; dbPool = ps.find((p) => p.databases)?.name ?? 'default' }).catch(() => {})
   loadPools()
   const setDbPool = () => api.putDatabasePool(dbPool).then(() => toast(`New databases go to pool ${dbPool}`)).catch((e) => toast(e.message, 'bad')).finally(loadPools)
+  // Where builds run and how many at once.
+  let builds = $state(null)
+  let bPool = $state('default')
+  let bMax = $state(0)
+  const showBuilds = (b) => { builds = b; bPool = b.pool; bMax = b.max_running }
+  const loadBuilds = () => api.buildSettings().then(showBuilds).catch(() => {})
+  loadBuilds()
+  const setBuilds = (body, msg) => api.putBuildSettings(body).then((b) => { showBuilds(b); toast(msg) }).catch((e) => { toast(e.message, 'bad'); loadBuilds() })
+  const setBuildMax = () => {
+    const n = Number(bMax || 0)
+    setBuilds({ max_running: n }, n ? `At most ${plural(n, 'build')} at once` : 'No limit on builds at once')
+  }
   const low = $derived(v?.low_percent ?? 85)
   const tone = (p) => (p >= 95 ? 'bg-bad' : p >= low ? 'bg-warn' : 'bg-accent')
   const mb = (x) => (x >= 1024 ? `${Math.round((x / 1024) * 10) / 10} GiB` : `${Math.max(0, x)} MiB`)
@@ -158,6 +170,20 @@
     </div>
   {/if}
   <Rebalance onchange={() => { load(); onchange() }} />
+  {#if builds}
+    <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
+      <label for="build-pool" class="font-medium">Builds run in</label>
+      <select id="build-pool" class="input h-8 w-44" bind:value={bPool} onchange={() => setBuilds({ pool: bPool }, `Builds run in pool ${bPool} from the next one on`)}>
+        {#each [...new Set([...pools.map((p) => p.name), bPool])] as n (n)}<option value={n}>{n}</option>{/each}
+      </select>
+      <label for="build-max" class="font-medium">at most</label>
+      <input id="build-max" class="input h-8 w-20" type="number" min="0" max="100" bind:value={bMax} onchange={setBuildMax} aria-describedby="build-note" />
+      <span id="build-note" class="min-w-0 flex-1 basis-64 text-[12px] text-faint">
+        at once (0: no limit); the others wait for their turn. Now {builds.running} running, {builds.waiting} waiting.
+        {#if !builds.pool_ready}<span class="text-warn">Pool {builds.pool} has no ready node: builds wait until one joins or its autoscaling group adds one.</span>{/if}
+      </span>
+    </div>
+  {/if}
   {#if pools.length > 1}
     <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
       <label for="db-pool" class="font-medium">New databases go to</label>

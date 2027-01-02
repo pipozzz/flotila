@@ -2812,6 +2812,19 @@ a bare machine;
 `store/sharedstorage.go`, tests need `FLOTILA_TEST_POSTGRES`,
 docs/guide/shared-storage.md).
 
+build pool and queue (#1057: `GET/PUT /api/cluster/builds` admin `{pool,
+max_running}` in `flotila/build-settings`, a project's `builds.pool` over it
+(checked by `node_pools` policies, the cluster's is not), `BuildOpts.Pool` →
+the job's `NodePool` + meta `flotila.pool`; `submitBuild` registers at once, or with a
+limit or without a ready node keeps the rendered job gzip'd in
+`flotila/build-queue/<app>` (one per app, a newer one replaces it, `Since`
+kept, not in state backups), started oldest first by `runBuildQueue` (after
+each submit and every 10 s, one lease), sizes the job and renews the git token then;
+`waits` is the reason in `queuedView`; `buildsWaitingForNode` adds to a group's
+blocked count; `app/buildpool.go`, `store/buildqueue.go`,
+`server/buildqueue.go`, `ProjectBuildPool.svelte`,
+docs/guide/placement.md#a-pool-for-builds, docs/guide/builds.md#builds-at-once).
+
 What is planned next: the open GitHub issues.
 
 ## Build and test

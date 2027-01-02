@@ -90,6 +90,7 @@ func (s *Store) statePaths() ([]string, error) {
 		// Share links and their snapshots are short-lived copies of what
 		// the views show (megabytes): not part of a state backup.
 		if m.Path == schemaPath || strings.HasPrefix(m.Path, backupPrefix) ||
+			strings.HasPrefix(m.Path, buildQueuePrefix) || // started long ago when it is restored
 			strings.HasPrefix(m.Path, sharesPrefix) || strings.HasPrefix(m.Path, shareDataPrefix) {
 			continue
 		}

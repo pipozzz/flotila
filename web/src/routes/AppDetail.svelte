@@ -532,7 +532,7 @@
                     <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium"><span class="whitespace-nowrap">#{b.id}</span> {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip min-w-0 max-w-full" title={b.ref}><Icon name="branch" class="size-3 shrink-0" /><span class="truncate">{shortRef(b.ref)}</span></span>{/if}
                       {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>
                         <a class="text-[11px] font-normal text-muted hover:text-accent" href={api.sbomURL(id, b.id)} download title="The image's packages as CycloneDX (from image scanning)">SBOM</a>{/if}</span>
-                    <span class="block truncate text-[11.5px] text-faint" title={b.image}>{b.status === 'queued' && b.reason ? b.reason : s[2]}{#if b.started}{' '}· {ago(b.started)}{/if}{#if b.by}{' '}by {b.by}{/if}</span>
+                    <span class="block text-[11.5px] text-faint {b.status === 'queued' && b.reason ? '' : 'truncate'}" title={b.image}>{b.status === 'queued' && b.reason ? b.reason : s[2]}{#if b.started}{' '}· {ago(b.started)}{/if}{#if b.by}{' '}by {b.by}{/if}</span>
                     {#if b.cache === 'fresh'}<span class="block text-[11.5px] text-faint">Rebuilt without the cache</span>{/if}
                     {#if b.error}<span class="block text-[11.5px] text-bad" title={b.error}>Not deployed: {b.error}</span>{/if}
                     {#if b.status === 'skipped'}<span class="block text-[11.5px] text-faint" title={b.reason}>Skipped: no change under the watch paths</span>{/if}

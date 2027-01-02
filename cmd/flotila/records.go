@@ -186,7 +186,7 @@ var clearedValues = map[string]map[string]any{
 	"addon": {"notes": "", "extensions": []any{}, "pg_extensions": []any{}},
 	"project": {"protected": []any{}, "freezes": []any{}, "policies": []any{}, "budget": map[string]any{}, "terminal": map[string]any{},
 		"quota": map[string]any{}, "logs": map[string]any{"mask_secrets": true}, "backups": map[string]any{}, "secrets": map[string]any{},
-		"trash_days": app.DefaultTrashDays, "idle_days": app.DefaultIdleDays},
+		"trash_days": app.DefaultTrashDays, "idle_days": app.DefaultIdleDays, "builds": map[string]any{}},
 }
 
 // clearRemoved returns entry with the fields of base it lacks set to

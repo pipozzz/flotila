@@ -64,6 +64,8 @@ type poolView struct {
 	Groups int    `json:"autoscaling_groups,omitempty"`
 	// Databases: new databases without a placement go here.
 	Databases bool `json:"databases,omitempty"`
+	// Builds: builds run here, unless their project names another pool.
+	Builds bool `json:"builds,omitempty"`
 	// Archs: its nodes' architectures (cpu.arch), for source.platforms.
 	Archs []string `json:"archs,omitempty"`
 }
@@ -103,6 +105,9 @@ func (s *Server) listPools(w http.ResponseWriter, r *http.Request) {
 	}
 	if db, err := s.store.DatabasePool(); err == nil {
 		get(cmp.Or(db, app.DefaultPool)).Databases = true
+	}
+	if c, err := s.store.BuildConfig(); err == nil {
+		get(cmp.Or(c.Pool, app.DefaultPool)).Builds = true
 	}
 	out := []poolView{}
 	for _, p := range by {

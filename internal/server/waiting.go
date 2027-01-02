@@ -82,7 +82,11 @@ func groupNeeds(g *api.TaskGroup) (cpu, mem int) {
 // running the platform has about 1 GB free, and a build that reserves the
 // full 2 GiB would wait there for good. The build may still use up to
 // render.BuildMemoryMB (its hard limit).
-func (s *Server) sizeBuild(o *render.BuildOpts) {
+func (s *Server) sizeBuild(job *api.Job, onArchs []string) {
+	pool := app.DefaultPool
+	if job.NodePool != nil && *job.NodePool != "" {
+		pool = *job.NodePool
+	}
 	snap, err := s.capacitySnapshot(context.Background(), true)
 	if err != nil {
 		slog.Warn("builds: free resources not read", "err", err)
@@ -90,18 +94,19 @@ func (s *Server) sizeBuild(o *render.BuildOpts) {
 	}
 	full := app.CapDemand{CPU: render.BuildCPU, MemoryMB: render.BuildMemoryMB}
 	nodes := snap.nodesFor("", false)
-	if len(o.Archs) > 0 {
+	if len(onArchs) > 0 {
 		archs := s.nodeArchs()
-		nodes = slices.DeleteFunc(nodes, func(n app.CapNode) bool { return !slices.Contains(o.Archs, archs[n.ID].arch) })
+		nodes = slices.DeleteFunc(nodes, func(n app.CapNode) bool { return !slices.Contains(onArchs, archs[n.ID].arch) })
 	}
-	o.CPU, o.MemoryMB = buildSize(nodes, snap.grows(app.DefaultPool, full) != "")
+	cpu, mem := buildSize(nodes, pool, snap.grows(pool, full) != "")
+	render.SizeBuild(job, cpu, mem)
 }
 
 // buildSize is a build's reservation: the full one where it fits, else the
 // memory of the node with the most of it free (in steps of 64 MiB, at least
 // BuildMinMemoryMB). grows: a node is added for a full one that waits.
-func buildSize(nodes []app.CapNode, grows bool) (cpu, mem int) {
-	nodes = slices.DeleteFunc(slices.Clone(nodes), func(n app.CapNode) bool { return n.Pool != app.DefaultPool || n.CPU < render.BuildMinCPU })
+func buildSize(nodes []app.CapNode, pool string, grows bool) (cpu, mem int) {
+	nodes = slices.DeleteFunc(slices.Clone(nodes), func(n app.CapNode) bool { return n.Pool != pool || n.CPU < render.BuildMinCPU })
 	var best app.CapNode
 	for _, n := range nodes {
 		if n.CPU >= render.BuildCPU && n.MemoryMB >= render.BuildMemoryMB {

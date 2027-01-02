@@ -207,7 +207,7 @@ func TestProjectDocCoversProject(t *testing.T) {
 	p := &app.Project{Description: "d", Previews: &app.Previews{}, Quota: &app.Quota{}, Protected: []app.ProtectedEnv{{}}, Freezes: []app.Freeze{{}},
 		Signatures: &app.SignaturePolicy{PublicKey: "ours"}, Policies: []app.Policy{{}}, Access: &app.AccessPolicy{}, Budget: &app.Budget{}, Terminal: &app.TerminalPolicy{},
 		Digest: &app.Digest{}, Backups: &app.BackupPolicy{}, Secrets: &app.SecretAge{}, TrashDays: &days, IdleDays: &days, Pipeline: &app.Pipeline{},
-		Logs: &app.ProjectLogs{Exclude: []app.LogExclusion{{}}}, Costs: &app.CostSettings{}}
+		Logs: &app.ProjectLogs{Exclude: []app.LogExclusion{{}}}, Costs: &app.CostSettings{}, Builds: &app.BuildSettings{}}
 	doc := projectDoc(p)
 	for typ, i := reflect.TypeFor[app.Project](), 0; i < typ.NumField(); i++ {
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")

@@ -468,6 +468,25 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Build settings: omitted keeps them, {} removes them; admins of the
+	// project only. (Checked against the nodes and policies below.)
+	buildsChanged := false
+	{
+		var oldB *app.BuildSettings
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldB = old.Builds
+		}
+		if p.Builds == nil {
+			p.Builds = oldB
+		} else if p.Builds.Empty() {
+			p.Builds = nil
+		}
+		buildsChanged = !reflect.DeepEqual(oldB, p.Builds)
+		if buildsChanged && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("builds: only an admin of the project can change them"))
+			return
+		}
+	}
 	// Idle days: omitted keeps them; admins of the project only.
 	{
 		var oldI *int
@@ -565,6 +584,12 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 	if err := p.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	if buildsChanged {
+		if err := s.checkProjectBuilds(&p); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
 	}
 	old, oldErr := s.store.GetProject(p.Name)
 	// The archive is set and cleared by its own routes only (archive.go).

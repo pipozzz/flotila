@@ -73,7 +73,7 @@ func TestLoopLeases(t *testing.T) {
 		claimed[l.lease] = true
 	}
 	// Leases of things other than the loops started in main.go.
-	other := map[string]bool{"db-maintenance/runs": true}
+	other := map[string]bool{"db-maintenance/runs": true, "build-queue": true} // build-queue: a part of reconcile, which runs on every replica
 	for p := range paths {
 		if !claimed[p] && !other[p] && !strings.Contains(p, "/") {
 			t.Errorf("lease %q has no loop in cpLoops", p)

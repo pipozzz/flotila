@@ -18,6 +18,8 @@ export const settingsSections = [
     { id: 'service-map', title: 'Service map' },
     { id: 'schedules', title: 'Environment schedules', find: 'pause resume',
       add: 'Pause an environment at night or on weekends', load: async (n) => (await api.envSchedules(n)).schedules },
+    { id: 'build-pool', title: 'Build nodes', find: 'builds node pool',
+      add: "Run this project's builds in a node pool of their own", used: (p) => p.builds?.pool },
     { id: 'pinned-backups', title: 'Pinned backups',
       add: 'Change how many backups may be pinned (10)', used: (p) => p.backups?.max_pinned },
     { id: 'backup-anomalies', title: 'Backup anomalies', find: 'backup shrink slow failing alert thresholds',
